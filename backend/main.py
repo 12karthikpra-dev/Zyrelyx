@@ -357,3 +357,23 @@ def projects_list() -> Dict[str, Any]:
 @app.post("/api/projects")
 def projects_save(payload: ProjectPayload) -> Dict[str, Any]:
     return save_project_record(payload.model_dump())
+
+
+@app.post("/api/style/reference")
+async def reference_movement(file: UploadFile = File(...)):
+    import joblib
+    from ml.style_reference import features
+    path = MODELS_DIR / "movement.joblib"
+    if not path.exists():
+        raise HTTPException(409, "Train the movement classifier with labeled reference rooms first.")
+    raw = await file.read(12 * 1024 * 1024 + 1)
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Choose an image smaller than 12 MB.")
+    try:
+        vector = features(raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    model = joblib.load(path)
+    scores = model.predict_proba([vector])[0]
+    return {"movements": [{"id": str(model.classes_[i]), "score": float(scores[i])}
+                          for i in scores.argsort()[::-1][:3]]}
