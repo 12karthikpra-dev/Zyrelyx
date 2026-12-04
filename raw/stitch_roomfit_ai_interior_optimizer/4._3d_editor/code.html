@@ -1,0 +1,486 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Editor — RoomFit AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#1E6B4B',
+        'on-success': '#FFFFFF',
+        'warning': '#A65E0A',
+        'on-warning': '#FFFFFF',
+        'info': '#1F5F7A',
+        'on-info': '#FFFFFF',
+        'light-primary': '#004440',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#135D58',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#4B6360',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CBE5E1',
+        'light-on-secondary-container': '#1D3432',
+        'light-tertiary': '#5F2F19',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCE',
+        'light-on-tertiary-container': '#360F01',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF7F2',
+        'light-on-background': '#1E1B15',
+        'light-surface': '#FAF7F2',
+        'light-surface-dim': '#E5DFD5',
+        'light-surface-bright': '#FFFDF9',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F0E8',
+        'light-surface-container': '#EFE9DF',
+        'light-surface-container-high': '#E8E1D5',
+        'light-surface-container-highest': '#E0D8CA',
+        'light-on-surface': '#1E1B15',
+        'light-surface-variant': '#E4E2DC',
+        'light-on-surface-variant': '#4A463E',
+        'light-outline': '#7A756C',
+        'light-outline-variant': '#D5CEC3',
+        'light-inverse-surface': '#333029',
+        'light-inverse-on-surface': '#F7F0E5',
+        'light-inverse-primary': '#90D3CC',
+        'dark-primary': '#90D3CC',
+        'dark-on-primary': '#003734',
+        'dark-primary-container': '#135D58',
+        'dark-on-primary-container': '#91D3CD',
+        'dark-secondary': '#B2CCC8',
+        'dark-on-secondary': '#1D3432',
+        'dark-secondary-container': '#364D4B',
+        'dark-on-secondary-container': '#A4BEBA',
+        'dark-tertiary': '#FFB598',
+        'dark-on-tertiary': '#51230F',
+        'dark-tertiary-container': '#7B452E',
+        'dark-on-tertiary-container': '#FFB699',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#16130D',
+        'dark-on-background': '#E9E2D7',
+        'dark-surface': '#16130D',
+        'dark-surface-dim': '#16130D',
+        'dark-surface-bright': '#3C3931',
+        'dark-surface-container-lowest': '#100E08',
+        'dark-surface-container-low': '#1E1B15',
+        'dark-surface-container': '#221F19',
+        'dark-surface-container-high': '#2D2A23',
+        'dark-surface-container-highest': '#38342D',
+        'dark-on-surface': '#E9E2D7',
+        'dark-surface-variant': '#3F4947',
+        'dark-on-surface-variant': '#BFC9C6',
+        'dark-outline': '#899391',
+        'dark-outline-variant': '#3F4947',
+        'dark-inverse-surface': '#E9E2D7',
+        'dark-inverse-on-surface': '#333029',
+        'dark-inverse-primary': '#236863',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Shared Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-gutter-lg lg:px-page-margin h-16 flex items-center justify-between gap-gutter-md">
+        <a href="../upload/UploadFloorPlan.html" class="flex items-center gap-gutter-sm shrink-0">
+          <span class="w-8 h-8 rounded-sm bg-light-primary text-light-on-primary inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true" data-original-icon="floor_plan">circle</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">RoomFit AI</span>
+        </a>
+
+        <nav aria-label="Project steps" class="hidden md:flex items-center gap-gutter-xs">
+          <a href="../upload/UploadFloorPlan.html" class="px-2 py-1 rounded-sm text-light-on-surface hover:text-light-primary font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Upload</a>
+          <span class="material-symbols-outlined text-[16px] text-light-outline" aria-hidden="true">chevron_right</span>
+          <a href="../review/DetectionReview.html" class="px-2 py-1 rounded-sm text-light-on-surface hover:text-light-primary font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Review</a>
+          <span class="material-symbols-outlined text-[16px] text-light-outline" aria-hidden="true">chevron_right</span>
+          <a href="../layouts/LayoutAlternatives.html" class="px-2 py-1 rounded-sm text-light-on-surface hover:text-light-primary font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Layouts</a>
+          <span class="material-symbols-outlined text-[16px] text-light-outline" aria-hidden="true">chevron_right</span>
+          <a href="3DEditor.html" aria-current="step" class="px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Edit</a>
+          <span class="material-symbols-outlined text-[16px] text-light-outline" aria-hidden="true">chevron_right</span>
+          <a href="../export/ExportAndShare.html" class="px-2 py-1 rounded-sm text-light-outline hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Export</a>
+        </nav>
+
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0">
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">bookmark</span>
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Save project</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Editor Top Toolbar -->
+    <div class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-gutter-lg lg:px-page-margin py-2.5 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-title text-title-md text-light-on-surface pr-gutter-sm" data-design-text-token="title-md">Open flow</span>
+          <div class="h-5 w-px bg-light-outline-variant hidden sm:block"></div>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Undo" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">undo</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Redo" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">redo</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Rotate selected item" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rotate_right</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Delete selected item" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-error-container hover:text-light-error transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- 2D / 3D View Toggle -->
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="View mode" class="inline-flex items-center p-1 rounded-sm bg-light-surface-container border border-light-outline-variant gap-1">
+              <button role="tab" type="button" aria-selected="false" onclick="toggleView(&#39;2d&#39;, this)" class="view-tab px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">2D</span>
+              </button>
+              <button role="tab" type="button" aria-selected="true" onclick="toggleView(&#39;3d&#39;, this)" class="view-tab px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">3D</span>
+              </button>
+            </div>
+          </div>
+
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change shrink-0 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Re-optimize</span>
+          </button>
+
+          <a href="../export/ExportAndShare.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Export</span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-Column Editor Workspace -->
+    <main class="flex-1 w-full max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-[260px_1fr_300px]">
+
+      <!-- Left Sidebar: Furniture Library -->
+      <aside class="bg-light-surface-container-low border-b lg:border-b-0 lg:border-r border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Furniture library</h2>
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Drag to room</span>
+        </div>
+
+        <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="relative flex items-center">
+          <span class="material-symbols-outlined text-[18px] text-light-outline absolute left-3 pointer-events-none" aria-hidden="true">search</span>
+          <input type="search" placeholder="Search furniture..." class="w-full rounded-sm bg-light-surface-container-lowest border border-light-outline-variant pl-9 pr-3 py-1.5 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none">
+        </label>
+
+        <!-- Categories -->
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-md" data-design-text-token="label-md">Seating</button>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Tables</button>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Beds</button>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Storage</button>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Decor</button>
+        </div>
+
+        <!-- Draggable Thumbnails -->
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">weekend</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">3-Seat Sofa</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">220 × 95 cm</span>
+          </div>
+
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-primary">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">chair</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Lounge Chair</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">78 × 82 cm</span>
+          </div>
+
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">table_restaurant</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Coffee Table</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">120 × 65 cm</span>
+          </div>
+
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">shelves</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Bookshelf</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">110 × 38 cm</span>
+          </div>
+
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">potted_plant</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Floor Plant</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">45 × 45 cm</span>
+          </div>
+
+          <div draggable="true" class="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab flex flex-col gap-1.5 transition-colors duration-state-change">
+            <div class="h-14 rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">floor_lamp</span>
+            </div>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Floor Lamp</span>
+            <span class="font-mono text-mono-sm text-light-outline tabular-nums" data-design-text-token="mono-sm">40 × 40 cm</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: Interactive 3D Room Canvas -->
+      <section class="bg-light-surface p-gutter-lg flex flex-col gap-gutter-md min-h-[540px]">
+        <div class="flex-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant relative overflow-hidden flex items-center justify-center p-gutter-md">
+          <!-- Room Dimension Pill -->
+          <div class="absolute top-gutter-md left-gutter-md px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center gap-gutter-sm">
+            <span class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">4.80 × 3.90 × 2.75 m</span>
+            <span class="text-light-outline">·</span>
+            <span class="font-label text-label-md text-light-primary" data-design-text-token="label-md">Selected: Accent Chair</span>
+          </div>
+
+          <!-- Interactive Isometric 3D Room SVG -->
+          <svg viewBox="0 0 760 520" class="w-full max-w-[760px] h-auto select-none" aria-label="Interactive 3D room layout">
+            <defs>
+              <pattern id="floorGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+                <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#E0D8CA" stroke-width="1"></path>
+              </pattern>
+            </defs>
+
+            <!-- Isometric Floor Plane with Grid -->
+            <g transform="translate(380, 290) scale(1, 0.58) rotate(45)">
+              <rect x="-175" y="-145" width="350" height="290" fill="#FAF7F2" stroke="#7A756C" stroke-width="3"></rect>
+              <rect x="-175" y="-145" width="350" height="290" fill="url(#floorGrid)"></rect>
+
+              <!-- Woven Rug -->
+              <rect x="-110" y="-65" width="210" height="145" rx="6" fill="#EFE9DF" stroke="#D5CEC3" stroke-width="2"></rect>
+
+              <!-- 3-Seat Sofa (3D block representation) -->
+              <g class="cursor-pointer">
+                <rect x="-95" y="-105" width="175" height="58" rx="6" fill="#E8E1D5" stroke="#4A463E" stroke-width="2"></rect>
+                <rect x="-95" y="-105" width="175" height="18" rx="4" fill="#D5CEC3" stroke="#4A463E" stroke-width="1.5"></rect>
+                <text x="-8" y="-64" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1E1B15" transform="rotate(-45, -8, -64)">Sofa</text>
+              </g>
+
+              <!-- Oak Coffee Table -->
+              <g class="cursor-pointer">
+                <rect x="-55" y="-15" width="105" height="52" rx="4" fill="#C9A882" stroke="#5F2F19" stroke-width="2"></rect>
+                <text x="-2" y="15" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="#1E1B15" transform="rotate(-45, -2, 15)">Table</text>
+              </g>
+
+              <!-- Bookshelf -->
+              <g class="cursor-pointer">
+                <rect x="118" y="-120" width="38" height="110" rx="4" fill="#D5CEC3" stroke="#4A463E" stroke-width="2"></rect>
+              </g>
+
+              <!-- Selected Item: Accent Chair with Move/Rotate Handles -->
+              <g class="cursor-move">
+                <!-- Selection Bounding Box -->
+                <rect x="65" y="10" width="76" height="76" rx="6" fill="none" stroke="#004440" stroke-width="2.5" stroke-dasharray="6 4"></rect>
+                <!-- Chair Block -->
+                <rect x="75" y="20" width="56" height="56" rx="6" fill="#135D58" stroke="#004440" stroke-width="2"></rect>
+                <rect x="75" y="20" width="16" height="56" rx="3" fill="#004440"></rect>
+                <!-- Corner Move Handles -->
+                <circle cx="65" cy="10" r="5" fill="#FFFFFF" stroke="#004440" stroke-width="2"></circle>
+                <circle cx="141" cy="10" r="5" fill="#FFFFFF" stroke="#004440" stroke-width="2"></circle>
+                <circle cx="65" cy="86" r="5" fill="#FFFFFF" stroke="#004440" stroke-width="2"></circle>
+                <circle cx="141" cy="86" r="5" fill="#FFFFFF" stroke="#004440" stroke-width="2"></circle>
+                <!-- Rotate Handle -->
+                <line x1="103" y1="10" x2="103" y2="-14" stroke="#004440" stroke-width="2"></line>
+                <circle cx="103" cy="-18" r="7" fill="#004440"></circle>
+              </g>
+            </g>
+
+            <!-- Back Left Wall + Window -->
+            <polygon points="133,266 380,123 380,45 133,188" fill="#F5F0E8" stroke="#7A756C" stroke-width="2"></polygon>
+            <polygon points="195,205 315,136 315,82 195,151" fill="#CBE5E1" stroke="#1F5F7A" stroke-width="2"></polygon>
+
+            <!-- Back Right Wall -->
+            <polygon points="380,123 627,266 627,188 380,45" fill="#EFE9DF" stroke="#7A756C" stroke-width="2"></polygon>
+          </svg>
+
+          <!-- Bottom Canvas Hint -->
+          <div class="absolute bottom-gutter-md right-gutter-md px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center gap-gutter-sm">
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Drag handles to move or rotate · Snap 15°</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Live Score & AI Suggestions -->
+      <aside class="bg-light-surface-container-low border-t lg:border-t-0 lg:border-l border-light-outline-variant p-gutter-md flex flex-col gap-gutter-lg">
+
+        <!-- Circular Score Gauge -->
+        <div class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col items-center gap-gutter-md">
+          <div class="w-full flex items-center justify-between">
+            <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Live layout score</h2>
+            <span class="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">Optimal</span>
+          </div>
+
+          <div class="relative w-28 h-28 flex items-center justify-center">
+            <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90">
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#EFE9DF" stroke-width="8"></circle>
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#004440" stroke-width="8" stroke-linecap="round" stroke-dasharray="264" stroke-dashoffset="29"></circle>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span class="font-headline text-headline-md text-light-on-surface tabular-nums" data-design-text-token="headline-md">89</span>
+              <span class="font-label text-label-sm text-light-outline tabular-nums" data-design-text-token="label-sm">out of 100</span>
+            </div>
+          </div>
+
+          <!-- 3 Metric Bars -->
+          <div class="w-full flex flex-col gap-gutter-sm">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">
+                <span>Movement</span><span class="tabular-nums text-light-on-surface">92%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-light-primary rounded-full w-[92%]"></div>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">
+                <span>Light</span><span class="tabular-nums text-light-on-surface">86%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-light-primary rounded-full w-[86%]"></div>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">
+                <span>Space</span><span class="tabular-nums text-light-on-surface">89%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-light-primary rounded-full w-[89%]"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Suggestion Cards -->
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">auto_awesome</span>
+            <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">AI suggestions</h2>
+          </div>
+
+          <article class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+              Move the sofa 30 cm from the window to improve light.
+            </p>
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-success tabular-nums" data-design-text-token="label-sm">+5 Light score</span>
+              <button type="button" class="px-2.5 py-1 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-md hover:bg-light-primary hover:text-light-on-primary transition-colors duration-state-change" data-design-text-token="label-md">Apply</button>
+            </div>
+          </article>
+
+          <article class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+              Rotate the accent chair 15° toward the coffee table for better flow.
+            </p>
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-success tabular-nums" data-design-text-token="label-sm">+3 Movement score</span>
+              <button type="button" class="px-2.5 py-1 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-md hover:bg-light-primary hover:text-light-on-primary transition-colors duration-state-change" data-design-text-token="label-md">Apply</button>
+            </div>
+          </article>
+
+          <article class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+              Keep 85 cm clearance along the entry door swing.
+            </p>
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-outline" data-design-text-token="label-sm">Verified clearance</span>
+            </div>
+          </article>
+        </div>
+
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    function toggleView(mode, el) {
+      document.querySelectorAll('.view-tab').forEach(btn => {
+        btn.setAttribute('aria-selected', 'false');
+        btn.className = 'view-tab px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change';
+      });
+      el.setAttribute('aria-selected', 'true');
+      el.className = 'view-tab px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change';
+    }
+  </script>
+
+
+</body></html>
