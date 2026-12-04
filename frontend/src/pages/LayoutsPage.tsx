@@ -31,7 +31,7 @@ export const LayoutsPage: React.FC = () => {
       const best = result.movements[0];
       const movement = DESIGN_MOVEMENTS.find(m => m.id === best?.id);
       if (!movement) throw new Error('Reference class has no matching movement palette.');
-      setSelectedMovement(movement);
+      setSelectedMovement(movement.id);
       setReferenceStatus('Closest reference style: ' + movement.name + '. ' + movement.summary);
     } catch (error) {
       setReferenceStatus(error instanceof Error ? error.message : 'Could not match reference.');
