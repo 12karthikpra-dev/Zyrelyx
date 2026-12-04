@@ -1,0 +1,74 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT_DIR / ".env")
+
+
+def _resolve_path(value: str, default_rel: str) -> Path:
+    raw = value or default_rel
+    p = Path(raw)
+    if not p.is_absolute():
+        p = (ROOT_DIR / p).resolve()
+    return p
+
+
+BACKEND_HOST = os.getenv("BACKEND_HOST", "0.0.0.0")
+BACKEND_PORT = int(os.getenv("BACKEND_PORT", "8000"))
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+
+DATA_DIR = _resolve_path(os.getenv("DATA_DIR", ""), "data")
+RAW_DATA_DIR = DATA_DIR / "raw"
+PROCESSED_DATA_DIR = DATA_DIR / "processed"
+MODELS_DIR = _resolve_path(os.getenv("MODELS_DIR", ""), "data/models")
+UPLOADS_DIR = DATA_DIR / "uploads"
+SQLITE_DB_PATH = _resolve_path(os.getenv("SQLITE_DB_PATH", ""), "data/roomfit.db")
+
+DEFAULT_DRIVE_FOLDER_ID = os.getenv(
+    "DEFAULT_DRIVE_FOLDER_ID", "1u8GsKkzyfLp6TPnJb26pICr1FXTZ0z_Q"
+)
+GOOGLE_OAUTH_CLIENT_SECRETS = _resolve_path(
+    os.getenv("GOOGLE_OAUTH_CLIENT_SECRETS", ""),
+    "backend/credentials/client_secrets.json",
+)
+GOOGLE_OAUTH_TOKEN_FILE = _resolve_path(
+    os.getenv("GOOGLE_OAUTH_TOKEN_FILE", ""),
+    "backend/credentials/token.json",
+)
+GOOGLE_OAUTH_REDIRECT_URI = os.getenv(
+    "GOOGLE_OAUTH_REDIRECT_URI",
+    "http://localhost:8000/api/drive/oauth/callback",
+)
+_sa_raw = os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
+GOOGLE_SERVICE_ACCOUNT_FILE = _resolve_path(_sa_raw, "") if _sa_raw else None
+GOOGLE_DRIVE_API_KEY = os.getenv("GOOGLE_DRIVE_API_KEY", "").strip() or None
+
+YOLO_BASE_MODEL = os.getenv("YOLO_BASE_MODEL", "yolov8n.pt")
+DEFAULT_EPOCHS = int(os.getenv("DEFAULT_EPOCHS", "50"))
+DEFAULT_IMGSZ = int(os.getenv("DEFAULT_IMGSZ", "640"))
+DEFAULT_BATCH_SIZE = int(os.getenv("DEFAULT_BATCH_SIZE", "16"))
+
+ROOMFIT_CLASSES = [
+    "wall",
+    "door",
+    "window",
+    "bed",
+    "sofa",
+    "table",
+    "chair",
+    "wardrobe",
+    "desk",
+]
+
+
+def ensure_directories() -> None:
+    for d in (
+        DATA_DIR,
+        RAW_DATA_DIR,
+        PROCESSED_DATA_DIR,
+        MODELS_DIR,
+        UPLOADS_DIR,
+        GOOGLE_OAUTH_CLIENT_SECRETS.parent,
+    ):
+        d.mkdir(parents=True, exist_ok=True)

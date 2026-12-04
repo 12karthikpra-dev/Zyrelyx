@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MovementSelector } from '../components/MovementSelector';
 import { RoomCanvas } from '../components/RoomCanvas';
+import { ThreeRoomEditor } from '../components/ThreeRoomEditor';
 import { useProject } from '../context/ProjectContext';
 import { FURNITURE_CATALOG } from '../data/presets';
 import { CatalogItem, FurnitureCategory, PlacedFurnitureItem } from '../types/roomfit';
@@ -316,23 +317,38 @@ export const EditorPage: React.FC = () => {
               </span>
             </div>
 
-            <RoomCanvas
-              viewMode={viewMode}
-              dimensions={dimensions}
-              openings={openings}
-              items={editorItems}
-              selectedId={selectedId}
-              palette={selectedMovement.palette}
-              interactive
-              onSelect={setSelectedId}
-              onItemsChange={updateEditorItems}
-              onCommitHistory={commitHistorySnapshot}
-            />
+            {viewMode === '3d' ? (
+              <ThreeRoomEditor
+                dimensions={dimensions}
+                openings={openings}
+                items={editorItems}
+                selectedId={selectedId}
+                palette={selectedMovement.palette}
+                onSelect={setSelectedId}
+                onItemsChange={updateEditorItems}
+                onCommitHistory={commitHistorySnapshot}
+              />
+            ) : (
+              <RoomCanvas
+                viewMode="2d"
+                dimensions={dimensions}
+                openings={openings}
+                items={editorItems}
+                selectedId={selectedId}
+                palette={selectedMovement.palette}
+                interactive
+                onSelect={setSelectedId}
+                onItemsChange={updateEditorItems}
+                onCommitHistory={commitHistorySnapshot}
+              />
+            )}
 
             {/* Bottom Canvas Hint */}
-            <div className="absolute bottom-gutter-md right-gutter-md px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center gap-gutter-sm">
+            <div className="absolute bottom-gutter-md right-gutter-md px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center gap-gutter-sm pointer-events-none">
               <span className="font-body text-body-sm text-light-on-surface-variant">
-                Drag pieces to move or top handle to rotate · Snap 15°
+                {viewMode === '3d'
+                  ? 'Three.js 3D · Drag furniture to move · Drag empty space to orbit'
+                  : '2D Plan · Drag pieces to move or top handle to rotate · Snap 15°'}
               </span>
             </div>
           </div>

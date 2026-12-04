@@ -14,6 +14,7 @@ export const TopNav: React.FC = () => {
   const location = useLocation();
   const { maxStepIndex, savedAt, saveProject, toastMessage, clearToast } = useProject();
 
+  const isTrainRoute = location.pathname.startsWith('/train');
   const currentStep = STEPS.find((s) => location.pathname.startsWith(s.path)) ?? STEPS[0];
 
   return (
@@ -60,22 +61,38 @@ export const TopNav: React.FC = () => {
             })}
           </nav>
 
-          {/* Right Action */}
-          <button
-            type="button"
-            onClick={saveProject}
-            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0"
-          >
-            <span
-              className={`material-symbols-outlined text-[16px] ${
-                savedAt ? 'text-light-primary' : 'text-light-on-surface-variant'
+          {/* Right Actions */}
+          <div className="flex items-center gap-gutter-sm shrink-0">
+            <Link
+              to="/train"
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-sm border transition-colors duration-state-change ${
+                isTrainRoute
+                  ? 'bg-light-secondary-container border-light-primary text-light-on-secondary-container'
+                  : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low'
               }`}
-              aria-hidden="true"
             >
-              {savedAt ? 'bookmark_added' : 'bookmark'}
-            </span>
-            <span className="font-label text-label-lg">{savedAt ? 'Saved' : 'Save project'}</span>
-          </button>
+              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                model_training
+              </span>
+              <span className="font-label text-label-md">Train model</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={saveProject}
+              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0"
+            >
+              <span
+                className={`material-symbols-outlined text-[16px] ${
+                  savedAt ? 'text-light-primary' : 'text-light-on-surface-variant'
+                }`}
+                aria-hidden="true"
+              >
+                {savedAt ? 'bookmark_added' : 'bookmark'}
+              </span>
+              <span className="font-label text-label-lg">{savedAt ? 'Saved' : 'Save project'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Mobile Step Strip */}

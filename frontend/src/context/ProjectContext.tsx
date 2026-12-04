@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '../api/client';
 import { getMovementById } from '../data/movements';
 import { buildPlacedFromDetected, LAYOUT_PREVIEW_IMAGES, SAMPLE_PRESETS } from '../data/presets';
 import {
@@ -49,7 +50,16 @@ interface ProjectContextValue extends ProjectState {
   clearToast: () => void;
   setSelectedMovement: (movementId: string) => void;
   selectSample: (sampleId: 'nordic-living' | 'primary-bedroom' | 'compact-studio') => void;
-  uploadCustomPlan: (fileName: string, imageUrl: string) => void;
+  uploadCustomPlan: (
+    fileName: string,
+    imageUrl: string,
+    inferred?: {
+      dimensions?: RoomDimensions;
+      openings?: RoomOpening[];
+      detectedItems?: DetectedFurnitureItem[];
+      modelSource?: string;
+    }
+  ) => void;
   updateDimensions: (patch: Partial<RoomDimensions>) => void;
   toggleDetectedItem: (id: string) => void;
   addDetectedItem: (item: { name: string; category: FurnitureCategory; widthCm: number; depthCm: number }) => void;
@@ -155,31 +165,49 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setHistory({ past: [], future: [] });
   };
 
-  const uploadCustomPlan = (fileName: string, imageUrl: string) => {
+  const uploadCustomPlan = (
+    fileName: string,
+    imageUrl: string,
+    inferred?: {
+      dimensions?: RoomDimensions;
+      openings?: RoomOpening[];
+      detectedItems?: DetectedFurnitureItem[];
+      modelSource?: string;
+    }
+  ) => {
     const baseName = fileName.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Custom Floor Plan';
     const preset = SAMPLE_PRESETS[0];
+    const nextDims = inferred?.dimensions ? { ...inferred.dimensions } : { ...preset.dimensions };
+    const nextOpenings = inferred?.openings?.length
+      ? inferred.openings.map((o) => ({ ...o }))
+      : preset.openings.map((o) => ({ ...o }));
+    const nextItems = inferred?.detectedItems?.length
+      ? inferred.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }))
+      : preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }));
+
     setState((prev) => ({
       projectName: baseName,
       sourceKind: 'upload',
       sampleId: null,
       planImageUrl: imageUrl,
-      dimensions: { ...preset.dimensions },
-      openings: preset.openings.map((o) => ({ ...o })),
-      detectedItems: preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } })),
+      dimensions: nextDims,
+      openings: nextOpenings,
+      detectedItems: nextItems,
       layouts: preset.layouts.map((l) => ({
         ...l,
-        items: l.items.map((i) => ({ ...i })),
+        items: buildPlacedFromDetected(nextItems, nextDims, l.items),
         metrics: { ...l.metrics },
       })),
       selectedLayoutId: preset.layouts[0].id,
       selectedMovementId: prev.selectedMovementId || 'scandinavian-modern',
-      editorItems: preset.layouts[0].items.map((i) => ({ ...i })),
+      editorItems: buildPlacedFromDetected(nextItems, nextDims, preset.layouts[0].items),
       appliedSuggestions: [],
       maxStepIndex: 1,
       savedAt: null,
     }));
     setHistory({ past: [], future: [] });
-    showToast(`Detected 5 furniture items in "${baseName}"`);
+    const srcLabel = inferred?.modelSource ? ` via ${inferred.modelSource}` : '';
+    showToast(`Detected ${nextItems.length} furniture items in "${baseName}"${srcLabel}`);
   };
 
   const setSelectedMovement = (movementId: string) => {
@@ -250,13 +278,17 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const generateLayouts = () => {
+    const snapshotDetected = state.detectedItems;
+    const snapshotDims = state.dimensions;
+    const snapshotOpenings = state.openings;
+    const snapshotBias = getMovementById(state.selectedMovementId).metricBias;
+
     setState((prev) => {
       const basePreset = SAMPLE_PRESETS.find((s) => s.id === prev.sampleId) ?? SAMPLE_PRESETS[0];
       const bias = getMovementById(prev.selectedMovementId).metricBias;
       const nextLayouts: LayoutAlternative[] = basePreset.layouts.map((layout, idx) => {
         const items = buildPlacedFromDetected(prev.detectedItems, prev.dimensions, layout.items);
         const computed = computeLayoutMetrics(items, prev.dimensions, prev.openings, bias);
-        // Keep distinct profile character per alternative while reflecting actual items
         const previewFallback = Object.values(LAYOUT_PREVIEW_IMAGES)[idx] ?? layout.previewImageUrl;
         return {
           ...layout,
@@ -282,6 +314,37 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     });
     setHistory({ past: [], future: [] });
+
+    // Upgrade layouts using FastAPI OR-Tools optimizer when backend is running
+    apiClient
+      .generateLayouts({
+        detected_items: snapshotDetected,
+        dimensions: snapshotDims,
+        openings: snapshotOpenings,
+        movement_bias: snapshotBias,
+      })
+      .then((res) => {
+        if (!res?.layouts?.length) return;
+        setState((prev) => {
+          const merged = res.layouts.map((l, idx) => ({
+            id: l.id,
+            name: l.name,
+            description: l.description,
+            previewImageUrl: prev.layouts[idx]?.previewImageUrl || Object.values(LAYOUT_PREVIEW_IMAGES)[0],
+            items: l.items as PlacedFurnitureItem[],
+            metrics: l.metrics,
+          }));
+          return {
+            ...prev,
+            layouts: merged,
+            selectedLayoutId: merged[0].id,
+            editorItems: merged[0].items.map((i) => ({ ...i })),
+          };
+        });
+      })
+      .catch(() => {
+        // Offline/local scoring fallback remains active
+      });
   };
 
   const selectLayoutForEditor = (layoutId: string) => {
@@ -394,7 +457,24 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const saveProject = () => {
     const savedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setState((prev) => ({ ...prev, savedAt }));
+    setState((prev) => {
+      apiClient
+        .saveProject({
+          id: prev.projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'roomfit-project',
+          name: prev.projectName,
+          source_kind: prev.sourceKind,
+          dimensions: prev.dimensions,
+          openings: prev.openings,
+          detected_items: prev.detectedItems,
+          selected_layout_id: prev.selectedLayoutId,
+          selected_movement_id: prev.selectedMovementId,
+          editor_items: prev.editorItems,
+        })
+        .catch(() => {
+          // Local persistence still succeeds if backend is offline
+        });
+      return { ...prev, savedAt };
+    });
     showToast(`Project "${state.projectName}" saved at ${savedAt}`);
   };
 

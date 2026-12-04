@@ -6,6 +6,7 @@ import { EditorPage } from './pages/EditorPage';
 import { ExportPage } from './pages/ExportPage';
 import { LayoutsPage } from './pages/LayoutsPage';
 import { ReviewPage } from './pages/ReviewPage';
+import { TrainPage } from './pages/TrainPage';
 import { UploadPage } from './pages/UploadPage';
 
 export const App: React.FC = () => {
@@ -21,6 +22,7 @@ export const App: React.FC = () => {
             <Route path="/layouts" element={<LayoutsPage />} />
             <Route path="/editor" element={<EditorPage />} />
             <Route path="/export" element={<ExportPage />} />
+            <Route path="/train" element={<TrainPage />} />
             <Route path="*" element={<Navigate to="/upload" replace />} />
           </Routes>
         </div>

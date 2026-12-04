@@ -1,0 +1,26 @@
+# RoomFit AI — Python Backend & ML Dependencies
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+
+# Google Drive API v3 (OAuth 2.0 + Service Account + HTTP fallback)
+google-api-python-client>=2.150.0
+google-auth>=2.35.0
+google-auth-oauthlib>=1.2.1
+google-auth-httplib2>=0.2.0
+requests>=2.32.3
+
+# ML, Computer Vision & Dataset Prep
+ultralytics>=8.3.0
+torch>=2.4.0
+torchvision>=0.19.0
+opencv-python-headless>=4.10.0.84
+Pillow>=10.4.0
+numpy>=1.26.4
+PyYAML>=6.0.2
+
+# Optimization
+ortools>=9.11.4210

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiClient } from '../api/client';
 import { useProject } from '../context/ProjectContext';
 import { SAMPLE_PRESETS } from '../data/presets';
 
@@ -53,9 +54,20 @@ export const UploadPage: React.FC = () => {
     }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
-      uploadCustomPlan(file.name, result || createBlueprintPlaceholderDataUrl(file.name));
+      const previewUrl = result || createBlueprintPlaceholderDataUrl(file.name);
+      try {
+        const inferred = await apiClient.inferFloorPlan(file);
+        uploadCustomPlan(file.name, previewUrl, {
+          dimensions: inferred.dimensions,
+          openings: inferred.openings,
+          detectedItems: inferred.detected_items,
+          modelSource: inferred.model_source,
+        });
+      } catch {
+        uploadCustomPlan(file.name, previewUrl);
+      }
       setIsScanning(false);
       navigate('/review');
     };
