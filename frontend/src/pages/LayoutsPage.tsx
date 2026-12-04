@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { MovementSelector } from '../components/MovementSelector';
 import { RoomCanvas } from '../components/RoomCanvas';
 import { useProject } from '../context/ProjectContext';
+import { matchReference } from '../api/client';
+import { DESIGN_MOVEMENTS } from '../data/movements';
 import { PriorityMode } from '../types/roomfit';
 
 export const LayoutsPage: React.FC = () => {
@@ -14,10 +16,29 @@ export const LayoutsPage: React.FC = () => {
     layouts,
     selectedLayoutId,
     selectedMovement,
+    setSelectedMovement,
     selectLayoutForEditor,
     markStepReached,
   } = useProject();
 
+  const [referenceStatus, setReferenceStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function useReference(file: File) {
+    setBusy(true);
+    setReferenceStatus('Matching reference…');
+    try {
+      const result = await matchReference(file);
+      const best = result.movements[0];
+      const movement = DESIGN_MOVEMENTS.find(m => m.id === best?.id);
+      if (!movement) throw new Error('Reference class has no matching movement palette.');
+      setSelectedMovement(movement);
+      setReferenceStatus('Closest reference style: ' + movement.name + '. ' + movement.summary);
+    } catch (error) {
+      setReferenceStatus(error instanceof Error ? error.message : 'Could not match reference.');
+    } finally {
+      setBusy(false);
+    }
+  }
   const [priority, setPriority] = useState<PriorityMode>('movement');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
@@ -95,6 +116,17 @@ export const LayoutsPage: React.FC = () => {
 
       {/* 20 Design Movements Selector */}
       <MovementSelector variant="bar" />
+      <section className="rounded-md border border-light-outline-variant p-gutter-md">
+        <label className="font-label block">Match a room inspiration photo
+          <input type="file" accept="image/*" disabled={busy} className="block mt-2" onChange={e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void useReference(file);
+          }} />
+        </label>
+        <p role="status">{referenceStatus}</p>
+        <p className="mt-2">Selected finish: {selectedMovement.palette.floorFinish}. Wall treatment: {selectedMovement.palette.wallTreatment}.</p>
+      </section>
 
       {/* Compare Tray when >= 1 selected */}
       {compareIds.length > 0 && (
