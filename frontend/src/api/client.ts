@@ -235,3 +235,9 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 };
+
+export function matchReference(file: File) {
+  const body = new FormData();
+  body.append('file', file);
+  return apiRequest<{movements: {id: string; score: number}[]}>('/api/style/reference', {method: 'POST', body});
+}
