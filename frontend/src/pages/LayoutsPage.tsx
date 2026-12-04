@@ -3,8 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { MovementSelector } from '../components/MovementSelector';
 import { RoomCanvas } from '../components/RoomCanvas';
 import { useProject } from '../context/ProjectContext';
-import { matchReference } from '../api/client';
-import { DESIGN_MOVEMENTS } from '../data/movements';
 import { PriorityMode } from '../types/roomfit';
 
 export const LayoutsPage: React.FC = () => {
@@ -16,35 +14,17 @@ export const LayoutsPage: React.FC = () => {
     layouts,
     selectedLayoutId,
     selectedMovement,
-    setSelectedMovement,
     selectLayoutForEditor,
     markStepReached,
   } = useProject();
 
-  const [referenceStatus, setReferenceStatus] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function useReference(file: File) {
-    setBusy(true);
-    setReferenceStatus('Matching reference…');
-    try {
-      const result = await matchReference(file);
-      const best = result.movements[0];
-      const movement = DESIGN_MOVEMENTS.find(m => m.id === best?.id);
-      if (!movement) throw new Error('Reference class has no matching movement palette.');
-      setSelectedMovement(movement.id);
-      setReferenceStatus('Closest reference style: ' + movement.name + '. ' + movement.summary);
-    } catch (error) {
-      setReferenceStatus(error instanceof Error ? error.message : 'Could not match reference.');
-    } finally {
-      setBusy(false);
-    }
-  }
   const [priority, setPriority] = useState<PriorityMode>('movement');
+  const [previewKind, setPreviewKind] = useState<'ai-image' | '3d-blueprint'>('ai-image');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
 
   useEffect(() => {
-    markStepReached(2);
+    markStepReached(3);
   }, []);
 
   const sortedLayouts = useMemo(() => {
@@ -74,59 +54,86 @@ export const LayoutsPage: React.FC = () => {
   return (
     <main className="flex-1 w-full max-w-[1280px] mx-auto px-gutter-lg lg:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
       {/* Header & Priority Filter Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-gutter-md">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-md">
         <div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface">Layout alternatives</h1>
+          <h1 className="font-headline text-headline-lg text-light-on-surface">
+            AI-suggested layout alternatives
+          </h1>
           <p className="font-body text-body-md text-light-on-surface-variant tabular-nums">
-            {layouts.length} AI-optimized arrangements for your {dimensions.width.toFixed(2)} ×{' '}
+            {layouts.length} improved floor plan arrangements for your {dimensions.width.toFixed(2)} ×{' '}
             {dimensions.length.toFixed(2)} m {projectName.toLowerCase()}.
           </p>
         </div>
 
-        <div className="flex items-center gap-gutter-sm flex-wrap">
-          <span className="font-label text-label-md text-light-on-surface-variant">Prioritize:</span>
+        <div className="flex items-center gap-gutter-md flex-wrap">
+          {/* Preview Toggle: AI Suggested Images vs 3D Movement Blueprint */}
           <div
             role="tablist"
-            aria-label="Prioritize"
+            aria-label="Preview type"
             className="inline-flex items-center p-1 rounded-sm bg-light-surface-container border border-light-outline-variant gap-1"
           >
-            {(['movement', 'light', 'space'] as PriorityMode[]).map((mode) => {
-              const active = priority === mode;
-              const label = mode.charAt(0).toUpperCase() + mode.slice(1);
-              return (
-                <button
-                  key={mode}
-                  role="tab"
-                  type="button"
-                  aria-selected={active}
-                  onClick={() => setPriority(mode)}
-                  className={
-                    active
-                      ? 'px-3 py-1.5 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change'
-                      : 'px-3 py-1.5 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
-                  }
-                >
-                  {label}
-                </button>
-              );
-            })}
+            <button
+              role="tab"
+              type="button"
+              aria-selected={previewKind === 'ai-image'}
+              onClick={() => setPreviewKind('ai-image')}
+              className={
+                previewKind === 'ai-image'
+                  ? 'px-3 py-1.5 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                  : 'px-3 py-1.5 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
+              }
+            >
+              AI Suggested Images
+            </button>
+            <button
+              role="tab"
+              type="button"
+              aria-selected={previewKind === '3d-blueprint'}
+              onClick={() => setPreviewKind('3d-blueprint')}
+              className={
+                previewKind === '3d-blueprint'
+                  ? 'px-3 py-1.5 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                  : 'px-3 py-1.5 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
+              }
+            >
+              3D Style Blueprint
+            </button>
+          </div>
+
+          <div className="flex items-center gap-gutter-sm flex-wrap">
+            <span className="font-label text-label-md text-light-on-surface-variant">Prioritize:</span>
+            <div
+              role="tablist"
+              aria-label="Prioritize"
+              className="inline-flex items-center p-1 rounded-sm bg-light-surface-container border border-light-outline-variant gap-1"
+            >
+              {(['movement', 'light', 'space'] as PriorityMode[]).map((mode) => {
+                const active = priority === mode;
+                const label = mode.charAt(0).toUpperCase() + mode.slice(1);
+                return (
+                  <button
+                    key={mode}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => setPriority(mode)}
+                    className={
+                      active
+                        ? 'px-3 py-1.5 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                        : 'px-3 py-1.5 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
+                    }
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
       {/* 20 Design Movements Selector */}
       <MovementSelector variant="bar" />
-      <section className="rounded-md border border-light-outline-variant p-gutter-md">
-        <label className="font-label block">Match a room inspiration photo
-          <input type="file" accept="image/*" disabled={busy} className="block mt-2" onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void useReference(file);
-          }} />
-        </label>
-        <p role="status">{referenceStatus}</p>
-        <p className="mt-2">Selected finish: {selectedMovement.palette.floorFinish}. Wall treatment: {selectedMovement.palette.wallTreatment}.</p>
-      </section>
 
       {/* Compare Tray when >= 1 selected */}
       {compareIds.length > 0 && (
@@ -184,25 +191,33 @@ export const LayoutsPage: React.FC = () => {
             <article
               key={layout.id}
               className={`h-full rounded-md bg-light-surface-container-lowest border overflow-hidden flex flex-col transition-colors duration-state-change ${
-                isBestMatch ? 'border-light-primary' : 'border-light-outline-variant'
+                isBestMatch ? 'border-white' : 'border-light-outline-variant'
               }`}
             >
-              <div className="aspect-[16/10] w-full bg-light-surface-container-low border-b border-light-outline-variant overflow-hidden relative flex items-center justify-center p-2">
-                <RoomCanvas
-                  viewMode="3d"
-                  dimensions={dimensions}
-                  openings={openings}
-                  items={layout.items}
-                  selectedId={null}
-                  palette={selectedMovement.palette}
-                  interactive={false}
-                />
+              <div className="aspect-[16/10] w-full bg-[#EFF6FF] border-b border-light-outline-variant overflow-hidden relative flex items-center justify-center">
+                {previewKind === 'ai-image' ? (
+                  <img
+                    src={layout.previewImageUrl}
+                    alt={`${layout.name} AI suggested improved floor plan`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <RoomCanvas
+                    viewMode="3d"
+                    dimensions={dimensions}
+                    openings={openings}
+                    items={layout.items}
+                    selectedId={null}
+                    palette={selectedMovement.palette}
+                    interactive={false}
+                  />
+                )}
                 {isBestMatch && (
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">
-                    Best for {priority}
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-light-primary text-white font-label text-label-sm">
+                    AI Best for {priority}
                   </span>
                 )}
-                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#19549B]/90 border border-white/40 font-label text-label-sm text-white">
                   {selectedMovement.name}
                 </span>
               </div>
@@ -215,7 +230,7 @@ export const LayoutsPage: React.FC = () => {
                 <span
                   className={`px-3 py-1 rounded-full font-label text-label-lg tabular-nums shrink-0 ${
                     isBestMatch
-                      ? 'bg-light-secondary-container text-light-on-secondary-container'
+                      ? 'bg-white text-[#19549B]'
                       : 'bg-light-surface-container text-light-on-surface'
                   }`}
                 >
@@ -233,7 +248,7 @@ export const LayoutsPage: React.FC = () => {
                       </div>
                       <div className="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
                         <div
-                          className="h-full bg-light-primary rounded-full transition-all duration-surface-enter"
+                          className="h-full bg-white rounded-full transition-all duration-surface-enter"
                           style={{ width: `${layout.metrics[metricKey]}%` }}
                         />
                       </div>
@@ -255,7 +270,7 @@ export const LayoutsPage: React.FC = () => {
                   onClick={() => toggleCompare(layout.id)}
                   className={`inline-flex items-center justify-center px-gutter-md py-2.5 rounded-sm border font-label text-label-lg transition-colors duration-state-change ${
                     isCompared
-                      ? 'bg-light-secondary-container border-light-primary text-light-on-secondary-container'
+                      ? 'bg-white border-white text-[#19549B]'
                       : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low'
                   }`}
                 >
@@ -273,7 +288,7 @@ export const LayoutsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Compare layouts"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-gutter-md"
+          className="fixed inset-0 z-50 bg-[#0F2A4D]/60 flex items-center justify-center p-gutter-md"
         >
           <div className="w-full max-w-3xl rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-sm">
@@ -300,20 +315,16 @@ export const LayoutsPage: React.FC = () => {
                   key={layout.id}
                   className="rounded-sm bg-light-surface-container-low border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm"
                 >
-                  <div className="aspect-[16/10] rounded-sm overflow-hidden border border-light-outline-variant bg-light-surface-container-lowest flex items-center justify-center">
-                    <RoomCanvas
-                      viewMode="3d"
-                      dimensions={dimensions}
-                      openings={openings}
-                      items={layout.items}
-                      selectedId={null}
-                      palette={selectedMovement.palette}
-                      interactive={false}
+                  <div className="aspect-[16/10] rounded-sm overflow-hidden border border-light-outline-variant bg-[#EFF6FF] flex items-center justify-center">
+                    <img
+                      src={layout.previewImageUrl}
+                      alt={layout.name}
+                      className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="flex items-center justify-between">
                     <h3 className="font-title text-title-md text-light-on-surface">{layout.name}</h3>
-                    <span className="px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md tabular-nums">
+                    <span className="px-2.5 py-0.5 rounded-full bg-white text-[#19549B] font-label text-label-md tabular-nums">
                       {layout.metrics.total} / 100
                     </span>
                   </div>

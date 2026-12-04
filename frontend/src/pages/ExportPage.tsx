@@ -22,7 +22,7 @@ export const ExportPage: React.FC = () => {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    markStepReached(4);
+    markStepReached(5);
   }, []);
 
   const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'roomfit-layout';
@@ -100,8 +100,8 @@ export const ExportPage: React.FC = () => {
             onClick={() => setPreviewMode('3d')}
             className={
               previewMode === '3d'
-                ? 'px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change'
-                : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                ? 'px-3 py-1 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
             }
           >
             3D Isometric
@@ -113,8 +113,8 @@ export const ExportPage: React.FC = () => {
             onClick={() => setPreviewMode('2d')}
             className={
               previewMode === '2d'
-                ? 'px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change'
-                : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                ? 'px-3 py-1 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
             }
           >
             2D Plan
@@ -197,7 +197,7 @@ export const ExportPage: React.FC = () => {
           <article className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
             <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-sm">
               <h2 className="font-title text-title-md text-light-on-surface">Layout summary</h2>
-              <span className="font-headline text-title-lg text-light-primary tabular-nums">
+              <span className="font-headline text-title-lg text-white tabular-nums">
                 {liveMetrics.total} / 100
               </span>
             </header>

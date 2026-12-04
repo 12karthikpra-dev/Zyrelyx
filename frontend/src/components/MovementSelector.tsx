@@ -66,10 +66,10 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({ variant = 'c
               onClick={() => setOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary font-label text-label-md transition-colors duration-state-change"
             >
-              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] text-white" aria-hidden="true">
                 palette
               </span>
-              <span>All 20 movements</span>
+              <span>All {DESIGN_MOVEMENTS.length} styles</span>
             </button>
           </div>
 
@@ -156,7 +156,7 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({ variant = 'c
                   Design movements &amp; periods
                 </h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Choose from 20 historical and modern movements to style room finishes, furniture tones, and lighting.
+                  Choose from {DESIGN_MOVEMENTS.length} historical and modern styles to apply finishes, furniture tones, and lighting.
                 </p>
               </div>
               <button

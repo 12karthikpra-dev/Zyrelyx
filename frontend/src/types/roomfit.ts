@@ -1,9 +1,29 @@
 export type FurnitureCategory = 'Seating' | 'Tables' | 'Beds' | 'Storage' | 'Decor';
+export type MeasurementUnit = 'm' | 'ft' | 'cm';
+export type RoomType =
+  | 'Living Room'
+  | 'Bedroom'
+  | 'Study Room'
+  | 'Dining Room'
+  | 'Home Office'
+  | 'Compact Studio'
+  | 'Guest Suite';
 
 export interface RoomDimensions {
-  width: number;  // meters
-  length: number; // meters
-  height: number; // meters
+  width: number;  // canonical meters
+  length: number; // canonical meters
+  height: number; // canonical meters
+}
+
+export interface RoomArchitecturalAnalysis {
+  geometry: string;
+  cornersCount: number;
+  flooring: string;
+  ceiling: string;
+  naturalLighting: string;
+  structuralObstacles: string[];
+  placementZones: string[];
+  confirmed: boolean;
 }
 
 export interface RoomOpening {
@@ -86,6 +106,7 @@ export interface DesignMovement {
   number: number;
   name: string;
   period: string;
+  era?: 'Historical' | '20th Century' | 'Contemporary & Global';
   summary: string;
   palette: MovementPalette;
   metricBias: {
@@ -128,11 +149,13 @@ export interface AISuggestion {
 export interface SamplePreset {
   id: 'nordic-living' | 'primary-bedroom' | 'compact-studio';
   name: string;
+  roomType: RoomType;
   subtitle: string;
   thumbnailUrl: string;
   reviewImageUrl: string;
   dimensions: RoomDimensions;
   openings: RoomOpening[];
+  analysis: RoomArchitecturalAnalysis;
   detectedItems: DetectedFurnitureItem[];
   layouts: LayoutAlternative[];
 }

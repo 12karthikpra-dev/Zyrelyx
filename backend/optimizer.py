@@ -1,6 +1,8 @@
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from ml.drive_pattern_learner import get_learned_patterns_summary
+
 
 def _variant_for_item(item: Dict[str, Any]) -> str:
     if item.get("variant"):
@@ -214,6 +216,14 @@ def generate_layout_alternatives(
         ("social-hub", "Social hub", "Balanced face-to-face seating around a central table."),
     ]
 
+    learned = get_learned_patterns_summary()
+    learned_bonus_map: Dict[str, int] = {}
+    if learned:
+        for idx_rank, entry in enumerate(learned.get("top_layout_archetypes", [])):
+            arch = entry.get("archetype")
+            if arch:
+                learned_bonus_map[str(arch)] = max(0, 3 - idx_rank)
+
     alternatives: List[Dict[str, Any]] = []
     for p_idx, (pid, pname, pdesc) in enumerate(profiles):
         solved = _solve_positions_with_ortools(included, room_w, room_l, pid)
@@ -245,6 +255,12 @@ def generate_layout_alternatives(
             )
 
         metrics = score_layout(placed, dimensions, openings, movement_bias)
+        bonus = learned_bonus_map.get(pid, 0)
+        if bonus:
+            metrics = {
+                **metrics,
+                "total": min(99, metrics["total"] + bonus),
+            }
         alternatives.append(
             {
                 "id": pid,
@@ -255,4 +271,5 @@ def generate_layout_alternatives(
             }
         )
 
+    alternatives.sort(key=lambda a: a["metrics"]["total"], reverse=True)
     return alternatives

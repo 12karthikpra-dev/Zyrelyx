@@ -44,7 +44,14 @@ def _infer_wall_side(cx_norm: float, cy_norm: float) -> Tuple[str, float]:
     return wall, round(max(0.15, min(0.85, ratio)), 2)
 
 
-def run_floorplan_inference(image_path: Path, conf_threshold: float = 0.25) -> Dict[str, Any]:
+def run_floorplan_inference(
+    image_path: Path,
+    conf_threshold: float = 0.25,
+    user_width_m: float | None = None,
+    user_length_m: float | None = None,
+    user_height_m: float | None = None,
+    room_type: str = "Living Room",
+) -> Dict[str, Any]:
     img_bgr = cv2.imread(str(image_path))
     if img_bgr is None:
         raise ValueError(f"Could not decode uploaded image: {image_path.name}")
@@ -52,10 +59,15 @@ def run_floorplan_inference(image_path: Path, conf_threshold: float = 0.25) -> D
     img_h, img_w = img_bgr.shape[:2]
     rx, ry, rw, rh = _estimate_room_bounds_opencv(img_bgr)
 
-    # Default calibrated scale: room width ~4.80 m, length proportional to detected aspect ratio
+    # Entered measurements are ALWAYS the primary source of dimensional truth.
     aspect = max(0.55, min(1.8, rh / max(1, rw)))
-    room_width_m = 4.80
-    room_length_m = round(room_width_m * aspect, 2)
+    room_width_m = round(user_width_m, 2) if user_width_m and user_width_m > 0 else 4.80
+    room_length_m = (
+        round(user_length_m, 2)
+        if user_length_m and user_length_m > 0
+        else round(room_width_m * aspect, 2)
+    )
+    room_height_m = round(user_height_m, 2) if user_height_m and user_height_m > 0 else 2.75
 
     weights_path = get_active_weights_path()
     detections: List[Dict[str, Any]] = []
@@ -206,15 +218,52 @@ def run_floorplan_inference(image_path: Path, conf_threshold: float = 0.25) -> D
             },
         ]
 
+    # Architectural element analysis from image brightness & tone
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+    mean_v = float(hsv[:, :, 2].mean())
+    bottom_region = img_bgr[int(img_h * 0.65) :, :]
+    b_mean, g_mean, r_mean = [float(x) for x in bottom_region.mean(axis=(0, 1))]
+    flooring = (
+        "Warm natural timber planks"
+        if r_mean > b_mean + 12
+        else "Light concrete / stone tile"
+        if mean_v > 175
+        else "Dark stained hardwood / slate"
+    )
+    natural_lighting = (
+        "Bright natural daylight across main floor"
+        if mean_v > 165
+        else "Moderate ambient lighting — prioritize clear window paths"
+        if mean_v > 110
+        else "Low ambient daylight — prioritize reflective light finishes"
+    )
+
     return {
         "model_source": model_source,
         "notice": notice,
         "dimensions": {
             "width": room_width_m,
             "length": room_length_m,
-            "height": 2.75,
+            "height": room_height_m,
         },
         "openings": openings,
         "detected_items": detected_items,
+        "analysis": {
+            "geometry": f"Rectangular {room_type.lower()} · 4 walls · 4 corners",
+            "cornersCount": 4,
+            "flooring": flooring,
+            "ceiling": f"Flat ceiling · {room_height_m:.2f} m clear height",
+            "naturalLighting": natural_lighting,
+            "structuralObstacles": [
+                f"{op['label']} ({op['wall']} wall)" for op in openings if op["type"] == "door"
+            ]
+            or ["Entry door swing clearance"],
+            "placementZones": [
+                "Primary central zone",
+                "Natural daylight window zone",
+                "Perimeter storage & circulation wall",
+            ],
+            "confirmed": False,
+        },
         "raw_detection_count": len(detections),
     }
