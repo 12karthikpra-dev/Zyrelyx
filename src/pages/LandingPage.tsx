@@ -4,7 +4,6 @@ import { DiagonalWipe } from '../components/DiagonalWipe';
 import { Grain } from '../components/Grain';
 import { usePrefersReducedMotion } from '../components/HandDrawn';
 import { HouseLoader } from '../components/HouseLoader';
-import { MovementSelector } from '../components/MovementSelector';
 import { Specks } from '../components/Specks';
 import { useProject } from '../context/ProjectContext';
 import { DESIGN_MOVEMENTS } from '../data/movements';
@@ -28,8 +27,6 @@ export const LandingPage: React.FC = () => {
   const { selectedMovement, selectMovement, loadSamplePreset } = useProject();
   const reduced = usePrefersReducedMotion();
 
-  const [cyclingPaused, setCyclingPaused] = useState(false);
-  const [selectorOpen, setSelectorOpen] = useState(false);
   const [pressing, setPressing] = useState(false);
   const [dollying, setDollying] = useState(false);
   const [wipeIn, setWipeIn] = useState(false);
@@ -68,14 +65,14 @@ export const LandingPage: React.FC = () => {
 
   // Cycle room interior movement every 5s (world colours never change)
   useEffect(() => {
-    if (reduced || cyclingPaused || selectorOpen || dollying) return;
+    if (reduced || dollying) return;
     const id = window.setInterval(() => {
       const idx = DESIGN_MOVEMENTS.findIndex((m) => m.id === selectedMovement.id);
       const next = DESIGN_MOVEMENTS[(idx + 1) % DESIGN_MOVEMENTS.length];
       selectMovement(next.id);
     }, 5000);
     return () => window.clearInterval(id);
-  }, [cyclingPaused, dollying, reduced, selectMovement, selectedMovement.id, selectorOpen]);
+  }, [dollying, reduced, selectMovement, selectedMovement.id]);
 
   const runBeginSequence = (afterNav: () => void) => {
     if (reduced) {
@@ -146,29 +143,6 @@ export const LandingPage: React.FC = () => {
               />
             </Suspense>
           )}
-        </div>
-
-        {/* Top-left: Small Movement Chip */}
-        <div
-          className="absolute top-5 left-5 z-30"
-          onMouseEnter={() => setCyclingPaused(true)}
-          onMouseLeave={() => setCyclingPaused(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setSelectorOpen(true)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[3px] bg-rf-cream border-2 border-rf-ink text-xs font-mono text-rf-ink hover:-translate-y-0.5 transition-transform min-h-[36px]"
-            title="Change room movement"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full border border-rf-ink"
-              style={{ backgroundColor: selectedMovement.palette.accent }}
-            />
-            <span className="font-semibold">{selectedMovement.name}</span>
-            <span className="hidden sm:inline text-[10px] opacity-70">
-              {selectedMovement.period}
-            </span>
-          </button>
         </div>
 
         {/* Bottom-centre (~10vh up): BEGIN Slab */}
@@ -246,13 +220,6 @@ export const LandingPage: React.FC = () => {
           <HouseLoader />
         </div>
       )}
-
-      {/* Movement Selector Modal */}
-      <MovementSelector
-        mode="modal-only"
-        openExternal={selectorOpen}
-        onCloseExternal={() => setSelectorOpen(false)}
-      />
 
       <noscript>
         <div className="fixed inset-0 z-50 bg-rf-sea flex items-center justify-center p-6 text-center font-mono text-sm text-rf-ink">

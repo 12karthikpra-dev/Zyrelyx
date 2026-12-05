@@ -13,7 +13,14 @@ import type {
 } from './types';
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:8000';
+  import.meta.env.VITE_API_URL?.replace(/\/$/, '') ||
+  (import.meta.env.VITE_SUPABASE_URL
+    ? `${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, '')}/functions/v1/roomfit-api`
+    : 'https://hsquurhbgakixldpcbav.supabase.co/functions/v1/roomfit-api');
+
+export const SUPABASE_PUBLISHABLE_KEY =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  'sb_publishable__x2eaKaTaWy-tFTvjEd97g_HWRo1BSc';
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
@@ -31,7 +38,11 @@ async function requestJson<T>(
   path: string,
   init: RequestInit = {}
 ): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, init);
+  const headers = new Headers(init.headers || {});
+  if (SUPABASE_PUBLISHABLE_KEY && !headers.has('apikey')) {
+    headers.set('apikey', SUPABASE_PUBLISHABLE_KEY);
+  }
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {

@@ -21,6 +21,8 @@ opencv-python-headless>=4.10.0.84
 Pillow>=10.4.0
 numpy>=1.26.4
 PyYAML>=6.0.2
+scikit-learn>=1.5.0
+joblib>=1.4.0
 
 # Optimization
 ortools>=9.11.4210
