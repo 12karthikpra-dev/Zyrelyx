@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { HouseStructurePlanner } from '../../components/HouseStructurePlanner';
 import { RoomCanvas } from '../../components/RoomCanvas';
+import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { useStudioSession } from '../StudioSessionContext';
@@ -25,7 +27,7 @@ export const Export: React.FC = () => {
   const { pushToast } = useToast();
 
   const activeId = id || projectId;
-  const [sheetView, setSheetView] = useState<'2d' | '3d' | 'board'>('2d');
+  const [sheetView, setSheetView] = useState<'2d' | '3d' | 'house' | 'board'>('2d');
   const [exportedDone, setExportedDone] = useState(false);
   const [pageIdx, setPageIdx] = useState(0);
 
@@ -141,7 +143,7 @@ export const Export: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented<'2d' | '3d' | 'board'>
+          <Segmented<'2d' | '3d' | 'house' | 'board'>
             ariaLabel="Sheet view mode"
             size="sm"
             value={sheetView}
@@ -149,6 +151,7 @@ export const Export: React.FC = () => {
             options={[
               { value: '2d', label: '2D Plan' },
               { value: '3d', label: '3D Iso' },
+              { value: 'house', label: 'Whole House' },
               { value: 'board', label: 'Board' },
             ]}
           />
@@ -166,6 +169,11 @@ export const Export: React.FC = () => {
             </div>
           </Magnetic>
         </div>
+      </div>
+
+      {/* Multi-Room Switcher on Export */}
+      <div className="print:hidden shrink-0">
+        <RoomSwitcherBar compact />
       </div>
 
       {/* Centered Crisp White RF-01 Drawing Sheet */}
@@ -199,7 +207,11 @@ export const Export: React.FC = () => {
 
         {/* Center Canvas or Design Board */}
         <div className="flex-1 min-h-0 flex items-center justify-center rounded-[6px] border-[1.5px] border-rf-ink overflow-hidden bg-rf-canvas">
-          {sheetView === 'board' ? (
+          {sheetView === 'house' ? (
+            <div className="p-4 w-full h-full overflow-y-auto rf-panel-scroll bg-rf-panel">
+              <HouseStructurePlanner compact />
+            </div>
+          ) : sheetView === 'board' ? (
             <div className="p-5 w-full h-full flex flex-col justify-between gap-3 bg-rf-panel overflow-y-auto rf-panel-scroll">
               <div>
                 <p className="font-slab text-[10px] uppercase tracking-[0.06em] text-app-muted">

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { projectToBackendRecord } from '../../api/adapters';
 import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
+import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import {
@@ -284,6 +285,11 @@ export const Editor: React.FC = () => {
             </Slab>
           </div>
         </div>
+      </div>
+
+      {/* Multi-Room Precision Switcher */}
+      <div className="hidden min-[900px]:block px-3 pb-2 shrink-0">
+        <RoomSwitcherBar compact onRoomChange={() => setSelectedId(null)} />
       </div>
 
       {/* Desktop 3-Pane Sheet Layout inside 14px Teal Desk Gutter */}

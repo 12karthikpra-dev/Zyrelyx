@@ -9,7 +9,9 @@ import {
 } from '../../api/adapters';
 import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { usePrefersReducedMotion } from '../../components/HandDrawn';
+import { HouseStructurePlanner } from '../../components/HouseStructurePlanner';
 import { RoomCanvas } from '../../components/RoomCanvas';
+import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { DESIGN_MOVEMENTS, STYLE_FAMILIES } from '../../data/movements';
@@ -81,7 +83,7 @@ export const Layouts: React.FC = () => {
   const abortRef = useRef<AbortController | null>(null);
 
   const [sortBy, setSortBy] = useState<SortKey>('total');
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'house'>('3d');
   const [loading, setLoading] = useState(false);
   const [solverSource, setSolverSource] = useState<'backend' | 'local'>(
     healthStatus === 'online' ? 'backend' : 'local',
@@ -266,7 +268,7 @@ export const Layouts: React.FC = () => {
             <span>Style: {selectedMovement.name}</span>
           </button>
 
-          <Segmented<'2d' | '3d'>
+          <Segmented<'2d' | '3d' | 'house'>
             ariaLabel="Layout preview view mode"
             size="sm"
             value={viewMode}
@@ -274,6 +276,7 @@ export const Layouts: React.FC = () => {
             options={[
               { value: '2d', label: '2D' },
               { value: '3d', label: '3D Iso' },
+              { value: 'house', label: 'Whole House' },
             ]}
           />
 
@@ -295,6 +298,9 @@ export const Layouts: React.FC = () => {
           </Slab>
         </div>
       </div>
+
+      {/* Multi-Room Separate Vision & House Builder Switcher */}
+      <RoomSwitcherBar compact />
 
       {/* Direct Floor Plan Design Selector & AI Requirement Bar */}
       <section
@@ -374,9 +380,13 @@ export const Layouts: React.FC = () => {
         </p>
       </section>
 
-      {/* 4 Cream Sheets in ONE Row on Desktop */}
+      {/* 4 Cream Sheets in ONE Row on Desktop, OR Whole-House Structure Blueprint */}
       <div className="flex-1 min-h-0 flex flex-col justify-center">
-        {loading ? (
+        {viewMode === 'house' ? (
+          <div className="rf-app-sheet-card p-4 h-full overflow-y-auto rf-panel-scroll">
+            <HouseStructurePlanner compact onSelectRoom={() => setViewMode('3d')} />
+          </div>
+        ) : loading ? (
           <div className="flex flex-col gap-4">
             <div className="rf-app-card p-3.5 flex items-center justify-between gap-4">
               <PixelGuide
@@ -455,7 +465,7 @@ export const Layouts: React.FC = () => {
                       openings={state.openings}
                       items={layout.items}
                       movement={selectedMovement}
-                      viewMode={viewMode}
+                      viewMode={viewMode === '2d' ? '2d' : '3d'}
                       interactive={false}
                     />
                     {/* Hover blur + dark eye OPEN badge (Section 6.2) */}
@@ -586,7 +596,7 @@ export const Layouts: React.FC = () => {
                       openings={state.openings}
                       items={layout.items}
                       movement={selectedMovement}
-                      viewMode={viewMode}
+                      viewMode={viewMode === '2d' ? '2d' : '3d'}
                       interactive={false}
                     />
                   </div>

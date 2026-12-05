@@ -1,4 +1,9 @@
-import type { InferDetectionBox, InferResponse, RoomfitClass } from '../api/types';
+import type {
+  ExtractedRoomRegion,
+  InferDetectionBox,
+  InferResponse,
+  RoomfitClass,
+} from '../api/types';
 import { analyzeFloorplanImage } from './floorplanVision';
 
 export interface CadParseResult {
@@ -373,15 +378,105 @@ export function parseDxfContent(text: string, fileName = 'plan.dxf'): CadParseRe
     <g stroke="#7CE0D3" stroke-width="2" stroke-linecap="round" opacity="0.9">${lineEls}${polyEls}</g>
   </svg>`;
 
+  // Detect explicit multi-room text zones in AutoCAD TEXT / MTEXT entities
+  const roomTextRegex = /\b(living|lounge|drawing|bedroom|master|guest|kitchen|dining|study|office|dressing|vanity|suite|hall)\b/i;
+  const dxfRoomLabels = texts
+    .filter((t) => roomTextRegex.test(t.text))
+    .map((t, ri) => ({
+      id: `dxf-room-${ri + 1}`,
+      label: t.text.trim(),
+      nx: Math.max(0.05, Math.min(0.95, (t.x - minX) / rawSpanX)),
+      ny: Math.max(0.05, Math.min(0.95, 1 - (t.y - minY) / rawSpanY)),
+    }))
+    .filter((r, idx, arr) =>
+      arr.findIndex((prev, pi) => pi < idx && Math.hypot(prev.nx - r.nx, prev.ny - r.ny) < 0.12) === -1,
+    );
+
+  const rooms: ExtractedRoomRegion[] = [];
+  if (dxfRoomLabels.length >= 2) {
+    const groups = dxfRoomLabels.map((lbl) => ({
+      lbl,
+      items: [] as InferDetectionBox[],
+    }));
+    detections.forEach((d) => {
+      const cx = d.bbox_norm[0] + d.bbox_norm[2] / 2;
+      const cy = d.bbox_norm[1] + d.bbox_norm[3] / 2;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      groups.forEach((g, gi) => {
+        const dist = Math.hypot(cx - g.lbl.nx, cy - g.lbl.ny);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = gi;
+        }
+      });
+      groups[bestIdx].items.push(d);
+    });
+
+    const cols = Math.min(2, dxfRoomLabels.length);
+    const rows = Math.ceil(dxfRoomLabels.length / cols);
+    groups.forEach((g, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const bx0 = col / cols;
+      const by0 = row / rows;
+      const bw = 1 / cols;
+      const bh = 1 / rows;
+      const rW = Number(Math.max(2.8, widthM * bw).toFixed(2));
+      const rL = Number(Math.max(2.8, lengthM * bh).toFixed(2));
+      const rt = /bed|master|suite/i.test(g.lbl.label)
+        ? 'bedroom'
+        : /kitchen/i.test(g.lbl.label)
+        ? 'kitchen'
+        : /dining/i.test(g.lbl.label)
+        ? 'dining'
+        : /study|office/i.test(g.lbl.label)
+        ? 'study'
+        : 'living';
+
+      const localDets: InferDetectionBox[] = g.items.map((it) => ({
+        ...it,
+        id: `${it.id}-rm${idx}`,
+        bbox_norm: [
+          Number(Math.max(0.06, Math.min(0.7, ((it.bbox_norm[0] - g.lbl.nx) + 0.35))).toFixed(3)),
+          Number(Math.max(0.06, Math.min(0.7, ((it.bbox_norm[1] - g.lbl.ny) + 0.35))).toFixed(3)),
+          Math.min(0.65, Number((it.bbox_norm[2] * 1.4).toFixed(3))),
+          Math.min(0.65, Number((it.bbox_norm[3] * 1.4).toFixed(3))),
+        ],
+      }));
+      if (!localDets.some((d) => d.class_name === 'door')) {
+        localDets.push({ id: `dxf-rm${idx}-door`, class_name: 'door', bbox_norm: [0.16, 0.94, 0.2, 0.05], confidence: 0.85 });
+      }
+      if (!localDets.some((d) => d.class_name === 'window')) {
+        localDets.push({ id: `dxf-rm${idx}-win`, class_name: 'window', bbox_norm: [0.35, 0.0, 0.28, 0.05], confidence: 0.85 });
+      }
+      rooms.push({
+        id: g.lbl.id,
+        name: g.lbl.label,
+        room_type: rt,
+        bounds_norm: [
+          Number(bx0.toFixed(3)),
+          Number(by0.toFixed(3)),
+          Number(bw.toFixed(3)),
+          Number(bh.toFixed(3)),
+        ],
+        dimensions_m: { widthM: rW, lengthM: rL, heightM: 2.8 },
+        detections: localDets,
+        dynamics_note: `AutoCAD zone "${g.lbl.label}" (${rW}×${rL}m)`,
+      });
+    });
+  }
+
   return {
     format: 'dxf',
     previewDataUrl: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`,
-    summary: `Parsed AutoCAD DXF (${lines.length} lines, ${polys.length} polylines, ${inserts.length} blocks, ${texts.length} labels) -> ${widthM}×${lengthM} m, ${detections.length} items.`,
+    summary: `Parsed AutoCAD DXF (${lines.length} lines, ${polys.length} polylines, ${inserts.length} blocks, ${texts.length} labels) -> ${widthM}×${lengthM} m, ${detections.length} items${rooms.length > 1 ? `, ${rooms.length} separate rooms` : ''}.`,
     infer: {
       image_width: svgW,
       image_height: svgH,
       dimensions_m: { widthM, lengthM, heightM: 2.8 },
       detections,
+      ...(rooms.length > 1 ? { rooms } : {}),
     },
   };
 }
@@ -714,17 +809,81 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
     };
   });
 
-  if (detections.length === 0) return null;
+  // Support explicit multi-room JSON schemas inside .dwj/.dwg exports
+  const rawRooms = Array.isArray(obj.rooms) ? obj.rooms : [];
+  const extractedRooms: ExtractedRoomRegion[] = [];
+  if (rawRooms.length > 0) {
+    const cols = Math.min(2, rawRooms.length);
+    const totalRows = Math.ceil(rawRooms.length / cols);
+    rawRooms.forEach((rmRaw, ri) => {
+      if (!rmRaw || typeof rmRaw !== 'object') return;
+      const rm = rmRaw as Record<string, unknown>;
+      const rmName = String(rm.name ?? `Room ${ri + 1}`);
+      const rmType = String(rm.room_type ?? rm.type ?? (/bed/i.test(rmName) ? 'bedroom' : /kitchen/i.test(rmName) ? 'kitchen' : /dining/i.test(rmName) ? 'dining' : 'living'));
+      const rw = Number(rm.widthM ?? rm.width ?? 4.4);
+      const rl = Number(rm.lengthM ?? rm.length ?? 3.8);
+      const rmItems = Array.isArray(rm.items ?? rm.objects ?? rm.furniture ?? rm.entities)
+        ? ((rm.items ?? rm.objects ?? rm.furniture ?? rm.entities) as Array<Record<string, unknown>>)
+        : [];
+      const rmDets: InferDetectionBox[] = [];
+      rmItems.forEach((ent, ei) => {
+        const tok = String(ent.class_name ?? ent.class ?? ent.name ?? ent.type ?? '');
+        const c = classifyCadToken(tok);
+        if (!c || c === 'wall') return;
+        const [defW, defD] = defaultFootprintMeters(c);
+        const ix = Number(ent.x ?? (0.25 + (ei % 3) * 0.25) * rw);
+        const iy = Number(ent.y ?? (0.3 + Math.floor(ei / 3) * 0.35) * rl);
+        const nw = Math.min(0.65, Number(ent.widthM ?? defW) / Math.max(2, rw));
+        const nh = Math.min(0.65, Number(ent.depthM ?? defD) / Math.max(2, rl));
+        rmDets.push({
+          id: `dwj-rm${ri}-${ei}`,
+          class_name: c,
+          bbox_norm: [
+            Number(Math.max(0.04, Math.min(0.94 - nw, ix / Math.max(2, rw) - nw / 2)).toFixed(3)),
+            Number(Math.max(0.04, Math.min(0.94 - nh, iy / Math.max(2, rl) - nh / 2)).toFixed(3)),
+            Number(nw.toFixed(3)),
+            Number(nh.toFixed(3)),
+          ],
+          confidence: 0.95,
+        });
+      });
+      if (!rmDets.some((d) => d.class_name === 'door')) {
+        rmDets.push({ id: `dwj-rm${ri}-door`, class_name: 'door', bbox_norm: [0.15, 0.94, 0.2, 0.05], confidence: 0.88 });
+      }
+      if (!rmDets.some((d) => d.class_name === 'window')) {
+        rmDets.push({ id: `dwj-rm${ri}-win`, class_name: 'window', bbox_norm: [0.35, 0.0, 0.28, 0.05], confidence: 0.88 });
+      }
+      const col = ri % cols;
+      const row = Math.floor(ri / cols);
+      extractedRooms.push({
+        id: String(rm.id ?? `room-${ri + 1}`),
+        name: rmName,
+        room_type: rmType,
+        bounds_norm: Array.isArray(rm.bounds_norm) && rm.bounds_norm.length === 4
+          ? (rm.bounds_norm as [number, number, number, number])
+          : [Number((col / cols).toFixed(3)), Number((row / totalRows).toFixed(3)), Number((1 / cols).toFixed(3)), Number((1 / totalRows).toFixed(3))],
+        dimensions_m: { widthM: rw, lengthM: rl, heightM: 2.8 },
+        detections: rmDets,
+        dynamics_note: `CAD Room "${rmName}" (${rw}×${rl}m)`,
+      });
+    });
+  }
+
+  if (detections.length === 0 && extractedRooms.length === 0) return null;
+
+  const firstRoom = extractedRooms[0];
+  const mergedDetections = detections.length > 0 ? detections : firstRoom?.detections ?? [];
 
   return {
     format: extFormat,
-    previewDataUrl: buildBlueprintPreviewSvg(widthM, lengthM, detections, fileName),
-    summary: `Parsed structured ${extFormat.toUpperCase()} floor plan (${widthM}×${lengthM} m, ${detections.length} dynamics/items extracted).`,
+    previewDataUrl: buildBlueprintPreviewSvg(widthM, lengthM, mergedDetections, fileName),
+    summary: `Parsed structured ${extFormat.toUpperCase()} floor plan (${widthM}×${lengthM} m, ${mergedDetections.length} items${extractedRooms.length > 0 ? `, ${extractedRooms.length} separate rooms` : ''}).`,
     infer: {
       image_width: 800,
       image_height: Math.max(420, Math.round((800 * lengthM) / Math.max(2, widthM))),
       dimensions_m: { widthM, lengthM, heightM: 2.8 },
-      detections,
+      detections: mergedDetections,
+      ...(extractedRooms.length > 0 ? { rooms: extractedRooms } : {}),
     },
   };
 }

@@ -1,3 +1,4 @@
+import { getMovementById } from '../data/movements';
 import { getDefaultReferenceFor, inferReferenceGroupStrict } from '../data/furnitureReferences';
 import { SAMPLE_PRESETS, buildPresetLayouts, getCatalogItem } from '../data/presets';
 import type {
@@ -10,12 +11,16 @@ import type {
   PlacedFurnitureItem,
   RoomDimensions,
   RoomOpening,
+  RoomType,
+  RoomZone,
 } from '../types/roomfit';
+import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import { computeLayoutMetrics } from '../utils/scoring';
 import { adaptItemsToStyleGrammar } from '../utils/styleIntelligence';
 import type {
   BackendLayoutResponseItem,
   BackendProjectRecord,
+  ExtractedRoomRegion,
   InferDetectionBox,
   InferResponse,
   RoomfitClass,
@@ -167,6 +172,84 @@ export function fromBackendLayout(
   };
 }
 
+export function detectionsToRoomGeometry(
+  detections: InferDetectionBox[],
+  dims: RoomDimensions,
+  movementId = 'scandinavian',
+  idPrefix = ''
+): { openings: RoomOpening[]; detectedItems: DetectedItem[] } {
+  const openings: RoomOpening[] = [];
+  const detectedItems: DetectedItem[] = [];
+
+  detections.forEach((box, idx) => {
+    const [nx, ny, nw, nh] = box.bbox_norm;
+    if (box.class_name === 'wall') return;
+    if (box.class_name === 'door' || box.class_name === 'window') {
+      const wall =
+        ny < 0.15 ? 'top' : ny > 0.85 ? 'bottom' : nx < 0.15 ? 'left' : 'right';
+      openings.push({
+        id: `${idPrefix}${box.id || `op-${idx}`}`,
+        kind: box.class_name,
+        wall,
+        offsetM: Number(
+          (
+            (wall === 'top' || wall === 'bottom' ? nx : ny) *
+            (wall === 'top' || wall === 'bottom' ? dims.widthM : dims.lengthM)
+          ).toFixed(2)
+        ),
+        widthM: Number(
+          Math.max(0.7, (wall === 'top' || wall === 'bottom' ? nw : nh) * dims.widthM).toFixed(2)
+        ),
+      });
+      return;
+    }
+
+    const cat = getCatalogItem(CLASS_TO_CATALOG[box.class_name] ?? 'lounge-chair');
+    const defRef = getDefaultReferenceFor(cat.id, movementId);
+    detectedItems.push({
+      id: `${idPrefix}${box.id || `det-${idx}`}`,
+      catalogId: cat.id,
+      name: cat.name,
+      category: cat.category,
+      widthM: Number(Math.max(0.38, Math.min(dims.widthM * 0.72, nw * dims.widthM)).toFixed(2)),
+      depthM: Number(Math.max(0.38, Math.min(dims.lengthM * 0.72, nh * dims.lengthM)).toFixed(2)),
+      heightM: cat.heightM,
+      x: Number(Math.max(0.35, Math.min(dims.widthM - 0.35, (nx + nw / 2) * dims.widthM)).toFixed(2)),
+      y: Number(Math.max(0.35, Math.min(dims.lengthM - 0.35, (ny + nh / 2) * dims.lengthM)).toFixed(2)),
+      rotation: 0,
+      included: true,
+      confidence: box.confidence,
+      referenceId: defRef?.id ?? cat.defaultReferenceId,
+      referenceImageUrl: defRef?.imageUrl ?? cat.referenceImageUrl,
+      referenceGroup: defRef?.group ?? cat.referenceGroup,
+      variantTag: defRef?.variantTag ?? cat.variantTag,
+      customColors: defRef?.finishColors,
+    });
+  });
+
+  const resolvedOpenings: RoomOpening[] =
+    openings.length > 0
+      ? openings
+      : [
+          {
+            id: `${idPrefix}op-door-1`,
+            kind: 'door',
+            wall: 'bottom',
+            offsetM: Number((dims.widthM * 0.14).toFixed(2)),
+            widthM: 0.9,
+          },
+          {
+            id: `${idPrefix}op-win-1`,
+            kind: 'window',
+            wall: 'top',
+            offsetM: Number((dims.widthM * 0.35).toFixed(2)),
+            widthM: 1.5,
+          },
+        ];
+
+  return { openings: resolvedOpenings, detectedItems };
+}
+
 export function inferResponseToReviewData(res: InferResponse): {
   dimensions: RoomDimensions;
   openings: RoomOpening[];
@@ -189,53 +272,14 @@ export function inferResponseToReviewData(res: InferResponse): {
     : { ...fallback.dimensions };
 
   if (res.detections && res.detections.length > 0) {
-    const openings: RoomOpening[] = [];
-    const detectedItems: DetectedItem[] = [];
-
-    res.detections.forEach((box, idx) => {
-      const [nx, ny, nw, nh] = box.bbox_norm;
-      if (box.class_name === 'wall') return;
-      if (box.class_name === 'door' || box.class_name === 'window') {
-        const wall =
-          ny < 0.15 ? 'top' : ny > 0.85 ? 'bottom' : nx < 0.15 ? 'left' : 'right';
-        openings.push({
-          id: box.id || `op-${idx}`,
-          kind: box.class_name,
-          wall,
-          offsetM: Number(((wall === 'top' || wall === 'bottom' ? nx : ny) * (wall === 'top' || wall === 'bottom' ? dims.widthM : dims.lengthM)).toFixed(2)),
-          widthM: Number(Math.max(0.7, (wall === 'top' || wall === 'bottom' ? nw : nh) * dims.widthM).toFixed(2)),
-        });
-        return;
-      }
-
-      const cat = getCatalogItem(CLASS_TO_CATALOG[box.class_name] ?? 'lounge-chair');
-      detectedItems.push({
-        id: box.id || `det-${idx}`,
-        catalogId: cat.id,
-        name: cat.name,
-        category: cat.category,
-        widthM: Number(Math.max(0.38, Math.min(dims.widthM * 0.72, nw * dims.widthM)).toFixed(2)),
-        depthM: Number(Math.max(0.38, Math.min(dims.lengthM * 0.72, nh * dims.lengthM)).toFixed(2)),
-        heightM: cat.heightM,
-        x: Number(Math.max(0.35, Math.min(dims.widthM - 0.35, (nx + nw / 2) * dims.widthM)).toFixed(2)),
-        y: Number(Math.max(0.35, Math.min(dims.lengthM - 0.35, (ny + nh / 2) * dims.lengthM)).toFixed(2)),
-        rotation: 0,
-        included: true,
-        confidence: box.confidence,
-      });
-    });
-
-    const resolvedOpenings: RoomOpening[] =
-      openings.length > 0
-        ? openings
-        : [
-            { id: 'op-door-1', kind: 'door', wall: 'bottom', offsetM: Number((dims.widthM * 0.14).toFixed(2)), widthM: 0.9 },
-            { id: 'op-win-1', kind: 'window', wall: 'top', offsetM: Number((dims.widthM * 0.35).toFixed(2)), widthM: 1.5 },
-          ];
-
+    const { openings, detectedItems } = detectionsToRoomGeometry(
+      res.detections,
+      dims,
+      res.recommended_movement_id ?? 'scandinavian'
+    );
     return {
       dimensions: dims,
-      openings: resolvedOpenings,
+      openings,
       detectedItems,
       boxes: res.detections,
     };
@@ -266,6 +310,133 @@ export function inferResponseToReviewData(res: InferResponse): {
     detectedItems: fallback.detectedItems,
     boxes,
   };
+}
+
+function normalizeRoomType(rawType: string, detectedItems: DetectedItem[], name?: string): RoomType {
+  const valid: RoomType[] = ['living', 'bedroom', 'kitchen', 'dining', 'study', 'vanity-dressing', 'studio'];
+  if (valid.includes(rawType as RoomType)) return rawType as RoomType;
+  return inferRoomTypeFromDetections(detectedItems, name).roomType;
+}
+
+export function buildRoomZoneFromData(params: {
+  id: string;
+  name: string;
+  roomType: RoomType;
+  boundsNorm?: [number, number, number, number];
+  dimensions: RoomDimensions;
+  openings: RoomOpening[];
+  detectedItems: DetectedItem[];
+  movementId: string;
+  dynamicsNote?: string;
+}): RoomZone {
+  const movement = getMovementById(params.movementId);
+  const placedInput: PlacedFurnitureItem[] = params.detectedItems
+    .filter((i) => i.included)
+    .map((d) => {
+      const cat = getCatalogItem(d.catalogId);
+      return {
+        id: d.id,
+        catalogId: d.catalogId,
+        name: d.name,
+        category: d.category,
+        widthM: d.widthM,
+        depthM: d.depthM,
+        heightM: d.heightM,
+        shape: cat.shape,
+        colorRole: cat.colorRole,
+        x: d.x,
+        y: d.y,
+        rotation: d.rotation,
+        referenceId: d.referenceId,
+        referenceImageUrl: d.referenceImageUrl,
+        referenceGroup: d.referenceGroup,
+        variantTag: d.variantTag,
+        customColors: d.customColors,
+      };
+    });
+  const layouts = buildPresetLayouts(
+    placedInput,
+    params.dimensions,
+    params.openings,
+    movement.metricBias,
+    movement
+  );
+  const best = layouts[0];
+  return {
+    id: params.id,
+    name: params.name,
+    roomType: params.roomType,
+    boundsNorm: params.boundsNorm,
+    dimensions: params.dimensions,
+    openings: params.openings,
+    detectedItems: params.detectedItems,
+    layouts,
+    selectedLayoutId: best?.id ?? 'daylight-first',
+    selectedMovementId: movement.id,
+    editorItems: best ? best.items.map((it) => ({ ...it })) : placedInput,
+    appliedSuggestions: [],
+    dynamicsNote: params.dynamicsNote,
+  };
+}
+
+export function extractedRegionsToRoomZones(
+  res: InferResponse,
+  fallbackMovementId = 'scandinavian',
+  fileName?: string
+): RoomZone[] {
+  const regions: ExtractedRoomRegion[] = res.rooms ?? [];
+  if (regions.length > 0) {
+    return regions.map((region, idx) => {
+      const dims: RoomDimensions = {
+        widthM: region.dimensions_m?.widthM ?? 4.8,
+        lengthM: region.dimensions_m?.lengthM ?? 4.0,
+        heightM: region.dimensions_m?.heightM ?? 2.8,
+      };
+      const moveId = region.recommended_movement_id ?? res.recommended_movement_id ?? fallbackMovementId;
+      const { openings, detectedItems } = detectionsToRoomGeometry(
+        region.detections ?? [],
+        dims,
+        moveId,
+        `r${idx + 1}-`
+      );
+      const roomType = normalizeRoomType(region.room_type, detectedItems, region.name || fileName);
+      const safeItems =
+        detectedItems.length > 0
+          ? detectedItems
+          : SAMPLE_PRESETS[0].detectedItems.slice(0, 3).map((d, k) => ({
+              ...d,
+              id: `r${idx + 1}-seed-${k + 1}`,
+              x: Number(Math.min(dims.widthM - 0.6, d.x * (dims.widthM / 5.5)).toFixed(2)),
+              y: Number(Math.min(dims.lengthM - 0.6, d.y * (dims.lengthM / 4.2)).toFixed(2)),
+            }));
+      return buildRoomZoneFromData({
+        id: region.id || `room-${idx + 1}`,
+        name: region.name || `Room ${idx + 1}`,
+        roomType,
+        boundsNorm: region.bounds_norm,
+        dimensions: dims,
+        openings,
+        detectedItems: safeItems,
+        movementId: moveId,
+        dynamicsNote: region.dynamics_note,
+      });
+    });
+  }
+
+  const single = inferResponseToReviewData(res);
+  const inferred = inferRoomTypeFromDetections(single.detectedItems, fileName);
+  return [
+    buildRoomZoneFromData({
+      id: `room-${Date.now()}`,
+      name: inferred.defaultName,
+      roomType: inferred.roomType,
+      boundsNorm: [0.04, 0.04, 0.92, 0.92],
+      dimensions: single.dimensions,
+      openings: single.openings,
+      detectedItems: single.detectedItems,
+      movementId: res.recommended_movement_id ?? fallbackMovementId,
+    }),
+  ];
 }
 
 export function projectToBackendRecord(

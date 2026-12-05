@@ -1,4 +1,4 @@
-import type { InferDetectionBox, InferResponse, RoomfitClass } from '../api/types';
+import type { ExtractedRoomRegion, InferDetectionBox, InferResponse, RoomfitClass } from '../api/types';
 
 function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -26,6 +26,26 @@ function classifyCluster(
   if (maxD >= 1.15 && minD >= 0.55 && area >= 0.65) return nearWall ? 'desk' : 'table';
   if (area >= 0.55 && minD >= 0.52) return 'table';
   return 'chair';
+}
+
+function inferRoomTypeFromBoxes(
+  boxes: InferDetectionBox[],
+  idx: number,
+  wM: number,
+  lM: number,
+): { roomType: string; name: string } {
+  const hasBed = boxes.some((b) => b.class_name === 'bed');
+  const hasSofa = boxes.some((b) => b.class_name === 'sofa');
+  const hasDesk = boxes.some((b) => b.class_name === 'desk');
+  const hasTable = boxes.some((b) => b.class_name === 'table');
+  const hasWardrobe = boxes.some((b) => b.class_name === 'wardrobe');
+
+  if (hasBed) return { roomType: 'bedroom', name: idx === 0 ? 'Primary Bedroom' : `Bedroom ${idx + 1}` };
+  if (hasSofa) return { roomType: 'living', name: 'Living Room' };
+  if (hasWardrobe && !hasTable && wM * lM < 12) return { roomType: 'kitchen', name: 'Kitchen / Utility' };
+  if (hasDesk && !hasSofa) return { roomType: 'study', name: 'Study / Office' };
+  if (hasTable && wM * lM >= 7) return { roomType: 'dining', name: 'Dining Zone' };
+  return { roomType: idx === 0 ? 'living' : 'bedroom', name: `Room ${idx + 1}` };
 }
 
 export async function analyzeFloorplanImage(
@@ -288,11 +308,123 @@ export async function analyzeFloorplanImage(
     detections.push({ id: 'cv-door-1', class_name: 'door', bbox_norm: [0.12, 0.95, 0.18, 0.05], confidence: 0.78 });
   }
 
+  // Detect strong continuous internal dividing walls across [rx1..rx2, ry1..ry2] to separate distinct rooms
+  const pickWallCuts = (startPx: number, endPx: number, isVertical: boolean): number[] => {
+    const span = endPx - startPx;
+    const perpSpan = isVertical ? rh : rw;
+    const minGapPx = Math.max(30, Math.round(span * 0.24));
+    const candidates: Array<{ pos: number; strength: number }> = [];
+    for (let pos = startPx + minGapPx; pos <= endPx - minGapPx; pos++) {
+      let hits = 0;
+      let curRun = 0;
+      let maxRun = 0;
+      for (let t = isVertical ? ry1 : rx1; t < (isVertical ? ry2 : rx2); t++) {
+        const hit = isVertical
+          ? fg[t * w + pos] || fg[t * w + Math.max(0, pos - 1)] || fg[t * w + Math.min(w - 1, pos + 1)]
+          : fg[pos * w + t] || fg[Math.max(0, pos - 1) * w + t] || fg[Math.min(h - 1, pos + 1) * w + t];
+        if (hit) {
+          hits++;
+          curRun++;
+          if (curRun > maxRun) maxRun = curRun;
+        } else {
+          curRun = 0;
+        }
+      }
+      const ratio = hits / Math.max(1, perpSpan);
+      const runRatio = maxRun / Math.max(1, perpSpan);
+      if (ratio >= 0.62 && runRatio >= 0.50) {
+        candidates.push({ pos, strength: ratio + runRatio });
+      }
+    }
+    const cuts: number[] = [];
+    for (const c of candidates) {
+      if (cuts.length === 0 || c.pos - cuts[cuts.length - 1] >= minGapPx) {
+        cuts.push(c.pos);
+      }
+    }
+    return cuts.slice(0, 2);
+  };
+
+  const xCutsPx = pickWallCuts(rx1, rx2, true);
+  const yCutsPx = pickWallCuts(ry1, ry2, false);
+  const xBoundsNorm = [0, ...xCutsPx.map((p) => (p - rx1) / rw), 1];
+  const yBoundsNorm = [0, ...yCutsPx.map((p) => (p - ry1) / rh), 1];
+
+  const rooms: ExtractedRoomRegion[] = [];
+  if (xBoundsNorm.length > 2 || yBoundsNorm.length > 2) {
+    let rIdx = 0;
+    for (let yi = 0; yi < yBoundsNorm.length - 1; yi++) {
+      for (let xi = 0; xi < xBoundsNorm.length - 1; xi++) {
+        if (rooms.length >= 6) break;
+        const bx0 = xBoundsNorm[xi];
+        const bx1 = xBoundsNorm[xi + 1];
+        const by0 = yBoundsNorm[yi];
+        const by1 = yBoundsNorm[yi + 1];
+        const bw = bx1 - bx0;
+        const bh = by1 - by0;
+        if (bw < 0.16 || bh < 0.16) continue;
+
+        const roomDims = {
+          widthM: Number(Math.max(2.2, widthM * bw).toFixed(2)),
+          lengthM: Number(Math.max(2.2, lengthM * bh).toFixed(2)),
+          heightM: 2.8,
+        };
+
+        const localDetections: InferDetectionBox[] = [];
+        detections.forEach((d) => {
+          const cx = d.bbox_norm[0] + d.bbox_norm[2] / 2;
+          const cy = d.bbox_norm[1] + d.bbox_norm[3] / 2;
+          if (cx >= bx0 - 0.03 && cx <= bx1 + 0.03 && cy >= by0 - 0.03 && cy <= by1 + 0.03) {
+            const lx = Math.max(0.02, Math.min(0.9, (d.bbox_norm[0] - bx0) / bw));
+            const ly = Math.max(0.02, Math.min(0.9, (d.bbox_norm[1] - by0) / bh));
+            const lw = Math.max(0.06, Math.min(0.75, d.bbox_norm[2] / bw));
+            const lh = Math.max(0.05, Math.min(0.75, d.bbox_norm[3] / bh));
+            localDetections.push({
+              ...d,
+              id: `${d.id}-r${rIdx}`,
+              bbox_norm: [
+                Number(lx.toFixed(3)),
+                Number(ly.toFixed(3)),
+                Number(lw.toFixed(3)),
+                Number(lh.toFixed(3)),
+              ],
+            });
+          }
+        });
+
+        if (!localDetections.some((d) => d.class_name === 'door')) {
+          localDetections.push({ id: `r${rIdx}-door`, class_name: 'door', bbox_norm: [0.16, 0.94, 0.2, 0.05], confidence: 0.8 });
+        }
+        if (!localDetections.some((d) => d.class_name === 'window')) {
+          localDetections.push({ id: `r${rIdx}-win`, class_name: 'window', bbox_norm: [0.35, 0.0, 0.28, 0.05], confidence: 0.8 });
+        }
+
+        const { roomType, name } = inferRoomTypeFromBoxes(localDetections, rIdx, roomDims.widthM, roomDims.lengthM);
+        rooms.push({
+          id: `room-${rIdx + 1}`,
+          name,
+          room_type: roomType,
+          bounds_norm: [
+            Number(bx0.toFixed(3)),
+            Number(by0.toFixed(3)),
+            Number(bw.toFixed(3)),
+            Number(bh.toFixed(3)),
+          ],
+          dimensions_m: roomDims,
+          detections: localDetections,
+          dynamics_note: `Separated ${name} partition (${roomDims.widthM}×${roomDims.lengthM}m)`,
+        });
+        rIdx++;
+      }
+    }
+  }
+
   return {
     image_width: img.width,
     image_height: img.height,
     dimensions_m: { widthM, lengthM, heightM: 2.8 },
     detections,
+    ...(rooms.length > 1 ? { rooms } : {}),
     model_source: 'client_vision_cad',
   };
 }

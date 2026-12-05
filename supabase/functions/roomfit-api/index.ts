@@ -524,7 +524,7 @@ Deno.serve(async (req: Request) => {
         supabase
           .from("datasets")
           .select("id", { count: "exact", head: true })
-          .like("id", "kaggle-%"),
+          .or("id.like.kaggle-%,id.like.hf-%"),
       ]);
 
       const latestRun = runs?.[0] ?? null;
@@ -542,6 +542,7 @@ Deno.serve(async (req: Request) => {
           api_key_configured: Boolean(Deno.env.get("GOOGLE_DRIVE_API_KEY")),
         },
         kaggle_configured: Boolean(Deno.env.get("KAGGLE_API_TOKEN")),
+        hf_configured: true,
         kaggle_datasets_count: kaggleDsCount ?? 0,
         trained_weights_ready: weightsReady,
         active_weights: weightsReady ? latestRun?.weights_storage_path || "roomfit_best.pt" : null,
@@ -842,7 +843,7 @@ Deno.serve(async (req: Request) => {
           image_count: Number(body.image_count ?? body.learned_summary?.learned_images ?? 0),
           has_labels: Boolean(body.has_labels ?? true),
           label_format: String(body.label_format || "yolo"),
-          learned_summary: body.learned_summary ?? null,
+          ...(body.learned_summary !== undefined ? { learned_summary: body.learned_summary } : {}),
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" },
@@ -929,20 +930,22 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // 5b. Kaggle Datasets & Trained Reference Models
-    if (req.method === "GET" && path === "/api/kaggle/models") {
+    // 5b. Kaggle & Hugging Face Datasets & Trained Reference Models
+    if (req.method === "GET" && (path === "/api/kaggle/models" || path === "/api/hf/models")) {
       const [{ data: dsRows }, { data: runRows }] = await Promise.all([
-        supabase.from("datasets").select("*").like("id", "kaggle-%").order("updated_at", { ascending: false }),
-        supabase.from("training_runs").select("*").order("created_at", { ascending: false }).limit(12),
+        supabase.from("datasets").select("*").or("id.like.kaggle-%,id.like.hf-%").order("updated_at", { ascending: false }),
+        supabase.from("training_runs").select("*").order("created_at", { ascending: false }).limit(15),
       ]);
       const priorsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-5datasets/kaggle_floorplan_priors.json");
       const stylePub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
+      const hfPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-ellljoy-interior-design/hf_interior_dynamics.json");
       return jsonResponse({
         datasets: dsRows ?? [],
         training_runs: runRows ?? [],
         models: {
           floorplan_priors_url: priorsPub.data.publicUrl,
           style_classifier_url: stylePub.data.publicUrl,
+          hf_dynamics_url: hfPub.data.publicUrl,
         },
       });
     }
@@ -1006,34 +1009,78 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (req.method === "POST" && path === "/api/kaggle/classify-style") {
+    if (req.method === "POST" && (path === "/api/kaggle/classify-style" || path === "/api/hf/predict-dynamics")) {
       const body = await req.json();
       const rawVec = Array.isArray(body.feature_vector) ? (body.feature_vector as number[]) : [];
       if (rawVec.length < 8) return errorResponse("Provide feature_vector from uploaded room image.", 400);
       const clsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
-      const clsRes = await fetch(clsPub.data.publicUrl);
-      if (!clsRes.ok) return errorResponse("Trained Kaggle style classifier weights not found yet.", 404);
+      const hfPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-ellljoy-interior-design/hf_interior_dynamics.json");
+      const [clsRes, hfRes] = await Promise.all([
+        fetch(clsPub.data.publicUrl),
+        fetch(hfPub.data.publicUrl).catch(() => null),
+      ]);
+      if (!clsRes.ok) return errorResponse("Trained style classifier weights not found yet.", 404);
       const model = (await clsRes.json()) as {
         feature_mean?: number[];
         feature_std?: number[];
         centroids: Array<{ style_id: string; style_name: string; centroid: number[]; sample_count: number }>;
       };
+      const hfModel = hfRes && hfRes.ok
+        ? ((await hfRes.json()) as {
+            feature_mean?: number[];
+            feature_std?: number[];
+            linear_weights?: Record<string, number[]>;
+            linear_bias?: Record<string, number>;
+            dynamics?: Record<string, { furniture?: Record<string, number>; condition_stats?: Record<string, number> }>;
+          })
+        : null;
+
+      const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] ?? 0), 0);
+      const norm = (a: number[]) => Math.sqrt(dot(a, a)) || 1;
 
       const vec = model.feature_mean && model.feature_std
         ? rawVec.map((v, i) => (v - (model.feature_mean?.[i] ?? 0)) / Math.max(1e-4, model.feature_std?.[i] ?? 1))
         : rawVec;
-
-      const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] ?? 0), 0);
-      const norm = (a: number[]) => Math.sqrt(dot(a, a)) || 1;
       const vn = norm(vec);
+
+      // Optional HF Softmax probability calibration across styles learned from ellljoy/interior-design
+      const hfProbs: Record<string, number> = {};
+      if (hfModel?.linear_weights && hfModel?.linear_bias && hfModel.feature_mean && hfModel.feature_std) {
+        const zRaw = rawVec.map((v, i) => (v - (hfModel.feature_mean?.[i] ?? 0)) / Math.max(1e-4, hfModel.feature_std?.[i] ?? 1));
+        const zn = norm(zRaw);
+        const z = zRaw.map((v) => v / zn);
+        const hfClasses = Object.keys(hfModel.linear_weights);
+        const logits = hfClasses.map((c) => dot(z, hfModel.linear_weights![c]) + (hfModel.linear_bias![c] ?? 0));
+        const maxL = logits.length ? Math.max(...logits) : 0;
+        const exps = logits.map((l) => Math.exp(l - maxL));
+        const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+        hfClasses.forEach((c, idx) => {
+          hfProbs[c] = exps[idx] / sumE;
+        });
+      }
+
       const scored = model.centroids
         .map((c) => {
-          const sim = dot(vec, c.centroid) / (vn * norm(c.centroid));
-          return { style_id: c.style_id, style_name: c.style_name, similarity: Number(sim.toFixed(4)), sample_count: c.sample_count };
+          const centSim = (dot(vec, c.centroid) / (vn * norm(c.centroid)) + 1) / 2;
+          const hfProb = hfProbs[c.style_id];
+          const combined = hfProb !== undefined ? 0.65 * centSim + 0.35 * hfProb : centSim;
+          return {
+            style_id: c.style_id,
+            style_name: c.style_name,
+            similarity: Number(combined.toFixed(4)),
+            sample_count: c.sample_count,
+          };
         })
         .sort((a, b) => b.similarity - a.similarity);
 
-      return jsonResponse({ top_match: scored[0], top_3: scored.slice(0, 3) });
+      const topId = scored[0]?.style_id;
+      const dyn = topId ? hfModel?.dynamics?.[topId] : undefined;
+      return jsonResponse({
+        top_match: scored[0],
+        top_3: scored.slice(0, 3),
+        hf_calibrated: Boolean(hfModel),
+        dynamics: dyn ?? null,
+      });
     }
 
     // Fetch AutoCAD (.dxf / .svg / .dwg) or floor-plan image directly from a remote URL

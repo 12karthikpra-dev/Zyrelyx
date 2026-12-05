@@ -8,6 +8,7 @@ import {
   toBackendOpenings,
 } from '../../api/adapters';
 import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
+import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import {
@@ -71,6 +72,8 @@ export const Review: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const {
     state,
+    activeRoom,
+    selectActiveRoom,
     selectedMovement,
     updateDimensions,
     toggleDetectedItem,
@@ -87,6 +90,7 @@ export const Review: React.FC = () => {
   const activeId = id || projectId;
 
   const [tool, setTool] = useState<FixTool>('select');
+  const [roomViewMode, setRoomViewMode] = useState<'focused' | 'full-plan'>('focused');
   const [activeClass, setActiveClass] = useState<RoomfitClass>('sofa');
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(
     state.detectedItems[0]?.id ?? null,
@@ -315,9 +319,11 @@ export const Review: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Pill variant="info" dot>
-            Detected automatically. Please check before continuing.
-          </Pill>
+          {activeRoom && (
+            <Pill variant="good" dot>
+              Editing: {activeRoom.name} ({dims.widthM.toFixed(1)}×{dims.lengthM.toFixed(1)}m)
+            </Pill>
+          )}
           <Magnetic>
             <Slab
               variant="primary"
@@ -330,6 +336,9 @@ export const Review: React.FC = () => {
           </Magnetic>
         </div>
       </div>
+
+      {/* Multi-Room Separate Vision & House Builder Switcher */}
+      <RoomSwitcherBar compact />
 
       {/* Two-Sheet Split (65% Plan + 35% Paged Schedule/Dimensions, Zero Scroll) */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-4">
@@ -367,7 +376,26 @@ export const Review: React.FC = () => {
                 ))}
               </SelectInput>
             )}
+
+            {state.rooms && state.rooms.length > 1 && (
+              <Segmented<'focused' | 'full-plan'>
+                ariaLabel="Room Vision Scope"
+                size="sm"
+                value={roomViewMode}
+                onChange={setRoomViewMode}
+                options={[
+                  { value: 'focused', label: `Focused (${activeRoom?.name ?? 'Room'})` },
+                  { value: 'full-plan', label: `Full Plan Map (${state.rooms.length})` },
+                ]}
+              />
+            )}
           </div>
+
+          {activeRoom?.dynamicsNote && (
+            <p className="font-mono text-[10.5px] text-rf-forest bg-rf-accent-soft/40 border border-rf-sage px-2 py-1 rounded-[3px] shrink-0">
+              {activeRoom.dynamicsNote}
+            </p>
+          )}
 
           {tool === 'scale' && (
             <div className="p-2 rounded-[5px] border border-rf-ink bg-rf-cream flex items-center justify-between gap-2 shrink-0">
@@ -382,22 +410,126 @@ export const Review: React.FC = () => {
 
           {/* Graph-paper SVG stage */}
           <div className="flex-1 min-h-0 rounded-[6px] border-[1.5px] border-rf-ink overflow-hidden rf-app-graph-paper flex items-center justify-center p-2">
-            <svg
-              viewBox={`${-pad} ${-pad} ${svgW + pad * 2} ${svgH + pad * 2}`}
-              onClick={handleCanvasClick}
-              className="w-full h-full max-h-full select-none cursor-crosshair"
-            >
-              {state.planImageUrl && (
-                <image
-                  href={state.planImageUrl}
-                  x={0}
-                  y={0}
-                  width={svgW}
-                  height={svgH}
-                  preserveAspectRatio="none"
-                  opacity={0.28}
-                />
-              )}
+            {roomViewMode === 'full-plan' && state.rooms && state.rooms.length > 1 ? (
+              <svg
+                viewBox="0 0 100 72"
+                className="w-full h-full max-h-full select-none"
+                data-testid="review-full-plan-map"
+              >
+                {state.planImageUrl && (
+                  <image
+                    href={state.planImageUrl}
+                    x={0}
+                    y={0}
+                    width={100}
+                    height={72}
+                    preserveAspectRatio="none"
+                    opacity={0.28}
+                  />
+                )}
+                {state.rooms.map((rm, idx) => {
+                  const [bx, by, bw, bh] = rm.boundsNorm ?? [
+                    (idx % 2) * 0.48 + 0.02,
+                    Math.floor(idx / 2) * 0.48 + 0.02,
+                    0.46,
+                    0.46,
+                  ];
+                  const isSel = activeRoom?.id === rm.id;
+                  const rx = bx * 100;
+                  const ry = by * 72;
+                  const rw = bw * 100;
+                  const rh = bh * 72;
+                  return (
+                    <g
+                      key={rm.id}
+                      onClick={() => {
+                        selectActiveRoom(rm.id);
+                        setRoomViewMode('focused');
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <rect
+                        x={rx}
+                        y={ry}
+                        width={rw}
+                        height={rh}
+                        rx={1}
+                        fill={isSel ? 'rgba(22, 101, 52, 0.16)' : 'rgba(255,255,255,0.68)'}
+                        stroke={isSel ? '#166534' : '#1E2422'}
+                        strokeWidth={isSel ? 1.1 : 0.65}
+                      />
+                      <text
+                        x={rx + rw / 2}
+                        y={ry + rh / 2 - 1}
+                        textAnchor="middle"
+                        fontSize={3.4}
+                        fontWeight="bold"
+                        fill="#1E2422"
+                      >
+                        {idx + 1}. {rm.name}
+                      </text>
+                      <text
+                        x={rx + rw / 2}
+                        y={ry + rh / 2 + 4.5}
+                        textAnchor="middle"
+                        fontSize={2.4}
+                        fontFamily="monospace"
+                        fill="#5E6763"
+                      >
+                        {rm.dimensions.widthM.toFixed(1)}×{rm.dimensions.lengthM.toFixed(1)}m · Click to isolate
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            ) : (
+              <svg
+                viewBox={`${-pad} ${-pad} ${svgW + pad * 2} ${svgH + pad * 2}`}
+                onClick={handleCanvasClick}
+                className="w-full h-full max-h-full select-none cursor-crosshair"
+              >
+                {state.planImageUrl && (() => {
+                  const bounds = activeRoom?.boundsNorm;
+                  const isCrop =
+                    bounds &&
+                    (bounds[2] < 0.85 || bounds[3] < 0.85) &&
+                    !state.planImageUrl.startsWith('data:image/svg+xml');
+                  if (!isCrop || !bounds) {
+                    return (
+                      <image
+                        href={state.planImageUrl}
+                        x={0}
+                        y={0}
+                        width={svgW}
+                        height={svgH}
+                        preserveAspectRatio="none"
+                        opacity={0.28}
+                      />
+                    );
+                  }
+                  const [bx, by, bw, bh] = bounds;
+                  const safeBw = Math.max(0.15, bw);
+                  const safeBh = Math.max(0.15, bh);
+                  return (
+                    <g>
+                      <defs>
+                        <clipPath id={`room-crop-${activeRoom.id}`}>
+                          <rect x={0} y={0} width={svgW} height={svgH} />
+                        </clipPath>
+                      </defs>
+                      <image
+                        href={state.planImageUrl}
+                        x={(-bx / safeBw) * svgW}
+                        y={(-by / safeBh) * svgH}
+                        width={svgW / safeBw}
+                        height={svgH / safeBh}
+                        preserveAspectRatio="none"
+                        opacity={0.32}
+                        clipPath={`url(#room-crop-${activeRoom.id})`}
+                      />
+                    </g>
+                  );
+                })()}
 
               <rect
                 x={0}
@@ -500,6 +632,7 @@ export const Review: React.FC = () => {
                 );
               })}
             </svg>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5 shrink-0">

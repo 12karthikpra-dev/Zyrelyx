@@ -1,10 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { buildRoomZoneFromData, extractedRegionsToRoomZones } from '../api/adapters';
+import type { ExtractedRoomRegion } from '../api/types';
 import {
   getDefaultReferenceFor,
   inferReferenceGroupStrict,
 } from '../data/furnitureReferences';
 import { getMovementById } from '../data/movements';
-import { buildPresetLayouts, getCatalogItem, SAMPLE_PRESETS } from '../data/presets';
+import {
+  buildPresetLayouts,
+  createMultiRoomSampleZones,
+  getCatalogItem,
+  SAMPLE_PRESETS,
+} from '../data/presets';
 import type {
   AISuggestion,
   DesignMovement,
@@ -20,9 +27,12 @@ import type {
   ProjectState,
   RoomDimensions,
   RoomOpening,
+  RoomType,
+  RoomZone,
   ThemeIntensity,
 } from '../types/roomfit';
 import { DEFAULT_OVERLAYS, STORAGE_KEY } from '../utils/constants';
+import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import {
   computeLayoutMetrics,
   generateAISuggestions,
@@ -40,6 +50,7 @@ interface EditorHistory {
 
 interface ProjectContextValue {
   state: ProjectState;
+  activeRoom: RoomZone | null;
   selectedMovement: DesignMovement;
   liveMetrics: LayoutMetrics;
   aiSuggestions: AISuggestion[];
@@ -56,8 +67,33 @@ interface ProjectContextValue {
       openings?: RoomOpening[];
       detectedItems?: DetectedItem[];
       recommendedMovementId?: string;
+      rooms?: ExtractedRoomRegion[];
+      dynamicsNote?: string;
     },
   ) => void;
+  appendUploadedRoomToHouse: (params: {
+    fileName: string;
+    dataUrl: string;
+    dimensions?: RoomDimensions;
+    openings?: RoomOpening[];
+    detectedItems?: DetectedItem[];
+    recommendedMovementId?: string;
+    rooms?: ExtractedRoomRegion[];
+    roomName?: string;
+    roomType?: RoomType;
+    dynamicsNote?: string;
+  }) => void;
+  selectActiveRoom: (roomId: string) => void;
+  addRoomZone: (params: {
+    name: string;
+    roomType: RoomType;
+    widthM?: number;
+    lengthM?: number;
+    movementId?: string;
+  }) => void;
+  renameRoomZone: (roomId: string, name: string, roomType?: RoomType) => void;
+  deleteRoomZone: (roomId: string) => void;
+  splitActiveRoomIntoSubRooms: (count?: 2 | 3) => void;
   updateDimensions: (dims: Partial<RoomDimensions>) => void;
   toggleDetectedItem: (id: string) => void;
   addCustomDetectedItem: (item: {
@@ -163,7 +199,32 @@ export function createBlueprintPlaceholderSvg(label: string, dims: RoomDimension
 }
 
 function createInitialState(sampleId = 'nordic-living'): ProjectState {
+  const multiZones = createMultiRoomSampleZones(sampleId, getMovementById);
   const preset = SAMPLE_PRESETS.find((p) => p.id === sampleId) ?? SAMPLE_PRESETS[0];
+
+  if (multiZones && multiZones.length > 0) {
+    const first = multiZones[0];
+    return {
+      projectName: preset.name,
+      sourceKind: 'sample',
+      sampleId: preset.id,
+      planImageUrl: createBlueprintPlaceholderSvg(preset.name, first.dimensions),
+      dimensions: { ...first.dimensions },
+      openings: first.openings.map((o) => ({ ...o })),
+      detectedItems: first.detectedItems,
+      layouts: first.layouts,
+      selectedLayoutId: first.selectedLayoutId,
+      selectedMovementId: first.selectedMovementId,
+      editorItems: first.editorItems.map((i) => ({ ...i })),
+      appliedSuggestions: [],
+      rooms: multiZones,
+      activeRoomId: first.id,
+      maxStepIndex: 1,
+      savedAt: new Date().toISOString(),
+      overlays: { ...DEFAULT_OVERLAYS },
+    };
+  }
+
   const movement = getMovementById(preset.defaultMovementId);
   const placed = detectedToPlaced(preset.detectedItems, movement.id);
   const layouts = buildPresetLayouts(placed, preset.dimensions, preset.openings, movement.metricBias, movement);
@@ -179,6 +240,21 @@ function createInitialState(sampleId = 'nordic-living'): ProjectState {
       customColors: d.customColors ?? defRef?.finishColors,
     };
   });
+  const inferred = inferRoomTypeFromDetections(hydratedDetected, preset.name);
+  const initialZone: RoomZone = {
+    id: `room-${preset.id}-1`,
+    name: inferred.defaultName,
+    roomType: inferred.roomType,
+    boundsNorm: [0.05, 0.05, 0.9, 0.9],
+    dimensions: { ...preset.dimensions },
+    openings: preset.openings.map((o) => ({ ...o })),
+    detectedItems: hydratedDetected,
+    layouts,
+    selectedLayoutId: firstLayout.id,
+    selectedMovementId: preset.defaultMovementId,
+    editorItems: firstLayout.items.map((i) => ({ ...i })),
+    appliedSuggestions: [],
+  };
 
   return {
     projectName: preset.name,
@@ -193,6 +269,8 @@ function createInitialState(sampleId = 'nordic-living'): ProjectState {
     selectedMovementId: preset.defaultMovementId,
     editorItems: firstLayout.items.map((i) => ({ ...i })),
     appliedSuggestions: [],
+    rooms: [initialZone],
+    activeRoomId: initialZone.id,
     maxStepIndex: 1,
     savedAt: new Date().toISOString(),
     overlays: { ...DEFAULT_OVERLAYS },
@@ -209,9 +287,9 @@ function loadSavedState(): ProjectState {
     }
     const base = createInitialState(parsed.sampleId || 'nordic-living');
     const styleId = parsed.selectedMovementId || base.selectedMovementId;
-    const hydrateItemRef = <T extends { catalogId: string; name: string; referenceId?: string; referenceImageUrl?: string; referenceGroup?: FurnitureReferenceGroup; variantTag?: string; customColors?: FurnitureCustomColors }>(it: T): T => {
+    const hydrateItemRef = <T extends { catalogId: string; name: string; referenceId?: string; referenceImageUrl?: string; referenceGroup?: FurnitureReferenceGroup; variantTag?: string; customColors?: FurnitureCustomColors }>(it: T, roomStyle = styleId): T => {
       if (it.referenceImageUrl) return it;
-      const defRef = getDefaultReferenceFor(it.catalogId || it.name, styleId);
+      const defRef = getDefaultReferenceFor(it.catalogId || it.name, roomStyle);
       if (!defRef) return it;
       return {
         ...it,
@@ -222,15 +300,58 @@ function loadSavedState(): ProjectState {
         customColors: it.customColors ?? defRef.finishColors,
       };
     };
+
+    const detected = (parsed.detectedItems ?? base.detectedItems).map((d) => hydrateItemRef(d));
+    const editor = (parsed.editorItems ?? base.editorItems).map((d) => hydrateItemRef(d));
+    const layouts = (parsed.layouts ?? base.layouts).map((l) => ({
+      ...l,
+      items: l.items.map((d) => hydrateItemRef(d)),
+    }));
+
+    let rooms: RoomZone[];
+    let activeRoomId: string;
+    if (Array.isArray(parsed.rooms) && parsed.rooms.length > 0) {
+      rooms = parsed.rooms.map((r) => ({
+        ...r,
+        detectedItems: (r.detectedItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId)),
+        editorItems: (r.editorItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId)),
+        layouts: (r.layouts ?? []).map((l) => ({
+          ...l,
+          items: l.items.map((d) => hydrateItemRef(d, r.selectedMovementId)),
+        })),
+      }));
+      activeRoomId = rooms.some((r) => r.id === parsed.activeRoomId)
+        ? (parsed.activeRoomId as string)
+        : rooms[0].id;
+    } else {
+      const inferred = inferRoomTypeFromDetections(detected, parsed.projectName || base.projectName);
+      activeRoomId = `room-migrated-1`;
+      rooms = [
+        {
+          id: activeRoomId,
+          name: inferred.defaultName,
+          roomType: inferred.roomType,
+          boundsNorm: [0.05, 0.05, 0.9, 0.9],
+          dimensions: parsed.dimensions,
+          openings: parsed.openings ?? base.openings,
+          detectedItems: detected,
+          layouts,
+          selectedLayoutId: parsed.selectedLayoutId ?? layouts[0]?.id ?? 'daylight-first',
+          selectedMovementId: styleId,
+          editorItems: editor,
+          appliedSuggestions: parsed.appliedSuggestions ?? [],
+        },
+      ];
+    }
+
     return {
       ...base,
       ...parsed,
-      detectedItems: (parsed.detectedItems ?? base.detectedItems).map(hydrateItemRef),
-      editorItems: (parsed.editorItems ?? base.editorItems).map(hydrateItemRef),
-      layouts: (parsed.layouts ?? base.layouts).map((l) => ({
-        ...l,
-        items: l.items.map(hydrateItemRef),
-      })),
+      detectedItems: detected,
+      editorItems: editor,
+      layouts,
+      rooms,
+      activeRoomId,
       overlays: {
         ...DEFAULT_OVERLAYS,
         ...(parsed.overlays ?? {}),
@@ -241,10 +362,116 @@ function loadSavedState(): ProjectState {
   }
 }
 
+function syncActiveRoomSnapshot(prev: ProjectState, next: ProjectState): ProjectState {
+  if (!next.rooms || next.rooms.length === 0) return next;
+  if (next.rooms !== prev.rooms || next.activeRoomId !== prev.activeRoomId) {
+    return next;
+  }
+  const activeId = next.activeRoomId || next.rooms[0].id;
+  return {
+    ...next,
+    activeRoomId: activeId,
+    rooms: next.rooms.map((r) =>
+      r.id === activeId
+        ? {
+            ...r,
+            dimensions: next.dimensions,
+            openings: next.openings,
+            detectedItems: next.detectedItems,
+            layouts: next.layouts,
+            selectedLayoutId: next.selectedLayoutId,
+            selectedMovementId: next.selectedMovementId,
+            editorItems: next.editorItems,
+            appliedSuggestions: next.appliedSuggestions,
+          }
+        : r
+    ),
+  };
+}
+
+function createStarterDetectedForRoomType(roomType: RoomType, movementId: string): DetectedItem[] {
+  const templates: Record<RoomType, Array<{ catalogId: string; x: number; y: number }>> = {
+    living: [
+      { catalogId: 'sofa-3', x: 2.5, y: 1.3 },
+      { catalogId: 'coffee-table', x: 2.5, y: 2.35 },
+      { catalogId: 'lounge-chair', x: 4.1, y: 2.0 },
+      { catalogId: 'floor-plant', x: 0.7, y: 0.8 },
+    ],
+    bedroom: [
+      { catalogId: 'queen-bed', x: 2.2, y: 1.55 },
+      { catalogId: 'side-table', x: 3.35, y: 0.9 },
+      { catalogId: 'wardrobe', x: 0.95, y: 3.35 },
+      { catalogId: 'vanity-table', x: 3.25, y: 3.35 },
+    ],
+    kitchen: [
+      { catalogId: 'kitchen-island', x: 1.9, y: 1.2 },
+      { catalogId: 'dining-table', x: 3.0, y: 2.85 },
+      { catalogId: 'dining-chair', x: 2.1, y: 2.85 },
+    ],
+    dining: [
+      { catalogId: 'dining-table', x: 2.5, y: 2.0 },
+      { catalogId: 'dining-chair', x: 1.55, y: 2.0 },
+      { catalogId: 'dining-chair', x: 3.45, y: 2.0 },
+      { catalogId: 'bookshelf', x: 0.65, y: 0.75 },
+    ],
+    study: [
+      { catalogId: 'oak-desk', x: 2.2, y: 1.25 },
+      { catalogId: 'dining-chair', x: 2.2, y: 2.05 },
+      { catalogId: 'bookshelf', x: 0.75, y: 3.1 },
+      { catalogId: 'floor-lamp', x: 3.6, y: 0.85 },
+    ],
+    'vanity-dressing': [
+      { catalogId: 'vanity-table', x: 2.1, y: 1.0 },
+      { catalogId: 'wardrobe', x: 1.0, y: 2.95 },
+      { catalogId: 'dining-chair', x: 2.1, y: 1.75 },
+    ],
+    studio: [
+      { catalogId: 'single-daybed', x: 1.35, y: 1.4 },
+      { catalogId: 'oak-desk', x: 3.6, y: 1.25 },
+      { catalogId: 'coffee-table', x: 2.5, y: 2.75 },
+    ],
+  };
+
+  return (templates[roomType] ?? templates.living).map((spec, idx) => {
+    const cat = getCatalogItem(spec.catalogId);
+    const defRef = getDefaultReferenceFor(cat.id, movementId);
+    return {
+      id: `room-item-${Date.now()}-${idx}`,
+      catalogId: cat.id,
+      name: cat.name,
+      category: cat.category,
+      widthM: cat.widthM,
+      depthM: cat.depthM,
+      heightM: cat.heightM,
+      x: spec.x,
+      y: spec.y,
+      rotation: 0,
+      included: true,
+      confidence: 0.94,
+      referenceId: defRef?.id ?? cat.defaultReferenceId,
+      referenceImageUrl: defRef?.imageUrl ?? cat.referenceImageUrl,
+      referenceGroup: defRef?.group ?? cat.referenceGroup,
+      variantTag: defRef?.variantTag ?? cat.variantTag,
+      customColors: defRef?.finishColors,
+    };
+  });
+}
+
 export function ProjectProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<ProjectState>(() => loadSavedState());
+  const [state, rawSetState] = useState<ProjectState>(() => loadSavedState());
+  const setState = useCallback((updater: React.SetStateAction<ProjectState>) => {
+    rawSetState((prev) => {
+      const nextRaw = typeof updater === 'function' ? updater(prev) : updater;
+      return syncActiveRoomSnapshot(prev, nextRaw);
+    });
+  }, []);
   const [history, setHistory] = useState<EditorHistory>({ past: [], future: [] });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const activeRoom = useMemo(() => {
+    if (!state.rooms || state.rooms.length === 0) return null;
+    return state.rooms.find((r) => r.id === state.activeRoomId) ?? state.rooms[0];
+  }, [state.rooms, state.activeRoomId]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -318,13 +545,52 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         openings?: RoomOpening[];
         detectedItems?: DetectedItem[];
         recommendedMovementId?: string;
+        rooms?: ExtractedRoomRegion[];
+        dynamicsNote?: string;
       },
     ) => {
+      const movementId = extracted?.recommendedMovementId || state.selectedMovementId;
+      if (extracted?.rooms && extracted.rooms.length > 0) {
+        const zones = extractedRegionsToRoomZones(
+          {
+            rooms: extracted.rooms,
+            recommended_movement_id: movementId,
+          },
+          movementId,
+          fileName
+        );
+        const first = zones[0];
+        setState((prev) => ({
+          ...prev,
+          projectName: fileName.replace(/\.[^/.]+$/, '') || 'Multi-Room Floor Plan',
+          sourceKind: 'upload',
+          sampleId: '',
+          planImageUrl: dataUrl,
+          dimensions: { ...first.dimensions },
+          openings: first.openings.map((o) => ({ ...o })),
+          detectedItems: first.detectedItems,
+          selectedMovementId: first.selectedMovementId,
+          layouts: first.layouts,
+          selectedLayoutId: first.selectedLayoutId,
+          editorItems: first.editorItems.map((i) => ({ ...i })),
+          appliedSuggestions: [],
+          rooms: zones,
+          activeRoomId: first.id,
+          maxStepIndex: Math.max(prev.maxStepIndex, 2),
+          savedAt: new Date().toISOString(),
+        }));
+        setHistory({ past: [], future: [] });
+        showToast(
+          `Imported ${fileName} · split into ${zones.length} separate room${zones.length === 1 ? '' : 's'}`
+        );
+        return;
+      }
+
       const fallback = SAMPLE_PRESETS[0];
       const nextDims = extracted?.dimensions ?? { ...fallback.dimensions };
       const nextOpenings = extracted?.openings ?? fallback.openings.map((o) => ({ ...o }));
       const nextDetected = extracted?.detectedItems ?? [];
-      const movement = getMovementById(extracted?.recommendedMovementId || state.selectedMovementId);
+      const movement = getMovementById(movementId);
       const hydratedDetected = nextDetected.map((d) => {
         const defRef = d.referenceId ? undefined : getDefaultReferenceFor(d.catalogId || d.name, movement.id);
         return {
@@ -338,6 +604,22 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       });
       const placed = detectedToPlaced(hydratedDetected, movement.id);
       const layouts = buildPresetLayouts(placed, nextDims, nextOpenings, movement.metricBias, movement);
+      const inferred = inferRoomTypeFromDetections(hydratedDetected, fileName);
+      const zone: RoomZone = {
+        id: `room-upload-${Date.now()}`,
+        name: inferred.defaultName,
+        roomType: inferred.roomType,
+        boundsNorm: [0.05, 0.05, 0.9, 0.9],
+        dimensions: nextDims,
+        openings: nextOpenings,
+        detectedItems: hydratedDetected,
+        layouts,
+        selectedLayoutId: layouts[0].id,
+        selectedMovementId: movement.id,
+        editorItems: layouts[0].items.map((i) => ({ ...i })),
+        appliedSuggestions: [],
+        dynamicsNote: extracted?.dynamicsNote,
+      };
       setState((prev) => ({
         ...prev,
         projectName: fileName.replace(/\.[^/.]+$/, '') || 'Custom Floor Plan',
@@ -352,13 +634,340 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         selectedLayoutId: layouts[0].id,
         editorItems: layouts[0].items.map((i) => ({ ...i })),
         appliedSuggestions: [],
+        rooms: [zone],
+        activeRoomId: zone.id,
         maxStepIndex: Math.max(prev.maxStepIndex, 2),
         savedAt: new Date().toISOString(),
       }));
       setHistory({ past: [], future: [] });
       showToast(`Imported ${fileName} (${nextDetected.length} items)`);
     },
-    [showToast, state.selectedMovementId]
+    [setState, showToast, state.selectedMovementId]
+  );
+
+  const appendUploadedRoomToHouse = useCallback(
+    (params: {
+      fileName: string;
+      dataUrl: string;
+      dimensions?: RoomDimensions;
+      openings?: RoomOpening[];
+      detectedItems?: DetectedItem[];
+      recommendedMovementId?: string;
+      rooms?: ExtractedRoomRegion[];
+      roomName?: string;
+      roomType?: RoomType;
+      dynamicsNote?: string;
+    }) => {
+      const movementId = params.recommendedMovementId || state.selectedMovementId;
+      let incomingZones: RoomZone[];
+      if (params.rooms && params.rooms.length > 0) {
+        incomingZones = extractedRegionsToRoomZones(
+          { rooms: params.rooms, recommended_movement_id: movementId },
+          movementId,
+          params.fileName
+        );
+      } else {
+        const nextDims = params.dimensions ?? { widthM: 4.6, lengthM: 3.9, heightM: 2.8 };
+        const nextOpenings = params.openings ?? [
+          { id: `op-door-${Date.now()}`, kind: 'door', wall: 'bottom', offsetM: Number((nextDims.widthM * 0.2).toFixed(2)), widthM: 0.9 },
+          { id: `op-win-${Date.now()}`, kind: 'window', wall: 'top', offsetM: Number((nextDims.widthM * 0.38).toFixed(2)), widthM: 1.5 },
+        ];
+        const rawDetected = params.detectedItems ?? [];
+        const hydratedDetected = rawDetected.map((d) => {
+          const defRef = d.referenceId ? undefined : getDefaultReferenceFor(d.catalogId || d.name, movementId);
+          return {
+            ...d,
+            referenceId: d.referenceId ?? defRef?.id,
+            referenceImageUrl: d.referenceImageUrl ?? defRef?.imageUrl,
+            referenceGroup: d.referenceGroup ?? defRef?.group,
+            variantTag: d.variantTag ?? defRef?.variantTag,
+            customColors: d.customColors ?? defRef?.finishColors,
+          };
+        });
+        const inferred = inferRoomTypeFromDetections(hydratedDetected, params.fileName);
+        const resolvedType = params.roomType ?? inferred.roomType;
+        const resolvedName =
+          params.roomName?.trim() ||
+          (params.fileName.replace(/\.[^/.]+$/, '').trim().length >= 3
+            ? inferred.defaultName
+            : `${inferred.defaultName}`);
+        incomingZones = [
+          buildRoomZoneFromData({
+            id: `room-seq-${Date.now()}`,
+            name: resolvedName,
+            roomType: resolvedType,
+            boundsNorm: [0.06, 0.06, 0.88, 0.88],
+            dimensions: nextDims,
+            openings: nextOpenings,
+            detectedItems: hydratedDetected,
+            movementId,
+            dynamicsNote: params.dynamicsNote,
+          }),
+        ];
+      }
+
+      setState((prev) => {
+        const existingRooms = prev.rooms && prev.rooms.length > 0 ? prev.rooms : [];
+        const usedNames = new Set(existingRooms.map((r) => r.name));
+        const normalizedIncoming = incomingZones.map((z, idx) => {
+          let label = z.name;
+          if (usedNames.has(label)) {
+            label = `${z.name} ${existingRooms.length + idx + 1}`;
+          }
+          usedNames.add(label);
+          return { ...z, id: `room-${Date.now()}-${existingRooms.length + idx}`, name: label };
+        });
+        const allRooms = [...existingRooms, ...normalizedIncoming];
+        const focus = normalizedIncoming[0];
+        return {
+          ...prev,
+          projectName:
+            prev.sourceKind === 'sample'
+              ? `Custom House (${allRooms.length} Rooms)`
+              : prev.projectName,
+          sourceKind: 'upload',
+          planImageUrl: params.dataUrl || prev.planImageUrl,
+          dimensions: { ...focus.dimensions },
+          openings: focus.openings.map((o) => ({ ...o })),
+          detectedItems: focus.detectedItems,
+          selectedMovementId: focus.selectedMovementId,
+          layouts: focus.layouts,
+          selectedLayoutId: focus.selectedLayoutId,
+          editorItems: focus.editorItems.map((i) => ({ ...i })),
+          appliedSuggestions: [],
+          rooms: allRooms,
+          activeRoomId: focus.id,
+          maxStepIndex: Math.max(prev.maxStepIndex, 2),
+          savedAt: new Date().toISOString(),
+        };
+      });
+      setHistory({ past: [], future: [] });
+      showToast(`Added ${incomingZones.map((z) => z.name).join(', ')} to House Builder`);
+    },
+    [setState, showToast, state.selectedMovementId]
+  );
+
+  const selectActiveRoom = useCallback(
+    (roomId: string) => {
+      setState((prev) => {
+        if (!prev.rooms || prev.rooms.length === 0) return prev;
+        if (prev.activeRoomId === roomId) return prev;
+        const target = prev.rooms.find((r) => r.id === roomId);
+        if (!target) return prev;
+        return {
+          ...prev,
+          activeRoomId: target.id,
+          dimensions: { ...target.dimensions },
+          openings: target.openings.map((o) => ({ ...o })),
+          detectedItems: target.detectedItems,
+          layouts: target.layouts,
+          selectedLayoutId: target.selectedLayoutId,
+          selectedMovementId: target.selectedMovementId,
+          editorItems: target.editorItems.map((i) => ({ ...i })),
+          appliedSuggestions: [...target.appliedSuggestions],
+          savedAt: new Date().toISOString(),
+        };
+      });
+      setHistory({ past: [], future: [] });
+    },
+    [setState]
+  );
+
+  const addRoomZone = useCallback(
+    (params: { name: string; roomType: RoomType; widthM?: number; lengthM?: number; movementId?: string }) => {
+      const moveId = params.movementId || state.selectedMovementId;
+      const dims: RoomDimensions = {
+        widthM: params.widthM ?? (params.roomType === 'living' ? 5.2 : params.roomType === 'study' ? 3.8 : 4.4),
+        lengthM: params.lengthM ?? (params.roomType === 'living' ? 4.4 : params.roomType === 'study' ? 3.4 : 3.9),
+        heightM: 2.8,
+      };
+      const items = createStarterDetectedForRoomType(params.roomType, moveId).map((it) => ({
+        ...it,
+        x: Number(Math.min(dims.widthM - 0.55, Math.max(0.55, it.x * (dims.widthM / 5.0))).toFixed(2)),
+        y: Number(Math.min(dims.lengthM - 0.55, Math.max(0.55, it.y * (dims.lengthM / 4.2))).toFixed(2)),
+      }));
+      const zone = buildRoomZoneFromData({
+        id: `room-manual-${Date.now()}`,
+        name: params.name.trim() || 'New Room',
+        roomType: params.roomType,
+        boundsNorm: [0.08, 0.08, 0.84, 0.84],
+        dimensions: dims,
+        openings: [
+          { id: `op-door-${Date.now()}`, kind: 'door', wall: 'bottom', offsetM: Number((dims.widthM * 0.2).toFixed(2)), widthM: 0.9 },
+          { id: `op-win-${Date.now()}`, kind: 'window', wall: 'top', offsetM: Number((dims.widthM * 0.35).toFixed(2)), widthM: 1.5 },
+        ],
+        detectedItems: items,
+        movementId: moveId,
+      });
+
+      setState((prev) => {
+        const allRooms = [...(prev.rooms ?? []), zone];
+        return {
+          ...prev,
+          rooms: allRooms,
+          activeRoomId: zone.id,
+          dimensions: { ...zone.dimensions },
+          openings: zone.openings,
+          detectedItems: zone.detectedItems,
+          layouts: zone.layouts,
+          selectedLayoutId: zone.selectedLayoutId,
+          selectedMovementId: zone.selectedMovementId,
+          editorItems: zone.editorItems.map((i) => ({ ...i })),
+          appliedSuggestions: [],
+          savedAt: new Date().toISOString(),
+        };
+      });
+      setHistory({ past: [], future: [] });
+      showToast(`Added ${zone.name} to house`);
+    },
+    [setState, showToast, state.selectedMovementId]
+  );
+
+  const renameRoomZone = useCallback(
+    (roomId: string, name: string, roomType?: RoomType) => {
+      const cleaned = name.trim();
+      if (!cleaned) return;
+      setState((prev) => {
+        if (!prev.rooms) return prev;
+        return {
+          ...prev,
+          rooms: prev.rooms.map((r) =>
+            r.id === roomId ? { ...r, name: cleaned, roomType: roomType ?? r.roomType } : r
+          ),
+          savedAt: new Date().toISOString(),
+        };
+      });
+    },
+    [setState]
+  );
+
+  const deleteRoomZone = useCallback(
+    (roomId: string) => {
+      setState((prev) => {
+        if (!prev.rooms || prev.rooms.length <= 1) return prev;
+        const nextRooms = prev.rooms.filter((r) => r.id !== roomId);
+        const nextActive =
+          prev.activeRoomId === roomId
+            ? nextRooms[0]
+            : nextRooms.find((r) => r.id === prev.activeRoomId) ?? nextRooms[0];
+        return {
+          ...prev,
+          rooms: nextRooms,
+          activeRoomId: nextActive.id,
+          dimensions: { ...nextActive.dimensions },
+          openings: nextActive.openings.map((o) => ({ ...o })),
+          detectedItems: nextActive.detectedItems,
+          layouts: nextActive.layouts,
+          selectedLayoutId: nextActive.selectedLayoutId,
+          selectedMovementId: nextActive.selectedMovementId,
+          editorItems: nextActive.editorItems.map((i) => ({ ...i })),
+          appliedSuggestions: [...nextActive.appliedSuggestions],
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast('Removed room from house');
+    },
+    [setState, showToast]
+  );
+
+  const splitActiveRoomIntoSubRooms = useCallback(
+    (count: 2 | 3 = 2) => {
+      setState((prev) => {
+        const current = prev.rooms?.find((r) => r.id === prev.activeRoomId) ?? prev.rooms?.[0];
+        const baseDims = current?.dimensions ?? prev.dimensions;
+        const baseItems = current?.detectedItems ?? prev.detectedItems;
+        const moveId = current?.selectedMovementId ?? prev.selectedMovementId;
+
+        const slices: RoomZone[] = [];
+        for (let i = 0; i < count; i++) {
+          const xStart = i / count;
+          const xEnd = (i + 1) / count;
+          const sliceW = Number(Math.max(2.6, baseDims.widthM / count).toFixed(2));
+          const sliceL = Number(Math.max(2.6, baseDims.lengthM).toFixed(2));
+          const itemsInSlice = baseItems
+            .filter((it) => {
+              const nx = it.x / Math.max(1, baseDims.widthM);
+              return nx >= xStart - 0.04 && (i === count - 1 ? nx <= 1.05 : nx < xEnd);
+            })
+            .map((it) => ({
+              ...it,
+              id: `${it.id}-split-${i}`,
+              x: Number(
+                Math.min(
+                  sliceW - 0.45,
+                  Math.max(0.45, it.x - xStart * baseDims.widthM)
+                ).toFixed(2)
+              ),
+              y: Number(Math.min(sliceL - 0.45, Math.max(0.45, it.y)).toFixed(2)),
+            }));
+          const fallbackTypes: RoomType[] = ['living', 'bedroom', 'kitchen'];
+          const inferred =
+            itemsInSlice.length > 0
+              ? inferRoomTypeFromDetections(itemsInSlice)
+              : {
+                  roomType: fallbackTypes[i % fallbackTypes.length],
+                  defaultName:
+                    i === 0 ? 'Living Room' : i === 1 ? 'Bedroom' : 'Kitchen & Study',
+                };
+          const resolvedItems =
+            itemsInSlice.length > 0
+              ? itemsInSlice
+              : createStarterDetectedForRoomType(inferred.roomType, moveId);
+          slices.push(
+            buildRoomZoneFromData({
+              id: `room-split-${Date.now()}-${i}`,
+              name:
+                slices.some((s) => s.name === inferred.defaultName)
+                  ? `${inferred.defaultName} ${i + 1}`
+                  : inferred.defaultName,
+              roomType: inferred.roomType,
+              boundsNorm: [Number(xStart.toFixed(2)), 0.05, Number((xEnd - xStart).toFixed(2)), 0.9],
+              dimensions: { widthM: sliceW, lengthM: sliceL, heightM: baseDims.heightM },
+              openings: [
+                {
+                  id: `op-split-door-${i}`,
+                  kind: 'door',
+                  wall: 'bottom',
+                  offsetM: Number((sliceW * 0.25).toFixed(2)),
+                  widthM: 0.9,
+                },
+                {
+                  id: `op-split-win-${i}`,
+                  kind: 'window',
+                  wall: 'top',
+                  offsetM: Number((sliceW * 0.35).toFixed(2)),
+                  widthM: Number(Math.min(1.8, sliceW * 0.4).toFixed(2)),
+                },
+              ],
+              detectedItems: resolvedItems,
+              movementId: moveId,
+              dynamicsNote: `Split segment ${i + 1} of ${count} for independent precision editing.`,
+            })
+          );
+        }
+
+        const otherRooms = (prev.rooms ?? []).filter((r) => r.id !== current?.id);
+        const allRooms = [...otherRooms, ...slices];
+        const first = slices[0];
+        return {
+          ...prev,
+          rooms: allRooms,
+          activeRoomId: first.id,
+          dimensions: { ...first.dimensions },
+          openings: first.openings,
+          detectedItems: first.detectedItems,
+          layouts: first.layouts,
+          selectedLayoutId: first.selectedLayoutId,
+          selectedMovementId: first.selectedMovementId,
+          editorItems: first.editorItems.map((it) => ({ ...it })),
+          appliedSuggestions: [],
+          savedAt: new Date().toISOString(),
+        };
+      });
+      setHistory({ past: [], future: [] });
+      showToast(`Separated plan into ${count} editable rooms`);
+    },
+    [setState, showToast]
   );
 
   const updateDimensions = useCallback((dims: Partial<RoomDimensions>) => {
@@ -942,6 +1551,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   const value: ProjectContextValue = {
     state,
+    activeRoom,
     selectedMovement,
     liveMetrics,
     aiSuggestions,
@@ -951,6 +1561,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     showToast,
     loadSamplePreset,
     uploadCustomPlan,
+    appendUploadedRoomToHouse,
+    selectActiveRoom,
+    addRoomZone,
+    renameRoomZone,
+    deleteRoomZone,
+    splitActiveRoomIntoSubRooms,
     updateDimensions,
     toggleDetectedItem,
     addCustomDetectedItem,

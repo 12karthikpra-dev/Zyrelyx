@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ApiError, apiClient } from '../../api/client';
 import { inferResponseToReviewData, projectToBackendRecord } from '../../api/adapters';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { SAMPLE_PRESETS } from '../../data/presets';
+import type { RoomType } from '../../types/roomfit';
 import {
   parseBinaryCadFile,
   parseDxfContent,
@@ -29,7 +31,8 @@ const SCAN_CAPTIONS = [
 
 export const UploadDetect: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const { loadSamplePreset, uploadCustomPlan, state } = useProject();
+  const [searchParams] = useSearchParams();
+  const { loadSamplePreset, uploadCustomPlan, appendUploadedRoomToHouse, state } = useProject();
   const {
     healthStatus,
     health,
@@ -43,6 +46,13 @@ export const UploadDetect: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const [appendMode, setAppendMode] = useState<boolean>(
+    () => searchParams.get('mode') === 'add-room'
+  );
+  const [targetRoomType, setTargetRoomType] = useState<string>(
+    () => searchParams.get('roomType') || ''
+  );
+  const [customRoomName, setCustomRoomName] = useState<string>('');
   const [dragOver, setDragOver] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [captionIndex, setCaptionIndex] = useState(0);
@@ -51,6 +61,13 @@ export const UploadDetect: React.FC = () => {
   const [cadUrl, setCadUrl] = useState('');
   const [knownWidthM, setKnownWidthM] = useState('');
   const [knownLengthM, setKnownLengthM] = useState('');
+
+  useEffect(() => {
+    const modeParam = searchParams.get('mode') === 'add-room';
+    const typeParam = searchParams.get('roomType') || '';
+    if (modeParam) setAppendMode(true);
+    if (typeParam) setTargetRoomType(typeParam);
+  }, [searchParams]);
 
   useStageReveals(stageRef, 'upload');
 
@@ -87,6 +104,7 @@ export const UploadDetect: React.FC = () => {
     previewUrl: string,
     inferRes: Awaited<ReturnType<typeof analyzeFloorplanImage>>,
     noticeSummary?: string,
+    dynamicsNote?: string,
   ) => {
     // Allow explicit user-supplied width/length to scale all normalized detections
     const parsedW = parseFloat(knownWidthM);
@@ -105,12 +123,29 @@ export const UploadDetect: React.FC = () => {
     const cleanName = fileName.replace(/\.[^/.]+$/, '') || 'Uploaded Floor Plan';
     const nextId = `upload-${Date.now()}`;
 
-    uploadCustomPlan(fileName, previewUrl, {
-      dimensions: mapped.dimensions,
-      openings: mapped.openings,
-      detectedItems: mapped.detectedItems,
-      recommendedMovementId: overriddenInfer.recommended_movement_id,
-    });
+    if (appendMode) {
+      appendUploadedRoomToHouse({
+        fileName,
+        dataUrl: previewUrl,
+        dimensions: mapped.dimensions,
+        openings: mapped.openings,
+        detectedItems: mapped.detectedItems,
+        recommendedMovementId: overriddenInfer.recommended_movement_id,
+        rooms: undefined,
+        roomName: customRoomName.trim() || undefined,
+        roomType: (targetRoomType as RoomType) || undefined,
+        dynamicsNote,
+      });
+    } else {
+      uploadCustomPlan(fileName, previewUrl, {
+        dimensions: mapped.dimensions,
+        openings: mapped.openings,
+        detectedItems: mapped.detectedItems,
+        recommendedMovementId: overriddenInfer.recommended_movement_id,
+        rooms: overriddenInfer.rooms,
+        dynamicsNote,
+      });
+    }
     setProjectId(nextId);
 
     const payload = projectToBackendRecord(
@@ -128,7 +163,11 @@ export const UploadDetect: React.FC = () => {
     apiClient.saveProject(payload).catch(() => {});
 
     pushToast({
-      title: 'Floor plan analyzed',
+      title: appendMode
+        ? 'Room added to House Builder'
+        : overriddenInfer.rooms && overriddenInfer.rooms.length > 1
+        ? `Split into ${overriddenInfer.rooms.length} separate rooms`
+        : 'Floor plan analyzed',
       detail:
         noticeSummary ||
         `${mapped.dimensions.widthM}×${mapped.dimensions.lengthM}m · ${mapped.detectedItems.length} furniture items & ${mapped.openings.length} openings.`,
@@ -207,6 +246,10 @@ export const UploadDetect: React.FC = () => {
         serverInfer && serverInfer.detections && serverInfer.detections.length > 0
           ? {
               ...serverInfer,
+              rooms:
+                serverInfer.rooms && serverInfer.rooms.length > 1
+                  ? serverInfer.rooms
+                  : clientVision.rooms,
               recommended_movement_id: detectedStyleId,
               dimensions_m:
                 serverInfer.dimensions_m ?? clientVision.dimensions_m,
@@ -217,11 +260,17 @@ export const UploadDetect: React.FC = () => {
               recommended_movement_id: detectedStyleId,
             };
 
-      const styleSummary = stylePred?.top_match
-        ? `${finalInfer.dimensions_m?.widthM ?? 4.8}×${finalInfer.dimensions_m?.lengthM ?? 3.9}m · AI detected ${finalInfer.detections?.length ?? 0} objects · Kaggle style match: ${stylePred.top_match.style_name} (${Math.round(stylePred.top_match.similarity * 100)}%)`
+      const hfNote = stylePred?.hf_calibrated && stylePred?.dynamics?.condition_stats
+        ? `HF ellljoy/interior-design (${stylePred.top_match?.style_name ?? 'calibrated'} · open center ${Math.round((stylePred.dynamics.condition_stats.open_center_mean ?? 0.5) * 100)}%, symmetry ${Math.round((stylePred.dynamics.condition_stats.sym_mean ?? 0.6) * 100)}%)`
+        : stylePred?.top_match
+        ? `AI style match: ${stylePred.top_match.style_name} (${Math.round(stylePred.top_match.similarity * 100)}%)`
         : undefined;
 
-      await applyExtractedPlan(file.name, dataUrl, finalInfer, styleSummary);
+      const styleSummary = stylePred?.top_match
+        ? `${finalInfer.dimensions_m?.widthM ?? 4.8}×${finalInfer.dimensions_m?.lengthM ?? 3.9}m · AI detected ${finalInfer.detections?.length ?? 0} objects${finalInfer.rooms && finalInfer.rooms.length > 1 ? ` across ${finalInfer.rooms.length} rooms` : ''} · ${stylePred.top_match.style_name} (${Math.round(stylePred.top_match.similarity * 100)}%)${stylePred.hf_calibrated ? ' [HF+Kaggle]' : ''}`
+        : undefined;
+
+      await applyExtractedPlan(file.name, dataUrl, finalInfer, styleSummary, hfNote);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
         pushToast({ title: 'Scan cancelled', tone: 'info' });
@@ -361,6 +410,51 @@ export const UploadDetect: React.FC = () => {
               e.target.value = '';
             }}
           />
+
+          {/* Progressive Multi-Room House Mode Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-rf-line">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="upload-mode-new"
+                onClick={() => setAppendMode(false)}
+                className={`px-2.5 py-1 rounded-[3px] border text-[11px] font-semibold transition-colors ${
+                  !appendMode
+                    ? 'bg-rf-ink text-white border-rf-ink'
+                    : 'bg-white text-rf-ink border-rf-line hover:border-rf-ink/50'
+                }`}
+              >
+                New Project / Multi-Room Plan
+              </button>
+              <button
+                type="button"
+                data-testid="upload-mode-append"
+                onClick={() => setAppendMode(true)}
+                className={`px-2.5 py-1 rounded-[3px] border text-[11px] font-semibold transition-colors ${
+                  appendMode
+                    ? 'bg-rf-forest text-white border-rf-forest'
+                    : 'bg-white text-rf-ink border-rf-line hover:border-rf-ink/50'
+                }`}
+              >
+                + Add as Room #{(state.rooms?.length ?? 1) + 1} to House (Progressive Build)
+              </button>
+            </div>
+            {appendMode && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customRoomName}
+                  onChange={(e) => setCustomRoomName(e.target.value)}
+                  placeholder="Optional room label (e.g. Bedroom)"
+                  aria-label="Room label when appending to house"
+                  className="px-2.5 py-1 text-[11px] rounded-[3px] border border-rf-ink bg-white text-app-line w-52"
+                />
+                <Pill variant="good">
+                  Current House: {state.rooms?.length ?? 1} Room{(state.rooms?.length ?? 1) === 1 ? '' : 's'}
+                </Pill>
+              </div>
+            )}
+          </div>
 
           {scanning ? (
             <div className="py-6 px-4 rounded-[6px] border-2 border-dashed border-rf-ink bg-rf-cream flex flex-col items-center justify-center gap-3 text-center">
@@ -509,7 +603,7 @@ export const UploadDetect: React.FC = () => {
             <Pill variant="neutral">AutoCAD DXF · CV Image · Supabase</Pill>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {SAMPLE_PRESETS.map((sample, idx) => (
               <button
                 key={sample.id}

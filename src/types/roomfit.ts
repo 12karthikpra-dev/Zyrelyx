@@ -251,6 +251,31 @@ export interface OverlaySettings {
 
 export type ThemeIntensity = 'off' | 'subtle' | 'full';
 
+export type RoomType =
+  | 'living'
+  | 'bedroom'
+  | 'kitchen'
+  | 'dining'
+  | 'study'
+  | 'vanity-dressing'
+  | 'studio';
+
+export interface RoomZone {
+  id: string;
+  name: string;
+  roomType: RoomType;
+  boundsNorm?: [number, number, number, number];
+  dimensions: RoomDimensions;
+  openings: RoomOpening[];
+  detectedItems: DetectedItem[];
+  layouts: LayoutOption[];
+  selectedLayoutId: string;
+  selectedMovementId: string;
+  editorItems: PlacedFurnitureItem[];
+  appliedSuggestions: string[];
+  dynamicsNote?: string;
+}
+
 export interface ProjectState {
   projectName: string;
   sourceKind: 'sample' | 'upload';
@@ -264,6 +289,8 @@ export interface ProjectState {
   selectedMovementId: string;
   editorItems: PlacedFurnitureItem[];
   appliedSuggestions: string[];
+  rooms?: RoomZone[];
+  activeRoomId?: string;
   maxStepIndex: number;
   savedAt: string;
   themeIntensity?: ThemeIntensity;

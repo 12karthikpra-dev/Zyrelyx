@@ -40,12 +40,24 @@ export interface InferDetectionBox {
   confidence?: number;
 }
 
+export interface ExtractedRoomRegion {
+  id: string;
+  name: string;
+  room_type: string;
+  bounds_norm: [number, number, number, number];
+  dimensions_m: { widthM: number; lengthM: number; heightM?: number };
+  detections: InferDetectionBox[];
+  recommended_movement_id?: string;
+  dynamics_note?: string;
+}
+
 export interface InferResponse {
   image_width?: number;
   image_height?: number;
   scale_px_per_m?: number;
   dimensions_m?: { widthM: number; lengthM: number; heightM?: number };
   detections?: InferDetectionBox[];
+  rooms?: ExtractedRoomRegion[];
   // Optional pre-hydrated shapes if returned by ml/infer_yolo.py
   dimensions?: { width: number; length: number; height?: number };
   openings?: Array<Record<string, unknown>>;

@@ -239,6 +239,12 @@ export const apiClient = {
   ): Promise<{
     top_match?: { style_id: string; style_name: string; similarity: number };
     top_3?: Array<{ style_id: string; style_name: string; similarity: number }>;
+    hf_calibrated?: boolean;
+    dynamics?: {
+      prompts?: string[];
+      furniture?: Record<string, number>;
+      condition_stats?: { edge_mean?: number; open_center_mean?: number; sym_mean?: number };
+    } | null;
   }> =>
     requestJson('/api/kaggle/classify-style', {
       method: 'POST',
