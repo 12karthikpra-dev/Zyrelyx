@@ -11,6 +11,7 @@ dist/
 frontend/dist/
 dist-ssr/
 *.local
+.netlify/
 
 # Secrets & Credentials (never commit)
 .env

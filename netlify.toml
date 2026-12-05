@@ -1,0 +1,18 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "dist"
+  command = "npm run build"
+
+[build.environment]
+  NODE_VERSION = "20"
+  VITE_SUPABASE_URL = "https://hsquurhbgakixldpcbav.supabase.co"
+  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable__x2eaKaTaWy-tFTvjEd97g_HWRo1BSc"
+  VITE_API_URL = "https://hsquurhbgakixldpcbav.supabase.co/functions/v1/roomfit-api"
+  VITE_USE_MOCK = "false"
+  VITE_ENABLE_LAB = "true"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
