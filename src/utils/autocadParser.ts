@@ -43,11 +43,11 @@ function classifyCadToken(raw: string): RoomfitClass | null {
   if (/wall|a-wall|struc|partition/.test(s)) return 'wall';
   if (/door|dr-|swing|entry/.test(s)) return 'door';
   if (/win|glaz|casement|sash/.test(s)) return 'window';
-  if (/bed|king|queen|twin|bunk|sleep/.test(s)) return 'bed';
+  if (/bed|king|queen|twin|bunk|sleep|nightstand/.test(s)) return 'bed';
   if (/chair|armchair|stool|ottoman|recliner/.test(s)) return 'chair';
   if (/sofa|couch|settee|divan|sectional|lounge/.test(s)) return 'sofa';
-  if (/desk|workstation|study|computer/.test(s)) return 'desk';
-  if (/wardrobe|closet|cupboard|almirah|cabinet|armoire|shelf|bookcase|storage/.test(s))
+  if (/desk|workstation|study|computer|vanity|dressing/.test(s)) return 'desk';
+  if (/wardrobe|closet|cupboard|almirah|cabinet|armoire|shelf|bookcase|storage|kitchen|island/.test(s))
     return 'wardrobe';
   if (/table|dining|coffee|center|side.?table/.test(s)) return 'table';
   if (/seat/.test(s)) return 'chair';

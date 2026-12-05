@@ -1,7 +1,11 @@
+import { getDefaultReferenceFor, inferReferenceGroupStrict } from '../data/furnitureReferences';
 import { SAMPLE_PRESETS, buildPresetLayouts, getCatalogItem } from '../data/presets';
 import type {
   DesignMovement,
   DetectedItem,
+  FurnitureCustomColors,
+  FurnitureReferenceGroup,
+  FurnitureShape,
   LayoutOption,
   PlacedFurnitureItem,
   RoomDimensions,
@@ -58,6 +62,11 @@ export function toBackendItems(items: Array<PlacedFurnitureItem | DetectedItem>)
     rotation: it.rotation,
     included: 'included' in it ? it.included : true,
     variant: 'shape' in it ? it.shape : getCatalogItem(it.catalogId).shape,
+    referenceId: it.referenceId,
+    referenceImageUrl: it.referenceImageUrl,
+    referenceGroup: it.referenceGroup,
+    variantTag: it.variantTag,
+    customColors: it.customColors,
   }));
 }
 
@@ -66,44 +75,81 @@ export function fromBackendLayout(
   dims: RoomDimensions,
   openings: RoomOpening[],
   movementBias?: { movement?: number; light?: number; space?: number },
-  movement?: DesignMovement
+  movement?: DesignMovement,
+  detectedById?: Record<string, DetectedItem>,
 ): LayoutOption {
   const rawItems: PlacedFurnitureItem[] = raw.items.map((it, idx) => {
-    const variant = String(it.variant ?? 'chair');
-    const cat =
-      getCatalogItem(
-        variant === 'sofa'
-          ? 'sofa-3'
-          : variant === 'bed'
-          ? 'queen-bed'
-          : variant === 'desk'
-          ? 'oak-desk'
-          : variant === 'table'
-          ? 'coffee-table'
-          : variant === 'wardrobe'
-          ? 'wardrobe'
-          : variant === 'shelf'
-          ? 'bookshelf'
-          : variant === 'plant'
-          ? 'floor-plant'
-          : variant === 'lamp'
-          ? 'floor-lamp'
-          : 'lounge-chair'
-      );
+    const id = String(it.id ?? `item-${idx}`);
+    const prevDet = detectedById?.[id];
+    const variant = String(prevDet?.catalogId ?? it.variant ?? 'chair');
+    const cat = getCatalogItem(
+      variant === 'sofa' || variant === 'sofa-3'
+        ? 'sofa-3'
+        : variant === 'bed' || variant === 'queen-bed'
+        ? 'queen-bed'
+        : variant === 'desk' || variant === 'oak-desk'
+        ? 'oak-desk'
+        : variant === 'dining-table'
+        ? 'dining-table'
+        : variant === 'coffee-table' || variant === 'table'
+        ? 'coffee-table'
+        : variant === 'vanity' || variant === 'vanity-table'
+        ? 'vanity-table'
+        : variant === 'kitchen' || variant === 'kitchen-island'
+        ? 'kitchen-island'
+        : variant === 'nightstand' || variant === 'side-table'
+        ? 'side-table'
+        : variant === 'wardrobe'
+        ? 'wardrobe'
+        : variant === 'shelf' || variant === 'bookshelf'
+        ? 'bookshelf'
+        : variant === 'plant' || variant === 'floor-plant'
+        ? 'floor-plant'
+        : variant === 'lamp' || variant === 'floor-lamp'
+        ? 'floor-lamp'
+        : 'lounge-chair',
+    );
+
+    const shape: FurnitureShape =
+      (prevDet ? getCatalogItem(prevDet.catalogId).shape : undefined) ??
+      (it.variant === 'kitchen' ||
+      it.variant === 'vanity' ||
+      it.variant === 'dining-table' ||
+      it.variant === 'coffee-table' ||
+      it.variant === 'nightstand'
+        ? (it.variant as FurnitureShape)
+        : cat.shape);
+    const name = String(prevDet?.name ?? it.name ?? cat.name);
+    const refGroup =
+      prevDet?.referenceGroup ??
+      (it.referenceGroup as FurnitureReferenceGroup | undefined) ??
+      cat.referenceGroup ??
+      inferReferenceGroupStrict({ shape, catalogId: cat.id, name }) ??
+      undefined;
+    const defRef = getDefaultReferenceFor(prevDet?.catalogId ?? cat.id, movement?.id);
 
     return {
-      id: String(it.id ?? `item-${idx}`),
-      catalogId: cat.id,
-      name: String(it.name ?? cat.name),
-      category: (it.category as PlacedFurnitureItem['category']) ?? cat.category,
-      widthM: Number(((Number(it.widthCm) || cat.widthM * 100) / 100).toFixed(2)),
-      depthM: Number(((Number(it.depthCm) || cat.depthM * 100) / 100).toFixed(2)),
-      heightM: cat.heightM,
-      shape: cat.shape,
+      id,
+      catalogId: prevDet?.catalogId ?? cat.id,
+      name,
+      category: prevDet?.category ?? ((it.category as PlacedFurnitureItem['category']) ?? cat.category),
+      widthM: prevDet?.widthM ?? Number(((Number(it.widthCm) || cat.widthM * 100) / 100).toFixed(2)),
+      depthM: prevDet?.depthM ?? Number(((Number(it.depthCm) || cat.depthM * 100) / 100).toFixed(2)),
+      heightM: prevDet?.heightM ?? cat.heightM,
+      shape,
       colorRole: cat.colorRole,
       x: Number(it.x ?? dims.widthM * 0.5),
       y: Number(it.y ?? dims.lengthM * 0.5),
       rotation: Number(it.rotation ?? 0),
+      referenceId: prevDet?.referenceId ?? (it.referenceId as string | undefined) ?? defRef?.id,
+      referenceImageUrl:
+        prevDet?.referenceImageUrl ?? (it.referenceImageUrl as string | undefined) ?? defRef?.imageUrl,
+      referenceGroup: refGroup,
+      variantTag: prevDet?.variantTag ?? (it.variantTag as string | undefined) ?? defRef?.variantTag,
+      customColors:
+        prevDet?.customColors ??
+        (it.customColors as FurnitureCustomColors | undefined) ??
+        defRef?.finishColors,
     };
   });
 

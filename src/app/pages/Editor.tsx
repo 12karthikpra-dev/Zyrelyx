@@ -1,13 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { projectToBackendRecord } from '../../api/adapters';
+import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
+import {
+  getReferenceOptionsByGroup,
+  getReferenceOptionsForItem,
+  inferReferenceGroupFromItem,
+} from '../../data/furnitureReferences';
 import { FURNITURE_CATALOG } from '../../data/presets';
 import type {
   AISuggestion,
-  FurnitureCategory,
+  FurnitureReferenceGroup,
+  FurnitureReferenceOption,
   OverlaySettings,
   PlacedFurnitureItem,
   ThemeIntensity,
@@ -26,9 +33,20 @@ import { useStageReveals } from '../motion/reveals';
 import { useTransition } from '../motion/TransitionProvider';
 import { useMotionMode } from '../stage/MotionMode';
 
-type CatalogFilter = 'All' | FurnitureCategory;
+type CatalogFilter = 'All' | FurnitureReferenceGroup | 'Decor';
 
-const CATEGORIES: CatalogFilter[] = ['All', 'Seating', 'Tables', 'Beds', 'Storage', 'Decor'];
+const CATEGORIES: CatalogFilter[] = [
+  'All',
+  'Sofa',
+  'Bed Furniture',
+  'Coffee Table',
+  'Dining Table',
+  'Study Table',
+  'Vanity',
+  'Wardrobe',
+  'Kitchen',
+  'Decor',
+];
 
 const OVERLAY_CHIPS: Array<{
   key: keyof OverlaySettings;
@@ -52,6 +70,7 @@ export const Editor: React.FC = () => {
     aiSuggestions,
     toggleOverlay,
     addFurnitureToEditor,
+    swapEditorItemReference,
     updateEditorItems,
     rotateEditorItem,
     deleteEditorItem,
@@ -81,6 +100,14 @@ export const Editor: React.FC = () => {
   const [ghostSuggestion, setGhostSuggestion] = useState<AISuggestion | null>(null);
   const [sketchSeed, setSketchSeed] = useState(0);
   const [editorStylePrompt, setEditorStylePrompt] = useState('');
+  const [pickerState, setPickerState] = useState<{
+    open: boolean;
+    mode: 'swap' | 'add';
+    group: FurnitureReferenceGroup | 'All';
+    targetItemId?: string;
+    currentReferenceId?: string;
+    targetLabel?: string;
+  } | null>(null);
 
   useStageReveals(stageRef, `editor-${activeId}`);
 
@@ -91,9 +118,22 @@ export const Editor: React.FC = () => {
     [selectedId, state.editorItems],
   );
 
+  const selectedItemOptions = useMemo(
+    () => (selectedItem ? getReferenceOptionsForItem(selectedItem) : []),
+    [selectedItem],
+  );
+
   const filteredCatalog = useMemo(() => {
     if (catFilter === 'All') return FURNITURE_CATALOG;
-    return FURNITURE_CATALOG.filter((c) => c.category === catFilter);
+    if (catFilter === 'Decor') {
+      return FURNITURE_CATALOG.filter((c) => c.category === 'Decor' || c.id === 'bookshelf' || c.id.includes('chair'));
+    }
+    return FURNITURE_CATALOG.filter((c) => c.referenceGroup === catFilter);
+  }, [catFilter]);
+
+  const directReferenceMatches = useMemo(() => {
+    if (catFilter === 'All' || catFilter === 'Decor') return [];
+    return getReferenceOptionsByGroup(catFilter);
   }, [catFilter]);
 
   // 10 fps stepped line boil pauses automatically while interacting or reduced motion
@@ -248,17 +288,17 @@ export const Editor: React.FC = () => {
 
       {/* Desktop 3-Pane Sheet Layout inside 14px Teal Desk Gutter */}
       <div className="hidden min-[900px]:flex flex-1 min-h-0 gap-3.5 overflow-hidden">
-        {/* Left Collapsible Furniture Catalog Sheet (272px) */}
+        {/* Left Collapsible Furniture Catalog Sheet (304px) */}
         <aside
           data-reveal="clip"
           aria-label="Furniture library"
           className="rf-app-card shrink-0 h-full flex flex-col overflow-hidden transition-[width] duration-200"
-          style={{ width: leftOpen ? '272px' : '44px' }}
+          style={{ width: leftOpen ? '304px' : '44px' }}
         >
           <div className="flex items-center justify-between gap-2 p-2.5 border-b border-rf-ink shrink-0">
             {leftOpen && (
               <span className="font-slab text-[11px] uppercase tracking-[0.06em] font-bold text-app-line">
-                Library ({filteredCatalog.length})
+                Library ({directReferenceMatches.length || filteredCatalog.length})
               </span>
             )}
             <button
@@ -279,7 +319,7 @@ export const Editor: React.FC = () => {
                     key={c}
                     type="button"
                     onClick={() => setCatFilter(c)}
-                    className="px-2 py-0.5 rounded-[4px] border font-mono text-[10px] font-semibold uppercase cursor-pointer"
+                    className="px-1.5 py-0.5 rounded-[4px] border font-mono text-[9.5px] font-semibold uppercase cursor-pointer"
                     style={{
                       backgroundColor: catFilter === c ? 'var(--rf-sun)' : 'var(--rf-white)',
                       borderColor: 'var(--rf-ink)',
@@ -291,31 +331,120 @@ export const Editor: React.FC = () => {
                 ))}
               </div>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setPickerState({
+                    open: true,
+                    mode: 'add',
+                    group: catFilter === 'All' || catFilter === 'Decor' ? 'All' : catFilter,
+                  })
+                }
+                className="w-full px-2.5 py-1.5 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-sun hover:brightness-95 font-mono text-[10px] font-bold uppercase text-rf-ink cursor-pointer shrink-0 flex items-center justify-between"
+              >
+                <span>
+                  {catFilter !== 'All' && catFilter !== 'Decor'
+                    ? `Browse ${catFilter} Photos`
+                    : 'Browse All 75 Photo Options'}
+                </span>
+                <span>↗</span>
+              </button>
+
               <div className="flex-1 overflow-y-auto rf-panel-scroll flex flex-col gap-1.5 pr-1">
-                {filteredCatalog.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-cursor="ADD"
-                    onClick={() => {
-                      addFurnitureToEditor(item.id);
-                      pushToast({ title: `Added ${item.name}`, tone: 'good' });
-                    }}
-                    className="w-full p-2 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream text-left flex items-center justify-between gap-2 cursor-pointer transition-transform active:translate-y-0.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-body text-[12px] font-semibold text-app-line truncate">
-                        {item.name}
-                      </p>
-                      <p className="font-mono text-[10px] text-app-muted">
-                        {item.widthM.toFixed(2)}×{item.depthM.toFixed(2)} m
-                      </p>
-                    </div>
-                    <span className="font-slab text-[13px] font-bold text-rf-forest shrink-0">
-                      +
-                    </span>
-                  </button>
-                ))}
+                {directReferenceMatches.length > 0
+                  ? directReferenceMatches.map((refOpt) => (
+                      <button
+                        key={refOpt.id}
+                        type="button"
+                        data-cursor="ADD"
+                        onClick={() => {
+                          const newId = addFurnitureToEditor(refOpt.catalogId, undefined, undefined, refOpt);
+                          setSelectedId(newId);
+                        }}
+                        className="w-full p-1.5 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream text-left flex items-center justify-between gap-2 cursor-pointer transition-transform active:translate-y-0.5"
+                      >
+                        <img
+                          src={refOpt.imageUrl}
+                          alt={refOpt.name}
+                          loading="lazy"
+                          className="w-11 h-11 rounded-[4px] object-cover border border-rf-ink/40 shrink-0 bg-rf-cream"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-body text-[11.5px] font-bold text-app-line truncate">
+                            {refOpt.name}
+                          </p>
+                          <p className="font-mono text-[9.5px] text-app-muted truncate">
+                            {refOpt.widthM.toFixed(2)}×{refOpt.depthM.toFixed(2)}m · {refOpt.group}
+                          </p>
+                        </div>
+                        <span className="font-slab text-[13px] font-bold text-rf-forest shrink-0 px-1">
+                          +
+                        </span>
+                      </button>
+                    ))
+                  : filteredCatalog.map((item) => {
+                      const optsCount = item.referenceGroup
+                        ? getReferenceOptionsByGroup(item.referenceGroup).length
+                        : 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className="w-full p-1.5 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream flex items-center justify-between gap-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (item.referenceGroup) {
+                                setPickerState({
+                                  open: true,
+                                  mode: 'add',
+                                  group: item.referenceGroup,
+                                  currentReferenceId: item.defaultReferenceId,
+                                  targetLabel: item.name,
+                                });
+                              } else {
+                                addFurnitureToEditor(item.id);
+                              }
+                            }}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            {item.referenceImageUrl ? (
+                              <img
+                                src={item.referenceImageUrl}
+                                alt={item.name}
+                                loading="lazy"
+                                className="w-11 h-11 rounded-[4px] object-cover border border-rf-ink/40 shrink-0 bg-rf-cream"
+                              />
+                            ) : (
+                              <span className="w-11 h-11 rounded-[4px] border border-rf-ink/40 bg-rf-cream shrink-0 flex items-center justify-center font-mono text-[10px] font-bold text-app-muted">
+                                {item.shape.slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-body text-[12px] font-bold text-app-line truncate">
+                                {item.name}
+                              </p>
+                              <p className="font-mono text-[9.5px] text-app-muted">
+                                {item.widthM.toFixed(2)}×{item.depthM.toFixed(2)} m
+                                {optsCount > 0 ? ` · ${optsCount} photos ▾` : ''}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            data-cursor="ADD"
+                            aria-label={`Quick add ${item.name}`}
+                            onClick={() => {
+                              const newId = addFurnitureToEditor(item.id);
+                              setSelectedId(newId);
+                            }}
+                            className="w-7 h-7 rounded-[4px] border border-rf-ink bg-rf-cream hover:bg-rf-sun font-slab text-[14px] font-bold text-rf-forest shrink-0 cursor-pointer flex items-center justify-center"
+                          >
+                            +
+                          </button>
+                        </div>
+                      );
+                    })}
               </div>
             </div>
           )}
@@ -459,13 +588,38 @@ export const Editor: React.FC = () => {
           <div className="shrink-0 z-20 flex items-center justify-center min-h-[40px]">
             {selectedItem ? (
               <div className="rf-app-card px-3 py-1.5 flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[12px] font-bold text-app-line">
+                {selectedItem.referenceImageUrl && (
+                  <img
+                    src={selectedItem.referenceImageUrl}
+                    alt={selectedItem.name}
+                    className="w-7 h-7 rounded-[4px] object-cover border border-rf-ink shrink-0"
+                  />
+                )}
+                <span className="font-mono text-[12px] font-bold text-app-line truncate max-w-[160px]">
                   {selectedItem.name}
                 </span>
                 <Pill variant="neutral">
                   {selectedItem.widthM.toFixed(2)}×{selectedItem.depthM.toFixed(2)}m ·{' '}
                   {selectedItem.rotation}°
                 </Pill>
+                {selectedItemOptions.length > 0 && (
+                  <Slab
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      setPickerState({
+                        open: true,
+                        mode: 'swap',
+                        group: inferReferenceGroupFromItem(selectedItem),
+                        targetItemId: selectedItem.id,
+                        currentReferenceId: selectedItem.referenceId,
+                        targetLabel: selectedItem.name,
+                      })
+                    }
+                  >
+                    Change Look ({selectedItemOptions.length})
+                  </Slab>
+                )}
                 <Slab
                   variant="secondary"
                   size="sm"
@@ -502,7 +656,7 @@ export const Editor: React.FC = () => {
               </div>
             ) : (
               <p className="font-mono text-[11px] text-app-line opacity-80">
-                Click or drag furniture · <kbd>R</kbd> rotate · <kbd>Arrows</kbd> nudge · Desk freezes cleanly while dragging
+                Click any piece to swap photo designs · Drag to move · <kbd>R</kbd> rotate · <kbd>Arrows</kbd> nudge
               </p>
             )}
           </div>
@@ -533,6 +687,77 @@ export const Editor: React.FC = () => {
 
           {rightOpen && (
             <div className="flex-1 min-h-0 overflow-y-auto rf-panel-scroll p-3 flex flex-col gap-3">
+              {/* Selected Piece Real Photo Preview + One-Click Alternate Swapper */}
+              {selectedItem && (selectedItem.referenceImageUrl || selectedItemOptions.length > 0) && (
+                <div
+                  aria-label="Selected furniture design options"
+                  className="p-2.5 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-slab text-[9.5px] uppercase text-app-muted">
+                      Selected Design
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPickerState({
+                          open: true,
+                          mode: 'swap',
+                          group: inferReferenceGroupFromItem(selectedItem),
+                          targetItemId: selectedItem.id,
+                          currentReferenceId: selectedItem.referenceId,
+                          targetLabel: selectedItem.name,
+                        })
+                      }
+                      className="font-mono text-[10px] font-bold underline text-rf-forest cursor-pointer"
+                    >
+                      All {selectedItemOptions.length} options ↗
+                    </button>
+                  </div>
+
+                  {selectedItem.referenceImageUrl && (
+                    <div className="relative h-24 rounded-[5px] overflow-hidden border border-rf-ink/40 bg-rf-cream">
+                      <img
+                        src={selectedItem.referenceImageUrl}
+                        alt={selectedItem.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-white/95 font-mono text-[9px] font-bold text-app-line">
+                        {selectedItem.name}
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedItemOptions.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto rf-panel-scroll pb-0.5">
+                      {selectedItemOptions.map((alt) => {
+                        const activeAlt = alt.id === selectedItem.referenceId;
+                        return (
+                          <button
+                            key={alt.id}
+                            type="button"
+                            title={alt.name}
+                            onClick={() => swapEditorItemReference(selectedItem.id, alt)}
+                            className="w-11 h-11 rounded-[4px] overflow-hidden border-[1.5px] shrink-0 cursor-pointer transition-transform hover:scale-105"
+                            style={{
+                              borderColor: activeAlt ? 'var(--rf-forest)' : 'var(--rf-ink)',
+                              boxShadow: activeAlt ? '0 0 0 2px var(--rf-sun)' : 'none',
+                            }}
+                          >
+                            <img
+                              src={alt.imageUrl}
+                              alt={alt.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 56px Light Space Grotesk Tabular Score */}
               <div className="p-3 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white flex items-center justify-between gap-2">
                 <div>
@@ -690,6 +915,25 @@ export const Editor: React.FC = () => {
           )}
         </aside>
       </div>
+
+      <FurnitureOptionPicker
+        open={Boolean(pickerState?.open)}
+        onClose={() => setPickerState(null)}
+        mode={pickerState?.mode ?? 'add'}
+        initialGroup={pickerState?.group ?? 'All'}
+        currentReferenceId={pickerState?.currentReferenceId}
+        activeStyleId={selectedMovement.id}
+        activeStyleName={selectedMovement.name}
+        targetLabel={pickerState?.targetLabel}
+        onSelect={(opt: FurnitureReferenceOption) => {
+          if (pickerState?.mode === 'swap' && pickerState.targetItemId) {
+            swapEditorItemReference(pickerState.targetItemId, opt);
+          } else {
+            const newId = addFurnitureToEditor(opt.catalogId, undefined, undefined, opt);
+            setSelectedId(newId);
+          }
+        }}
+      />
     </div>
   );
 };

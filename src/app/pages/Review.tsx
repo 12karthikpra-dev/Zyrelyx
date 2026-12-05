@@ -7,9 +7,23 @@ import {
   toBackendItems,
   toBackendOpenings,
 } from '../../api/adapters';
+import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
-import type { DetectedItem, FurnitureCategory, PlacedFurnitureItem } from '../../types/roomfit';
+import {
+  getDefaultReferenceFor,
+  getReferenceById,
+  getReferenceOptionsForItem,
+  inferReferenceGroupFromItem,
+} from '../../data/furnitureReferences';
+import { getCatalogItem } from '../../data/presets';
+import type {
+  DetectedItem,
+  FurnitureCategory,
+  FurnitureReferenceGroup,
+  FurnitureReferenceOption,
+  PlacedFurnitureItem,
+} from '../../types/roomfit';
 import { useStudioSession } from '../StudioSessionContext';
 import { CLASS_META } from '../classMeta';
 import { SelectInput, TextInput } from '../components/Field';
@@ -61,6 +75,7 @@ export const Review: React.FC = () => {
     updateDimensions,
     toggleDetectedItem,
     addCustomDetectedItem,
+    updateDetectedItemReference,
     setReviewGeometry,
     setGeneratedLayouts,
     generateLayouts,
@@ -83,6 +98,14 @@ export const Review: React.FC = () => {
   const [customCategory, setCustomCategory] = useState<FurnitureCategory>('Seating');
   const [customW, setCustomW] = useState(0.9);
   const [customD, setCustomD] = useState(0.8);
+  const [pickerState, setPickerState] = useState<{
+    open: boolean;
+    mode: 'swap' | 'add';
+    group: FurnitureReferenceGroup | 'All';
+    targetItemId?: string;
+    currentReferenceId?: string;
+    targetLabel?: string;
+  } | null>(null);
 
   useStageReveals(stageRef, `review-${activeId}`);
 
@@ -141,19 +164,25 @@ export const Review: React.FC = () => {
     }
 
     const mapped = classToCatalog(activeClass);
+    const defRef = getDefaultReferenceFor(mapped.catalogId, selectedMovement.id);
     const nextItem: DetectedItem = {
       id: `box-${Date.now()}`,
       catalogId: mapped.catalogId,
       name: mapped.name,
       category: mapped.category,
-      widthM: activeClass === 'bed' ? 1.6 : activeClass === 'sofa' ? 2.0 : 0.9,
-      depthM: activeClass === 'bed' ? 2.0 : 0.85,
-      heightM: 0.85,
+      widthM: defRef?.widthM ?? (activeClass === 'bed' ? 1.6 : activeClass === 'sofa' ? 2.0 : 0.9),
+      depthM: defRef?.depthM ?? (activeClass === 'bed' ? 2.0 : 0.85),
+      heightM: defRef?.heightM ?? 0.85,
       x: rx,
       y: ry,
       rotation: 0,
       included: true,
       confidence: 1,
+      referenceId: defRef?.id,
+      referenceImageUrl: defRef?.imageUrl,
+      referenceGroup: defRef?.group,
+      variantTag: defRef?.variantTag,
+      customColors: defRef?.finishColors,
     };
     setReviewGeometry({ detectedItems: [...state.detectedItems, nextItem] });
     setSelectedBoxId(nextItem.id);
@@ -225,6 +254,8 @@ export const Review: React.FC = () => {
           items: included.map((det, idx) => {
             const match = l.items.find((bi) => bi.id === det.id) ?? l.items[idx];
             const baseCat = classToCatalog(mapDetectedToClass(det));
+            const cat = getCatalogItem(det.catalogId || baseCat.catalogId);
+            const refOpt = getReferenceById(det.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
             return {
               id: det.id,
               catalogId: det.catalogId || baseCat.catalogId,
@@ -233,11 +264,19 @@ export const Review: React.FC = () => {
               widthM: det.widthM,
               depthM: det.depthM,
               heightM: det.heightM,
-              shape: (match?.variant as PlacedFurnitureItem['shape']) || (det.catalogId.includes('bed') ? 'bed' : det.catalogId.includes('sofa') ? 'sofa' : det.catalogId.includes('desk') ? 'desk' : det.catalogId.includes('table') ? 'table' : det.catalogId.includes('wardrobe') ? 'wardrobe' : det.catalogId.includes('shelf') ? 'shelf' : det.catalogId.includes('plant') ? 'plant' : det.catalogId.includes('lamp') ? 'lamp' : 'chair'),
-              colorRole: (det.category === 'Beds' || det.catalogId.includes('sofa') ? 'primary' : det.category === 'Tables' || det.category === 'Storage' ? 'wood' : 'secondary') as PlacedFurnitureItem['colorRole'],
+              shape:
+                refOpt?.shape ??
+                cat.shape ??
+                ((match?.variant as PlacedFurnitureItem['shape']) || 'chair'),
+              colorRole: (refOpt?.colorRole ?? cat.colorRole) as PlacedFurnitureItem['colorRole'],
               x: match ? Number(match.x) : det.x,
               y: match ? Number(match.y) : det.y,
               rotation: match ? Number(match.rotation) : det.rotation,
+              referenceId: det.referenceId ?? refOpt?.id,
+              referenceImageUrl: det.referenceImageUrl ?? refOpt?.imageUrl,
+              referenceGroup: det.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
+              variantTag: det.variantTag ?? refOpt?.variantTag,
+              customColors: det.customColors ?? refOpt?.finishColors,
             };
           }),
           metrics: {
@@ -531,32 +570,69 @@ export const Review: React.FC = () => {
             <div className="divide-y divide-rf-sage border-[1.5px] border-rf-ink rounded-[5px] bg-rf-white">
               {pageItems.map((it) => {
                 const cls = mapDetectedToClass(it);
+                const optsCount = getReferenceOptionsForItem({
+                  referenceGroup: it.referenceGroup,
+                  catalogId: it.catalogId,
+                  name: it.name,
+                }).length;
                 return (
-                  <label
+                  <div
                     key={it.id}
-                    className="flex items-center justify-between gap-2 px-2 py-1.5 cursor-pointer hover:bg-rf-cream"
+                    className="flex items-center justify-between gap-1.5 px-2 py-1.5 hover:bg-rf-cream"
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
+                    <label className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={it.included}
                         onChange={() => toggleDetectedItem(it.id)}
-                        className="accent-rf-forest cursor-pointer"
+                        className="accent-rf-forest cursor-pointer shrink-0"
                       />
-                      <span
-                        className="px-1 rounded-[2px] font-mono text-[9px] font-bold text-rf-white shrink-0"
-                        style={{ backgroundColor: CLASS_META[cls].colorVar }}
-                      >
-                        {CLASS_META[cls].tag}
-                      </span>
-                      <span className="font-body text-[12px] text-app-line truncate">
+                      {it.referenceImageUrl ? (
+                        <img
+                          src={it.referenceImageUrl}
+                          alt={it.name}
+                          className="w-6 h-6 rounded-[3px] object-cover border border-rf-ink/50 shrink-0"
+                        />
+                      ) : (
+                        <span
+                          className="px-1 rounded-[2px] font-mono text-[9px] font-bold text-rf-white shrink-0"
+                          style={{ backgroundColor: CLASS_META[cls].colorVar }}
+                        >
+                          {CLASS_META[cls].tag}
+                        </span>
+                      )}
+                      <span className="font-body text-[11.5px] text-app-line truncate">
                         {it.name}
                       </span>
-                    </span>
-                    <span className="font-mono text-[10px] text-app-muted shrink-0">
-                      {it.widthM.toFixed(1)}×{it.depthM.toFixed(1)}m
-                    </span>
-                  </label>
+                    </label>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {optsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPickerState({
+                              open: true,
+                              mode: 'swap',
+                              group: inferReferenceGroupFromItem({
+                                referenceGroup: it.referenceGroup,
+                                catalogId: it.catalogId,
+                                name: it.name,
+                              }),
+                              targetItemId: it.id,
+                              currentReferenceId: it.referenceId,
+                              targetLabel: it.name,
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-sun/80 hover:bg-rf-sun font-mono text-[9px] font-bold text-rf-ink cursor-pointer"
+                        >
+                          {optsCount} looks ▾
+                        </button>
+                      )}
+                      <span className="font-mono text-[9.5px] text-app-muted tabular-nums">
+                        {it.widthM.toFixed(1)}×{it.depthM.toFixed(1)}m
+                      </span>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -645,9 +721,52 @@ export const Review: React.FC = () => {
                 + Add
               </Slab>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                setPickerState({
+                  open: true,
+                  mode: 'add',
+                  group: 'All',
+                })
+              }
+              className="w-full py-1 rounded-[4px] border border-rf-ink bg-rf-sun/85 hover:bg-rf-sun font-mono text-[10px] font-bold text-rf-ink cursor-pointer"
+            >
+              + Add from 75 Photo References (Sofa, Vanity, Kitchen, Bed…)
+            </button>
           </form>
         </aside>
       </div>
+
+      <FurnitureOptionPicker
+        open={Boolean(pickerState?.open)}
+        onClose={() => setPickerState(null)}
+        mode={pickerState?.mode ?? 'add'}
+        initialGroup={pickerState?.group ?? 'All'}
+        currentReferenceId={pickerState?.currentReferenceId}
+        activeStyleId={selectedMovement.id}
+        activeStyleName={selectedMovement.name}
+        targetLabel={pickerState?.targetLabel}
+        onSelect={(opt: FurnitureReferenceOption) => {
+          if (pickerState?.mode === 'swap' && pickerState.targetItemId) {
+            updateDetectedItemReference(pickerState.targetItemId, opt);
+          } else {
+            addCustomDetectedItem({
+              name: opt.name,
+              category: opt.category,
+              widthM: opt.widthM,
+              depthM: opt.depthM,
+              heightM: opt.heightM,
+              catalogId: opt.catalogId,
+              referenceId: opt.id,
+              referenceImageUrl: opt.imageUrl,
+              referenceGroup: opt.group,
+              variantTag: opt.variantTag,
+              customColors: opt.finishColors,
+            });
+          }
+        }}
+      />
     </div>
   );
 };

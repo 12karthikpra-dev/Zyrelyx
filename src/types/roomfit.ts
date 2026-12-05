@@ -18,16 +18,56 @@ export interface RoomOpening {
 
 export type FurnitureCategory = 'Seating' | 'Tables' | 'Beds' | 'Storage' | 'Decor';
 
+export type FurnitureReferenceGroup =
+  | 'Sofa'
+  | 'Bed Furniture'
+  | 'Coffee Table'
+  | 'Dining Table'
+  | 'Study Table'
+  | 'Vanity'
+  | 'Wardrobe'
+  | 'Kitchen';
+
 export type FurnitureShape =
   | 'sofa'
   | 'chair'
   | 'table'
+  | 'dining-table'
+  | 'coffee-table'
+  | 'vanity'
   | 'bed'
+  | 'nightstand'
   | 'shelf'
   | 'wardrobe'
   | 'plant'
   | 'lamp'
-  | 'desk';
+  | 'desk'
+  | 'kitchen';
+
+export interface FurnitureCustomColors {
+  primary: string;
+  secondary: string;
+  accent: string;
+  wood: string;
+}
+
+export interface FurnitureReferenceOption {
+  id: string;
+  group: FurnitureReferenceGroup;
+  catalogId: string;
+  category: FurnitureCategory;
+  name: string;
+  imageUrl: string;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  shape: FurnitureShape;
+  variantTag: string;
+  colorRole: 'primary' | 'secondary' | 'accent' | 'wood';
+  finishColors: FurnitureCustomColors;
+  styleIds: string[];
+  materialNote: string;
+}
 
 export interface FurnitureCatalogItem {
   id: string;
@@ -38,6 +78,10 @@ export interface FurnitureCatalogItem {
   heightM: number;
   shape: FurnitureShape;
   colorRole: 'primary' | 'secondary' | 'accent' | 'wood';
+  referenceGroup?: FurnitureReferenceGroup;
+  defaultReferenceId?: string;
+  referenceImageUrl?: string;
+  variantTag?: string;
 }
 
 export interface DetectedItem {
@@ -53,6 +97,11 @@ export interface DetectedItem {
   rotation: number;
   included: boolean;
   confidence?: number;
+  referenceId?: string;
+  referenceImageUrl?: string;
+  referenceGroup?: FurnitureReferenceGroup;
+  variantTag?: string;
+  customColors?: FurnitureCustomColors;
 }
 
 export interface PlacedFurnitureItem {
@@ -68,6 +117,11 @@ export interface PlacedFurnitureItem {
   x: number;
   y: number;
   rotation: number;
+  referenceId?: string;
+  referenceImageUrl?: string;
+  referenceGroup?: FurnitureReferenceGroup;
+  variantTag?: string;
+  customColors?: FurnitureCustomColors;
 }
 
 export interface LayoutMetrics {

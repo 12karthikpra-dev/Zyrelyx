@@ -20,6 +20,10 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 0.82,
     shape: 'sofa',
     colorRole: 'primary',
+    referenceGroup: 'Sofa',
+    defaultReferenceId: 'sofa-11-scandi-oak-linen',
+    referenceImageUrl: '/furniture-refs/sofa-11-scandi-oak-linen.jpg',
+    variantTag: 'scandi',
   },
   {
     id: 'lounge-chair',
@@ -45,41 +49,85 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     id: 'coffee-table',
     name: 'Coffee Table',
     category: 'Tables',
-    widthM: 1.2,
-    depthM: 0.65,
-    heightM: 0.42,
-    shape: 'table',
+    widthM: 1.24,
+    depthM: 0.66,
+    heightM: 0.4,
+    shape: 'coffee-table',
     colorRole: 'wood',
+    referenceGroup: 'Coffee Table',
+    defaultReferenceId: 'coffee-14-walnut-fluted-oval',
+    referenceImageUrl: '/furniture-refs/coffee-14-walnut-fluted-oval.jpg',
+    variantTag: 'oval',
+  },
+  {
+    id: 'dining-table',
+    name: 'Dining Table Set',
+    category: 'Tables',
+    widthM: 1.85,
+    depthM: 0.95,
+    heightM: 0.76,
+    shape: 'dining-table',
+    colorRole: 'wood',
+    referenceGroup: 'Dining Table',
+    defaultReferenceId: 'dining-17-midcentury-teak',
+    referenceImageUrl: '/furniture-refs/dining-17-midcentury-teak.jpg',
+    variantTag: 'rectangular',
   },
   {
     id: 'oak-desk',
-    name: 'Oak Desk',
+    name: 'Study Table / Desk',
     category: 'Tables',
     widthM: 1.4,
-    depthM: 0.7,
+    depthM: 0.68,
     heightM: 0.75,
     shape: 'desk',
     colorRole: 'wood',
+    referenceGroup: 'Study Table',
+    defaultReferenceId: 'study-64-scandi-ash-trestle',
+    referenceImageUrl: '/furniture-refs/study-64-scandi-ash-trestle.jpg',
+    variantTag: 'minimal',
+  },
+  {
+    id: 'vanity-table',
+    name: 'Vanity & Mirror',
+    category: 'Tables',
+    widthM: 1.25,
+    depthM: 0.5,
+    heightM: 0.76,
+    shape: 'vanity',
+    colorRole: 'wood',
+    referenceGroup: 'Vanity',
+    defaultReferenceId: 'vanity-27-brass-halo-ring',
+    referenceImageUrl: '/furniture-refs/vanity-27-brass-halo-ring.jpg',
+    variantTag: 'ring-mirror',
   },
   {
     id: 'side-table',
-    name: 'Side Table',
-    category: 'Tables',
+    name: 'Bedside Nightstand',
+    category: 'Beds',
     widthM: 0.5,
-    depthM: 0.5,
-    heightM: 0.55,
-    shape: 'table',
+    depthM: 0.44,
+    heightM: 0.58,
+    shape: 'nightstand',
     colorRole: 'wood',
+    referenceGroup: 'Bed Furniture',
+    defaultReferenceId: 'nightstand-39-scandi-ash-fluted',
+    referenceImageUrl: '/furniture-refs/nightstand-39-scandi-ash-fluted.jpg',
+    variantTag: 'tapered',
   },
   {
     id: 'queen-bed',
     name: 'Queen Bed',
     category: 'Beds',
-    widthM: 1.6,
-    depthM: 2.05,
-    heightM: 0.95,
+    widthM: 1.65,
+    depthM: 2.08,
+    heightM: 1.0,
     shape: 'bed',
     colorRole: 'primary',
+    referenceGroup: 'Bed Furniture',
+    defaultReferenceId: 'bed-03-japandi-rattan-panel',
+    referenceImageUrl: '/furniture-refs/bed-03-japandi-rattan-panel.jpg',
+    variantTag: 'cane-arch',
   },
   {
     id: 'single-daybed',
@@ -90,6 +138,38 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 0.75,
     shape: 'bed',
     colorRole: 'secondary',
+    referenceGroup: 'Bed Furniture',
+    defaultReferenceId: 'bed-37-coastal-white-niche',
+    referenceImageUrl: '/furniture-refs/bed-37-coastal-white-niche.jpg',
+    variantTag: 'classic',
+  },
+  {
+    id: 'wardrobe',
+    name: 'Wardrobe',
+    category: 'Storage',
+    widthM: 1.25,
+    depthM: 0.6,
+    heightM: 2.05,
+    shape: 'wardrobe',
+    colorRole: 'wood',
+    referenceGroup: 'Wardrobe',
+    defaultReferenceId: 'wardrobe-76-minimal-pill-cane',
+    referenceImageUrl: '/furniture-refs/wardrobe-76-minimal-pill-cane.jpg',
+    variantTag: 'cane',
+  },
+  {
+    id: 'kitchen-island',
+    name: 'Kitchen Counter / Island',
+    category: 'Storage',
+    widthM: 2.55,
+    depthM: 0.95,
+    heightM: 0.92,
+    shape: 'kitchen',
+    colorRole: 'wood',
+    referenceGroup: 'Kitchen',
+    defaultReferenceId: 'kitchen-74-boho-sage-butcher-island',
+    referenceImageUrl: '/furniture-refs/kitchen-74-boho-sage-butcher-island.jpg',
+    variantTag: 'island',
   },
   {
     id: 'bookshelf',
@@ -99,16 +179,6 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     depthM: 0.36,
     heightM: 1.85,
     shape: 'shelf',
-    colorRole: 'wood',
-  },
-  {
-    id: 'wardrobe',
-    name: 'Wardrobe',
-    category: 'Storage',
-    widthM: 1.2,
-    depthM: 0.6,
-    heightM: 2.05,
-    shape: 'wardrobe',
     colorRole: 'wood',
   },
   {
@@ -388,6 +458,9 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
 ];
 
 export function getCatalogItem(catalogId: string): FurnitureCatalogItem {
+  if (catalogId === 'nightstand') {
+    return FURNITURE_CATALOG.find((c) => c.id === 'side-table') ?? FURNITURE_CATALOG[0];
+  }
   return FURNITURE_CATALOG.find((c) => c.id === catalogId) ?? FURNITURE_CATALOG[0];
 }
 
@@ -428,7 +501,7 @@ export function buildPresetLayouts(
             rotation: 0,
           };
         }
-        if (item.shape === 'table' && item.widthM > 0.9) {
+        if ((item.shape === 'table' || item.shape === 'coffee-table' || item.shape === 'dining-table') && item.widthM > 0.9) {
           return {
             ...item,
             x: clampPos(w * 0.64, item.widthM / 2, w),
@@ -473,7 +546,7 @@ export function buildPresetLayouts(
             rotation: 0,
           };
         }
-        if (item.shape === 'table' && item.widthM > 0.9) {
+        if ((item.shape === 'table' || item.shape === 'coffee-table' || item.shape === 'dining-table') && item.widthM > 0.9) {
           return {
             ...item,
             x: clampPos(w * 0.36, item.widthM / 2, w),
@@ -518,7 +591,7 @@ export function buildPresetLayouts(
             rotation: 90,
           };
         }
-        if (item.shape === 'table' && item.widthM > 0.9) {
+        if ((item.shape === 'table' || item.shape === 'coffee-table' || item.shape === 'dining-table') && item.widthM > 0.9) {
           return {
             ...item,
             x: clampPos(w * 0.44, item.widthM / 2, w),
@@ -563,7 +636,7 @@ export function buildPresetLayouts(
             rotation: 0,
           };
         }
-        if (item.shape === 'table' && item.widthM > 0.9) {
+        if ((item.shape === 'table' || item.shape === 'coffee-table' || item.shape === 'dining-table') && item.widthM > 0.9) {
           return {
             ...item,
             x: clampPos(w * 0.5, item.widthM / 2, w),

@@ -7,12 +7,20 @@ import {
   toBackendItems,
   toBackendOpenings,
 } from '../../api/adapters';
+import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { usePrefersReducedMotion } from '../../components/HandDrawn';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { DESIGN_MOVEMENTS, STYLE_FAMILIES } from '../../data/movements';
-import type { LayoutOption, StyleFamily } from '../../types/roomfit';
+import { getDefaultReferenceFor, getReferenceById } from '../../data/furnitureReferences';
+import { getCatalogItem } from '../../data/presets';
+import type {
+  DetectedItem,
+  FurnitureReferenceOption,
+  LayoutOption,
+  StyleFamily,
+} from '../../types/roomfit';
 import { useStudioSession } from '../StudioSessionContext';
 import { Modal } from '../components/Modal';
 import { Pill } from '../components/Pill';
@@ -56,7 +64,15 @@ const CountUp: React.FC<{ target: number; durationMs?: number }> = ({
 export const Layouts: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const { id } = useParams<{ id: string }>();
-  const { state, selectedMovement, selectMovement, applyDesignRequirement, setGeneratedLayouts, selectLayout } = useProject();
+  const {
+    state,
+    selectedMovement,
+    selectMovement,
+    applyDesignRequirement,
+    setGeneratedLayouts,
+    selectLayout,
+    replaceGroupReferenceAcrossLayouts,
+  } = useProject();
   const { projectId, healthStatus, setMovementModalOpen } = useStudioSession();
   const { go } = useTransition();
   const { pushToast } = useToast();
@@ -75,6 +91,7 @@ export const Layouts: React.FC = () => {
   const [familyFilter, setFamilyFilter] = useState<'All' | StyleFamily>('All');
   const [requirementInput, setRequirementInput] = useState('');
   const [aiRationale, setAiRationale] = useState<string | null>(null);
+  const [furniturePickerOpen, setFurniturePickerOpen] = useState(false);
 
   useStageReveals(stageRef, `layouts-${loading}`);
 
@@ -98,6 +115,10 @@ export const Layouts: React.FC = () => {
     setLoading(true);
 
     const included = state.detectedItems.filter((d) => d.included);
+    const detectedById: Record<string, DetectedItem> = {};
+    included.forEach((d) => {
+      detectedById[d.id] = d;
+    });
     try {
       const res = await apiClient.generateLayouts(
         {
@@ -122,6 +143,7 @@ export const Layouts: React.FC = () => {
             state.openings,
             selectedMovement.metricBias,
             selectedMovement,
+            detectedById,
           ),
         );
         setGeneratedLayouts(mapped);
@@ -131,20 +153,29 @@ export const Layouts: React.FC = () => {
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         const fallback = buildLocalFallbackLayouts(
-          included.map((d) => ({
-            id: d.id,
-            catalogId: d.catalogId,
-            name: d.name,
-            category: d.category,
-            widthM: d.widthM,
-            depthM: d.depthM,
-            heightM: d.heightM,
-            shape: 'chair',
-            colorRole: 'primary',
-            x: d.x,
-            y: d.y,
-            rotation: d.rotation,
-          })),
+          included.map((d) => {
+            const cat = getCatalogItem(d.catalogId);
+            const refOpt = getReferenceById(d.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
+            return {
+              id: d.id,
+              catalogId: d.catalogId,
+              name: d.name,
+              category: d.category,
+              widthM: d.widthM,
+              depthM: d.depthM,
+              heightM: d.heightM,
+              shape: refOpt?.shape ?? cat.shape,
+              colorRole: refOpt?.colorRole ?? cat.colorRole,
+              x: d.x,
+              y: d.y,
+              rotation: d.rotation,
+              referenceId: d.referenceId ?? refOpt?.id,
+              referenceImageUrl: d.referenceImageUrl ?? refOpt?.imageUrl,
+              referenceGroup: d.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
+              variantTag: d.variantTag ?? refOpt?.variantTag,
+              customColors: d.customColors ?? refOpt?.finishColors,
+            };
+          }),
           state.dimensions,
           state.openings,
           selectedMovement.metricBias,
@@ -214,6 +245,14 @@ export const Layouts: React.FC = () => {
           <Pill variant={solverSource === 'backend' ? 'good' : 'info'} dot>
             {solverSource === 'backend' ? 'OR-Tools solver' : 'Local preset solver'}
           </Pill>
+
+          <button
+            type="button"
+            onClick={() => setFurniturePickerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-sun/85 hover:bg-rf-sun font-mono text-[11px] font-bold text-rf-ink cursor-pointer"
+          >
+            <span>Furniture Looks (75)</span>
+          </button>
 
           <button
             type="button"
@@ -577,6 +616,19 @@ export const Layouts: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <FurnitureOptionPicker
+        open={furniturePickerOpen}
+        onClose={() => setFurniturePickerOpen(false)}
+        mode="swap"
+        initialGroup="Sofa"
+        activeStyleId={selectedMovement.id}
+        activeStyleName={selectedMovement.name}
+        targetLabel="Apply Across Layout Options"
+        onSelect={(opt: FurnitureReferenceOption) => {
+          replaceGroupReferenceAcrossLayouts(opt.group, opt);
+        }}
+      />
     </div>
   );
 };

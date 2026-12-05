@@ -125,7 +125,7 @@ export function adaptItemsToStyleGrammar(
       if (it.shape === 'sofa' || it.shape === 'bed') {
         x = w * 0.5;
         rotation = 0;
-      } else if (it.shape === 'table') {
+      } else if (it.shape === 'table' || it.shape === 'coffee-table' || it.shape === 'dining-table') {
         x = w * 0.5;
         rotation = 0;
       } else if (it.shape === 'chair') {

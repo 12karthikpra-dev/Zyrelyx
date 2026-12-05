@@ -200,7 +200,7 @@ export const Export: React.FC = () => {
         {/* Center Canvas or Design Board */}
         <div className="flex-1 min-h-0 flex items-center justify-center rounded-[6px] border-[1.5px] border-rf-ink overflow-hidden bg-rf-canvas">
           {sheetView === 'board' ? (
-            <div className="p-5 w-full h-full flex flex-col justify-center gap-4 bg-rf-panel">
+            <div className="p-5 w-full h-full flex flex-col justify-between gap-3 bg-rf-panel overflow-y-auto rf-panel-scroll">
               <div>
                 <p className="font-slab text-[10px] uppercase tracking-[0.06em] text-app-muted">
                   Movement · {selectedMovement.period}
@@ -219,7 +219,7 @@ export const Export: React.FC = () => {
                     key={sw.label}
                     className="rounded-[5px] border-[1.5px] border-rf-ink overflow-hidden bg-rf-white"
                   >
-                    <div className="h-10 border-b border-rf-ink" style={{ backgroundColor: sw.color }} />
+                    <div className="h-9 border-b border-rf-ink" style={{ backgroundColor: sw.color }} />
                     <div className="px-2 py-1 font-mono text-[10px]">
                       <span className="block font-bold text-app-line">{sw.label}</span>
                       <span className="text-app-muted uppercase">{sw.color}</span>
@@ -227,6 +227,37 @@ export const Export: React.FC = () => {
                   </div>
                 ))}
               </div>
+
+              {state.editorItems.some((it) => it.referenceImageUrl) && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-slab text-[10px] uppercase tracking-[0.06em] text-app-muted">
+                    Selected Furniture References
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {state.editorItems
+                      .filter((it) => it.referenceImageUrl)
+                      .slice(0, 8)
+                      .map((it) => (
+                        <div
+                          key={it.id}
+                          className="rounded-[5px] border border-rf-ink bg-rf-white overflow-hidden flex items-center gap-2 p-1.5"
+                        >
+                          <img
+                            src={it.referenceImageUrl}
+                            alt={it.name}
+                            className="w-11 h-11 rounded-[4px] object-cover border border-rf-ink/40 shrink-0"
+                          />
+                          <div className="min-w-0 font-mono text-[10px]">
+                            <p className="font-bold text-app-line truncate">{it.name}</p>
+                            <p className="text-app-muted">
+                              {it.widthM.toFixed(1)}×{it.depthM.toFixed(1)}m
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <RoomCanvas
@@ -273,8 +304,17 @@ export const Export: React.FC = () => {
               <tbody className="divide-y divide-rf-sage">
                 {visibleItems.map((it) => (
                   <tr key={it.id}>
-                    <td className="py-0.5 pr-2 font-semibold text-app-line truncate max-w-[140px]">
-                      {it.name}
+                    <td className="py-0.5 pr-2 font-semibold text-app-line truncate max-w-[165px]">
+                      <span className="inline-flex items-center gap-1.5 align-middle">
+                        {it.referenceImageUrl && (
+                          <img
+                            src={it.referenceImageUrl}
+                            alt={it.name}
+                            className="w-5 h-5 rounded-[3px] object-cover border border-rf-ink/50 shrink-0"
+                          />
+                        )}
+                        <span className="truncate">{it.name}</span>
+                      </span>
                     </td>
                     <td className="py-0.5 pr-2 tabular-nums">
                       {it.widthM.toFixed(2)}×{it.depthM.toFixed(2)} m

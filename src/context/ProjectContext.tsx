@@ -1,4 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  getDefaultReferenceFor,
+  inferReferenceGroupStrict,
+} from '../data/furnitureReferences';
 import { getMovementById } from '../data/movements';
 import { buildPresetLayouts, getCatalogItem, SAMPLE_PRESETS } from '../data/presets';
 import type {
@@ -6,6 +10,9 @@ import type {
   DesignMovement,
   DetectedItem,
   FurnitureCategory,
+  FurnitureCustomColors,
+  FurnitureReferenceGroup,
+  FurnitureReferenceOption,
   LayoutMetrics,
   LayoutOption,
   OverlaySettings,
@@ -59,14 +66,31 @@ interface ProjectContextValue {
     widthM: number;
     depthM: number;
     heightM: number;
+    catalogId?: string;
+    referenceId?: string;
+    referenceImageUrl?: string;
+    referenceGroup?: FurnitureReferenceGroup;
+    variantTag?: string;
+    customColors?: FurnitureCustomColors;
   }) => void;
+  updateDetectedItemReference: (id: string, refOpt: FurnitureReferenceOption) => void;
   generateLayouts: () => void;
   selectLayout: (layoutId: string) => void;
   selectMovement: (movementId: string) => void;
   applyDesignRequirement: (requirement: string) => RequirementMatchResult;
   setThemeIntensity: (intensity: ThemeIntensity | undefined) => void;
   toggleOverlay: (key: keyof OverlaySettings) => void;
-  addFurnitureToEditor: (catalogId: string, x?: number, y?: number) => void;
+  addFurnitureToEditor: (
+    catalogId: string,
+    x?: number,
+    y?: number,
+    refOpt?: FurnitureReferenceOption,
+  ) => string;
+  swapEditorItemReference: (itemId: string, refOpt: FurnitureReferenceOption) => void;
+  replaceGroupReferenceAcrossLayouts: (
+    group: FurnitureReferenceGroup,
+    refOpt: FurnitureReferenceOption,
+  ) => void;
   updateEditorItems: (items: PlacedFurnitureItem[], commitHistory?: boolean) => void;
   rotateEditorItem: (id: string, deltaDeg: number) => void;
   deleteEditorItem: (id: string) => void;
@@ -91,11 +115,12 @@ interface ProjectContextValue {
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 
-function detectedToPlaced(det: DetectedItem[]): PlacedFurnitureItem[] {
+function detectedToPlaced(det: DetectedItem[], styleId?: string): PlacedFurnitureItem[] {
   return det
     .filter((d) => d.included)
     .map((d) => {
       const cat = getCatalogItem(d.catalogId);
+      const defRef = d.referenceId ? undefined : getDefaultReferenceFor(d.catalogId || d.name, styleId);
       return {
         id: d.id,
         catalogId: d.catalogId,
@@ -104,11 +129,21 @@ function detectedToPlaced(det: DetectedItem[]): PlacedFurnitureItem[] {
         widthM: d.widthM,
         depthM: d.depthM,
         heightM: d.heightM,
-        shape: cat.shape,
+        shape: defRef?.shape ?? cat.shape,
         colorRole: cat.colorRole,
         x: d.x,
         y: d.y,
         rotation: d.rotation,
+        referenceId: d.referenceId ?? defRef?.id ?? cat.defaultReferenceId,
+        referenceImageUrl: d.referenceImageUrl ?? defRef?.imageUrl ?? cat.referenceImageUrl,
+        referenceGroup:
+          d.referenceGroup ??
+          defRef?.group ??
+          cat.referenceGroup ??
+          inferReferenceGroupStrict({ shape: cat.shape, catalogId: d.catalogId, name: d.name }) ??
+          undefined,
+        variantTag: d.variantTag ?? defRef?.variantTag ?? cat.variantTag,
+        customColors: d.customColors ?? defRef?.finishColors,
       };
     });
 }
@@ -130,9 +165,20 @@ export function createBlueprintPlaceholderSvg(label: string, dims: RoomDimension
 function createInitialState(sampleId = 'nordic-living'): ProjectState {
   const preset = SAMPLE_PRESETS.find((p) => p.id === sampleId) ?? SAMPLE_PRESETS[0];
   const movement = getMovementById(preset.defaultMovementId);
-  const placed = detectedToPlaced(preset.detectedItems);
+  const placed = detectedToPlaced(preset.detectedItems, movement.id);
   const layouts = buildPresetLayouts(placed, preset.dimensions, preset.openings, movement.metricBias, movement);
   const firstLayout = layouts[0];
+  const hydratedDetected = preset.detectedItems.map((d) => {
+    const defRef = getDefaultReferenceFor(d.catalogId || d.name, movement.id);
+    return {
+      ...d,
+      referenceId: d.referenceId ?? defRef?.id,
+      referenceImageUrl: d.referenceImageUrl ?? defRef?.imageUrl,
+      referenceGroup: d.referenceGroup ?? defRef?.group,
+      variantTag: d.variantTag ?? defRef?.variantTag,
+      customColors: d.customColors ?? defRef?.finishColors,
+    };
+  });
 
   return {
     projectName: preset.name,
@@ -141,7 +187,7 @@ function createInitialState(sampleId = 'nordic-living'): ProjectState {
     planImageUrl: createBlueprintPlaceholderSvg(preset.name, preset.dimensions),
     dimensions: { ...preset.dimensions },
     openings: preset.openings.map((o) => ({ ...o })),
-    detectedItems: preset.detectedItems.map((d) => ({ ...d })),
+    detectedItems: hydratedDetected,
     layouts,
     selectedLayoutId: firstLayout.id,
     selectedMovementId: preset.defaultMovementId,
@@ -162,9 +208,29 @@ function loadSavedState(): ProjectState {
       return createInitialState();
     }
     const base = createInitialState(parsed.sampleId || 'nordic-living');
+    const styleId = parsed.selectedMovementId || base.selectedMovementId;
+    const hydrateItemRef = <T extends { catalogId: string; name: string; referenceId?: string; referenceImageUrl?: string; referenceGroup?: FurnitureReferenceGroup; variantTag?: string; customColors?: FurnitureCustomColors }>(it: T): T => {
+      if (it.referenceImageUrl) return it;
+      const defRef = getDefaultReferenceFor(it.catalogId || it.name, styleId);
+      if (!defRef) return it;
+      return {
+        ...it,
+        referenceId: it.referenceId ?? defRef.id,
+        referenceImageUrl: defRef.imageUrl,
+        referenceGroup: it.referenceGroup ?? defRef.group,
+        variantTag: it.variantTag ?? defRef.variantTag,
+        customColors: it.customColors ?? defRef.finishColors,
+      };
+    };
     return {
       ...base,
       ...parsed,
+      detectedItems: (parsed.detectedItems ?? base.detectedItems).map(hydrateItemRef),
+      editorItems: (parsed.editorItems ?? base.editorItems).map(hydrateItemRef),
+      layouts: (parsed.layouts ?? base.layouts).map((l) => ({
+        ...l,
+        items: l.items.map(hydrateItemRef),
+      })),
       overlays: {
         ...DEFAULT_OVERLAYS,
         ...(parsed.overlays ?? {}),
@@ -259,7 +325,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const nextOpenings = extracted?.openings ?? fallback.openings.map((o) => ({ ...o }));
       const nextDetected = extracted?.detectedItems ?? [];
       const movement = getMovementById(extracted?.recommendedMovementId || state.selectedMovementId);
-      const placed = detectedToPlaced(nextDetected);
+      const hydratedDetected = nextDetected.map((d) => {
+        const defRef = d.referenceId ? undefined : getDefaultReferenceFor(d.catalogId || d.name, movement.id);
+        return {
+          ...d,
+          referenceId: d.referenceId ?? defRef?.id,
+          referenceImageUrl: d.referenceImageUrl ?? defRef?.imageUrl,
+          referenceGroup: d.referenceGroup ?? defRef?.group,
+          variantTag: d.variantTag ?? defRef?.variantTag,
+          customColors: d.customColors ?? defRef?.finishColors,
+        };
+      });
+      const placed = detectedToPlaced(hydratedDetected, movement.id);
       const layouts = buildPresetLayouts(placed, nextDims, nextOpenings, movement.metricBias, movement);
       setState((prev) => ({
         ...prev,
@@ -269,7 +346,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         planImageUrl: dataUrl,
         dimensions: nextDims,
         openings: nextOpenings,
-        detectedItems: nextDetected,
+        detectedItems: hydratedDetected,
         selectedMovementId: movement.id,
         layouts,
         selectedLayoutId: layouts[0].id,
@@ -313,9 +390,28 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       widthM: number;
       depthM: number;
       heightM: number;
+      catalogId?: string;
+      referenceId?: string;
+      referenceImageUrl?: string;
+      referenceGroup?: FurnitureReferenceGroup;
+      variantTag?: string;
+      customColors?: FurnitureCustomColors;
     }) => {
       const catDefault =
-        item.category === 'Beds'
+        item.catalogId ??
+        (/vanity/i.test(item.name)
+          ? 'vanity-table'
+          : /kitchen/i.test(item.name)
+          ? 'kitchen-island'
+          : /dining/i.test(item.name)
+          ? 'dining-table'
+          : /study|desk/i.test(item.name)
+          ? 'oak-desk'
+          : /sofa/i.test(item.name)
+          ? 'sofa-3'
+          : /wardrobe|closet/i.test(item.name)
+          ? 'wardrobe'
+          : item.category === 'Beds'
           ? 'queen-bed'
           : item.category === 'Tables'
           ? 'coffee-table'
@@ -323,7 +419,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           ? 'bookshelf'
           : item.category === 'Decor'
           ? 'floor-plant'
-          : 'lounge-chair';
+          : 'lounge-chair');
+      const defRef = getDefaultReferenceFor(catDefault, state.selectedMovementId);
 
       setState((prev) => ({
         ...prev,
@@ -342,19 +439,53 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             rotation: 0,
             included: true,
             confidence: 1,
+            referenceId: item.referenceId ?? defRef?.id,
+            referenceImageUrl: item.referenceImageUrl ?? defRef?.imageUrl,
+            referenceGroup: item.referenceGroup ?? defRef?.group,
+            variantTag: item.variantTag ?? defRef?.variantTag,
+            customColors: item.customColors ?? defRef?.finishColors,
           },
         ],
         savedAt: new Date().toISOString(),
       }));
       showToast(`Added ${item.name}`);
     },
-    [showToast]
+    [showToast, state.selectedMovementId]
+  );
+
+  const updateDetectedItemReference = useCallback(
+    (id: string, refOpt: FurnitureReferenceOption) => {
+      setState((prev) => ({
+        ...prev,
+        detectedItems: prev.detectedItems.map((d) =>
+          d.id === id
+            ? {
+                ...d,
+                catalogId: refOpt.catalogId,
+                name: refOpt.name,
+                category: refOpt.category,
+                widthM: refOpt.widthM,
+                depthM: refOpt.depthM,
+                heightM: refOpt.heightM,
+                referenceId: refOpt.id,
+                referenceImageUrl: refOpt.imageUrl,
+                referenceGroup: refOpt.group,
+                variantTag: refOpt.variantTag,
+                customColors: refOpt.finishColors,
+              }
+            : d,
+        ),
+        savedAt: new Date().toISOString(),
+      }));
+      showToast(`Selected ${refOpt.name}`);
+    },
+    [showToast],
   );
 
   const generateLayouts = useCallback(() => {
     setState((prev) => {
       const movement = getMovementById(prev.selectedMovementId);
-      const placed = detectedToPlaced(prev.detectedItems);
+      const placed = detectedToPlaced(prev.detectedItems, movement.id);
       const layouts = buildPresetLayouts(
         placed,
         prev.dimensions,
@@ -427,7 +558,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const match = interpretStyleRequirement(requirement);
       const movement = match.movement;
       setState((prev) => {
-        const placed = detectedToPlaced(prev.detectedItems);
+        const placed = detectedToPlaced(prev.detectedItems, movement.id);
         const layouts = buildPresetLayouts(
           placed,
           prev.dimensions,
@@ -476,23 +607,30 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addFurnitureToEditor = useCallback(
-    (catalogId: string, x?: number, y?: number) => {
-      const cat = getCatalogItem(catalogId);
+    (catalogId: string, x?: number, y?: number, refOpt?: FurnitureReferenceOption): string => {
+      const cat = getCatalogItem(refOpt?.catalogId ?? catalogId);
+      const newId = `${cat.id}-${Date.now()}`;
       setState((prev) => {
         pushHistory(prev.editorItems);
+        const chosenRef = refOpt ?? getDefaultReferenceFor(cat.id, prev.selectedMovementId);
         const newItem: PlacedFurnitureItem = {
-          id: `${cat.id}-${Date.now()}`,
+          id: newId,
           catalogId: cat.id,
-          name: cat.name,
-          category: cat.category,
-          widthM: cat.widthM,
-          depthM: cat.depthM,
-          heightM: cat.heightM,
-          shape: cat.shape,
-          colorRole: cat.colorRole,
+          name: chosenRef?.name ?? cat.name,
+          category: chosenRef?.category ?? cat.category,
+          widthM: chosenRef?.widthM ?? cat.widthM,
+          depthM: chosenRef?.depthM ?? cat.depthM,
+          heightM: chosenRef?.heightM ?? cat.heightM,
+          shape: chosenRef?.shape ?? cat.shape,
+          colorRole: chosenRef?.colorRole ?? cat.colorRole,
           x: x ?? Number((prev.dimensions.widthM * 0.5).toFixed(2)),
           y: y ?? Number((prev.dimensions.lengthM * 0.5).toFixed(2)),
           rotation: 0,
+          referenceId: chosenRef?.id,
+          referenceImageUrl: chosenRef?.imageUrl ?? cat.referenceImageUrl,
+          referenceGroup: chosenRef?.group ?? cat.referenceGroup,
+          variantTag: chosenRef?.variantTag ?? cat.variantTag,
+          customColors: chosenRef?.finishColors,
         };
         return {
           ...prev,
@@ -500,9 +638,120 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           savedAt: new Date().toISOString(),
         };
       });
-      showToast(`Added ${cat.name}`);
+      showToast(`Added ${refOpt?.name ?? cat.name}`);
+      return newId;
     },
     [pushHistory, showToast]
+  );
+
+  const swapEditorItemReference = useCallback(
+    (itemId: string, refOpt: FurnitureReferenceOption) => {
+      setState((prev) => {
+        pushHistory(prev.editorItems);
+        const nextEditorItems = prev.editorItems.map((it) =>
+          it.id === itemId
+            ? {
+                ...it,
+                catalogId: refOpt.catalogId,
+                name: refOpt.name,
+                category: refOpt.category,
+                widthM: refOpt.widthM,
+                depthM: refOpt.depthM,
+                heightM: refOpt.heightM,
+                shape: refOpt.shape,
+                colorRole: refOpt.colorRole,
+                referenceId: refOpt.id,
+                referenceImageUrl: refOpt.imageUrl,
+                referenceGroup: refOpt.group,
+                variantTag: refOpt.variantTag,
+                customColors: refOpt.finishColors,
+              }
+            : it,
+        );
+        return {
+          ...prev,
+          editorItems: nextEditorItems,
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast(`Updated to ${refOpt.name}`);
+    },
+    [pushHistory, showToast],
+  );
+
+  const replaceGroupReferenceAcrossLayouts = useCallback(
+    (group: FurnitureReferenceGroup, refOpt: FurnitureReferenceOption) => {
+      setState((prev) => {
+        const matchesGroup = (it: {
+          referenceGroup?: FurnitureReferenceGroup;
+          shape?: PlacedFurnitureItem['shape'];
+          catalogId?: string;
+          name?: string;
+        }) => inferReferenceGroupStrict(it) === group;
+
+        const nextDetected = prev.detectedItems.map((d) =>
+          matchesGroup(d)
+            ? {
+                ...d,
+                catalogId: refOpt.catalogId,
+                name: refOpt.name,
+                category: refOpt.category,
+                widthM: refOpt.widthM,
+                depthM: refOpt.depthM,
+                heightM: refOpt.heightM,
+                referenceId: refOpt.id,
+                referenceImageUrl: refOpt.imageUrl,
+                referenceGroup: refOpt.group,
+                variantTag: refOpt.variantTag,
+                customColors: refOpt.finishColors,
+              }
+            : d,
+        );
+
+        const movement = getMovementById(prev.selectedMovementId);
+        const updatePlacedList = (items: PlacedFurnitureItem[]) =>
+          items.map((it) =>
+            matchesGroup(it)
+              ? {
+                  ...it,
+                  catalogId: refOpt.catalogId,
+                  name: refOpt.name,
+                  category: refOpt.category,
+                  widthM: refOpt.widthM,
+                  depthM: refOpt.depthM,
+                  heightM: refOpt.heightM,
+                  shape: refOpt.shape,
+                  colorRole: refOpt.colorRole,
+                  referenceId: refOpt.id,
+                  referenceImageUrl: refOpt.imageUrl,
+                  referenceGroup: refOpt.group,
+                  variantTag: refOpt.variantTag,
+                  customColors: refOpt.finishColors,
+                }
+              : it,
+          );
+
+        const nextLayouts = prev.layouts.map((l) => {
+          const updated = updatePlacedList(l.items);
+          return {
+            ...l,
+            items: updated,
+            metrics: computeLayoutMetrics(updated, prev.dimensions, prev.openings, movement.metricBias),
+          };
+        });
+
+        const nextEditor = updatePlacedList(prev.editorItems);
+        return {
+          ...prev,
+          detectedItems: nextDetected,
+          layouts: nextLayouts,
+          editorItems: nextEditor,
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast(`Applied ${refOpt.name} across ${group}`);
+    },
+    [showToast],
   );
 
   const updateEditorItems = useCallback(
@@ -705,6 +954,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     updateDimensions,
     toggleDetectedItem,
     addCustomDetectedItem,
+    updateDetectedItemReference,
     generateLayouts,
     selectLayout,
     selectMovement,
@@ -712,6 +962,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     setThemeIntensity,
     toggleOverlay,
     addFurnitureToEditor,
+    swapEditorItemReference,
+    replaceGroupReferenceAcrossLayouts,
     updateEditorItems,
     rotateEditorItem,
     deleteEditorItem,
