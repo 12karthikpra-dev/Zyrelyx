@@ -56,7 +56,7 @@ export const Layouts: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const { id } = useParams<{ id: string }>();
   const { state, selectedMovement, setGeneratedLayouts, selectLayout } = useProject();
-  const { projectId, healthStatus } = useStudioSession();
+  const { projectId, healthStatus, setMovementModalOpen } = useStudioSession();
   const { go } = useTransition();
   const { pushToast } = useToast();
 
@@ -64,6 +64,7 @@ export const Layouts: React.FC = () => {
   const abortRef = useRef<AbortController | null>(null);
 
   const [sortBy, setSortBy] = useState<SortKey>('total');
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d');
   const [loading, setLoading] = useState(false);
   const [solverSource, setSolverSource] = useState<'backend' | 'local'>(
     healthStatus === 'online' ? 'backend' : 'local',
@@ -192,6 +193,29 @@ export const Layouts: React.FC = () => {
             {solverSource === 'backend' ? 'OR-Tools solver' : 'Local preset solver'}
           </Pill>
 
+          <button
+            type="button"
+            onClick={() => setMovementModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream font-mono text-[11px] font-semibold text-app-line cursor-pointer"
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full border border-rf-ink shrink-0"
+              style={{ backgroundColor: selectedMovement.palette.accent }}
+            />
+            <span>Style: {selectedMovement.name}</span>
+          </button>
+
+          <Segmented<'2d' | '3d'>
+            ariaLabel="Layout preview view mode"
+            size="sm"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { value: '2d', label: '2D' },
+              { value: '3d', label: '3D Iso' },
+            ]}
+          />
+
           <Segmented<SortKey>
             ariaLabel="Sort layouts by metric"
             size="sm"
@@ -292,7 +316,7 @@ export const Layouts: React.FC = () => {
                       openings={state.openings}
                       items={layout.items}
                       movement={selectedMovement}
-                      viewMode="2d"
+                      viewMode={viewMode}
                       interactive={false}
                     />
                     {/* Hover blur + dark eye OPEN badge (Section 6.2) */}
@@ -423,7 +447,7 @@ export const Layouts: React.FC = () => {
                       openings={state.openings}
                       items={layout.items}
                       movement={selectedMovement}
-                      viewMode="2d"
+                      viewMode={viewMode}
                       interactive={false}
                     />
                   </div>

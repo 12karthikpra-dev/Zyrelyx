@@ -83,6 +83,25 @@ export const apiClient = {
     return requestJson('/api/infer', { method: 'POST', body: fd, signal });
   },
 
+  fetchCadFromUrl: (
+    url: string,
+    signal?: AbortSignal
+  ): Promise<{
+    file_name: string;
+    mime_type: string;
+    is_dxf: boolean;
+    is_svg: boolean;
+    is_dwg: boolean;
+    text_content?: string;
+    data_url?: string;
+  }> =>
+    requestJson('/api/cad/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal,
+    }),
+
   generateLayouts: (
     payload: {
       detected_items: Array<Record<string, unknown>>;

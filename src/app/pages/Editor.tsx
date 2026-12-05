@@ -70,7 +70,7 @@ export const Editor: React.FC = () => {
 
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d');
   const [lineStyle, setLineStyle] = useState<'clean' | 'sketch'>('clean');
   const [catFilter, setCatFilter] = useState<CatalogFilter>('All');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -364,6 +364,19 @@ export const Editor: React.FC = () => {
                   { value: 'sketch', label: 'Sketch' },
                 ]}
               />
+
+              <button
+                type="button"
+                onClick={() => setMovementModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream font-mono text-[10px] font-semibold text-app-line cursor-pointer min-h-[30px]"
+                title="Change interior design style"
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-rf-ink shrink-0"
+                  style={{ backgroundColor: selectedMovement.palette.accent }}
+                />
+                <span className="truncate max-w-[115px]">{selectedMovement.name}</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1">

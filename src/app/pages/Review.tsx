@@ -3,14 +3,13 @@ import { useParams } from 'react-router-dom';
 import { ROOMFIT_CLASSES, type RoomfitClass } from '../../api/types';
 import { apiClient } from '../../api/client';
 import {
-  buildLocalFallbackLayouts,
   projectToBackendRecord,
   toBackendItems,
   toBackendOpenings,
 } from '../../api/adapters';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
-import type { DetectedItem, FurnitureCategory } from '../../types/roomfit';
+import type { DetectedItem, FurnitureCategory, PlacedFurnitureItem } from '../../types/roomfit';
 import { useStudioSession } from '../StudioSessionContext';
 import { CLASS_META } from '../classMeta';
 import { SelectInput, TextInput } from '../components/Field';
@@ -218,13 +217,38 @@ export const Review: React.FC = () => {
       });
 
       if (genRes.layouts?.length) {
-        const localFallback = buildLocalFallbackLayouts(
-          state.editorItems,
-          dims,
-          state.openings,
-          selectedMovement.metricBias,
-        );
-        setGeneratedLayouts(localFallback);
+        const mapped = genRes.layouts.map((l) => ({
+          id: l.id,
+          name: l.name,
+          strategy: l.name,
+          description: l.description,
+          items: included.map((det, idx) => {
+            const match = l.items.find((bi) => bi.id === det.id) ?? l.items[idx];
+            const baseCat = classToCatalog(mapDetectedToClass(det));
+            return {
+              id: det.id,
+              catalogId: det.catalogId || baseCat.catalogId,
+              name: det.name,
+              category: det.category,
+              widthM: det.widthM,
+              depthM: det.depthM,
+              heightM: det.heightM,
+              shape: (match?.variant as PlacedFurnitureItem['shape']) || (det.catalogId.includes('bed') ? 'bed' : det.catalogId.includes('sofa') ? 'sofa' : det.catalogId.includes('desk') ? 'desk' : det.catalogId.includes('table') ? 'table' : det.catalogId.includes('wardrobe') ? 'wardrobe' : det.catalogId.includes('shelf') ? 'shelf' : det.catalogId.includes('plant') ? 'plant' : det.catalogId.includes('lamp') ? 'lamp' : 'chair'),
+              colorRole: (det.category === 'Beds' || det.catalogId.includes('sofa') ? 'primary' : det.category === 'Tables' || det.category === 'Storage' ? 'wood' : 'secondary') as PlacedFurnitureItem['colorRole'],
+              x: match ? Number(match.x) : det.x,
+              y: match ? Number(match.y) : det.y,
+              rotation: match ? Number(match.rotation) : det.rotation,
+            };
+          }),
+          metrics: {
+            movement: l.metrics.movement,
+            light: l.metrics.light,
+            space: l.metrics.space,
+            total: l.metrics.total,
+            badge: (l.metrics.total >= 88 ? 'Optimal' : l.metrics.total >= 75 ? 'Balanced' : 'Needs space') as 'Optimal' | 'Balanced' | 'Needs space',
+          },
+        }));
+        setGeneratedLayouts(mapped);
       } else {
         generateLayouts();
       }

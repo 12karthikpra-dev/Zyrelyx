@@ -8,7 +8,11 @@ export function getDefaultIntensityForPath(pathname: string): ThemeIntensity {
   if (pathname === '/' || pathname === '/about' || pathname === '/__backdrop') {
     return 'off';
   }
-  if (pathname === '/layouts' || pathname === '/export') {
+  if (
+    pathname.includes('/layouts') ||
+    pathname.includes('/editor') ||
+    pathname.includes('/export')
+  ) {
     return 'full';
   }
   return 'subtle';

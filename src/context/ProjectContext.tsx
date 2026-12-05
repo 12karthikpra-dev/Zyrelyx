@@ -37,7 +37,16 @@ interface ProjectContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   loadSamplePreset: (sampleId: string) => void;
-  uploadCustomPlan: (fileName: string, dataUrl: string) => void;
+  uploadCustomPlan: (
+    fileName: string,
+    dataUrl: string,
+    extracted?: {
+      dimensions?: RoomDimensions;
+      openings?: RoomOpening[];
+      detectedItems?: DetectedItem[];
+      recommendedMovementId?: string;
+    },
+  ) => void;
   updateDimensions: (dims: Partial<RoomDimensions>) => void;
   toggleDetectedItem: (id: string) => void;
   addCustomDetectedItem: (item: {
@@ -224,20 +233,33 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadCustomPlan = useCallback(
-    (fileName: string, dataUrl: string) => {
-      const preset = SAMPLE_PRESETS[0];
-      const placed = detectedToPlaced(preset.detectedItems);
-      const movement = getMovementById(state.selectedMovementId);
-      const layouts = buildPresetLayouts(placed, preset.dimensions, preset.openings, movement.metricBias);
+    (
+      fileName: string,
+      dataUrl: string,
+      extracted?: {
+        dimensions?: RoomDimensions;
+        openings?: RoomOpening[];
+        detectedItems?: DetectedItem[];
+        recommendedMovementId?: string;
+      },
+    ) => {
+      const fallback = SAMPLE_PRESETS[0];
+      const nextDims = extracted?.dimensions ?? { ...fallback.dimensions };
+      const nextOpenings = extracted?.openings ?? fallback.openings.map((o) => ({ ...o }));
+      const nextDetected = extracted?.detectedItems ?? [];
+      const movement = getMovementById(extracted?.recommendedMovementId || state.selectedMovementId);
+      const placed = detectedToPlaced(nextDetected);
+      const layouts = buildPresetLayouts(placed, nextDims, nextOpenings, movement.metricBias);
       setState((prev) => ({
         ...prev,
         projectName: fileName.replace(/\.[^/.]+$/, '') || 'Custom Floor Plan',
         sourceKind: 'upload',
-        sampleId: preset.id,
+        sampleId: '',
         planImageUrl: dataUrl,
-        dimensions: { ...preset.dimensions },
-        openings: preset.openings.map((o) => ({ ...o })),
-        detectedItems: preset.detectedItems.map((d) => ({ ...d })),
+        dimensions: nextDims,
+        openings: nextOpenings,
+        detectedItems: nextDetected,
+        selectedMovementId: movement.id,
         layouts,
         selectedLayoutId: layouts[0].id,
         editorItems: layouts[0].items.map((i) => ({ ...i })),
@@ -246,7 +268,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         savedAt: new Date().toISOString(),
       }));
       setHistory({ past: [], future: [] });
-      showToast(`Imported ${fileName}`);
+      showToast(`Imported ${fileName} (${nextDetected.length} items)`);
     },
     [showToast, state.selectedMovementId]
   );
@@ -357,26 +379,30 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  const selectMovement = useCallback((movementId: string) => {
-    setState((prev) => {
+  const selectMovement = useCallback(
+    (movementId: string) => {
       const movement = getMovementById(movementId);
-      const rescoredLayouts = prev.layouts.map((l) => ({
-        ...l,
-        metrics: computeLayoutMetrics(
-          l.items,
-          prev.dimensions,
-          prev.openings,
-          movement.metricBias
-        ),
-      }));
-      return {
-        ...prev,
-        selectedMovementId: movement.id,
-        layouts: rescoredLayouts,
-        savedAt: new Date().toISOString(),
-      };
-    });
-  }, []);
+      setState((prev) => {
+        const rescoredLayouts = prev.layouts.map((l) => ({
+          ...l,
+          metrics: computeLayoutMetrics(
+            l.items,
+            prev.dimensions,
+            prev.openings,
+            movement.metricBias
+          ),
+        }));
+        return {
+          ...prev,
+          selectedMovementId: movement.id,
+          layouts: rescoredLayouts,
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast(`Applied ${movement.name} style`);
+    },
+    [showToast]
+  );
 
   const setThemeIntensity = useCallback((intensity: ThemeIntensity | undefined) => {
     setState((prev) => ({

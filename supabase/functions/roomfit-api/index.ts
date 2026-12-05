@@ -286,43 +286,121 @@ function generateLayouts(
   ];
 
   return profiles.map((p, pIdx) => {
-    const placed = included.map((it, idx) => {
+    const placed: Array<Record<string, unknown>> = [];
+    const perVariantCount: Record<string, number> = {};
+
+    const collides = (x: number, y: number, wCm: number, dCm: number) => {
+      const hw = wCm / 200 + 0.14;
+      const hd = dCm / 200 + 0.14;
+      return placed.some((other) => {
+        const ohw = Number(other.widthCm ?? 80) / 200 + 0.14;
+        const ohd = Number(other.depthCm ?? 80) / 200 + 0.14;
+        return Math.abs(x - Number(other.x)) < hw + ohw && Math.abs(y - Number(other.y)) < hd + ohd;
+      });
+    };
+
+    for (let idx = 0; idx < included.length; idx++) {
+      const it = included[idx];
       const variant = variantForItem(it);
-      let px = 1.2;
-      let py = 1.2;
-      let rot = 0;
+      const count = perVariantCount[variant] ?? 0;
+      perVariantCount[variant] = count + 1;
+      const wCm = Number(it.widthCm ?? 80);
+      const dCm = Number(it.depthCm ?? 80);
+      const marginX = Math.min(roomW * 0.35, Math.max(0.45, wCm / 200 + 0.12));
+      const marginY = Math.min(roomL * 0.35, Math.max(0.45, dCm / 200 + 0.12));
+
+      let px = Number(it.x ?? roomW * 0.5);
+      let py = Number(it.y ?? roomL * 0.5);
+      let rot = Number(it.rotation ?? 0);
 
       if (p.id === "open-flow") {
-        px = variant === "sofa" || variant === "table" ? roomW * 0.48 : roomW * 0.80;
-        py = variant === "sofa" ? roomL * 0.28 : variant === "table" ? roomL * 0.56 : Math.min(roomL - 0.6, 0.9 + idx * 0.55);
-        rot = variant === "chair" ? 315 : variant === "shelf" ? 90 : 0;
+        if (variant === "sofa" || variant === "bed") {
+          px = roomW * 0.62 - count * 0.9;
+          py = roomL * 0.34 + count * 0.85;
+          rot = 0;
+        } else if (variant === "table" || variant === "desk") {
+          px = roomW * 0.58 - count * 1.1;
+          py = roomL * 0.64;
+          rot = 0;
+        } else if (variant === "chair") {
+          px = roomW * (0.24 + (count % 3) * 0.24);
+          py = roomL * (0.48 + Math.floor(count / 3) * 0.24);
+          rot = count % 2 === 0 ? 315 : 45;
+        } else {
+          px = roomW - marginX;
+          py = marginY + count * 1.15;
+          rot = 90;
+        }
       } else if (p.id === "cozy-corner") {
-        px = variant === "sofa" || variant === "table" ? roomW * 0.30 : roomW * 0.78;
-        py = variant === "sofa" ? roomL * 0.30 : Math.min(roomL - 0.6, 0.95 + idx * 0.5);
-        rot = variant === "chair" ? 225 : variant === "shelf" ? 90 : 0;
+        if (variant === "sofa" || variant === "bed") {
+          px = roomW * 0.32 + count * 0.9;
+          py = roomL * 0.32 + count * 0.9;
+          rot = 0;
+        } else if (variant === "table" || variant === "desk") {
+          px = roomW * 0.34 + count * 1.1;
+          py = roomL * 0.62;
+          rot = 0;
+        } else if (variant === "chair") {
+          px = roomW * (0.68 - (count % 2) * 0.25);
+          py = roomL * (0.40 + Math.floor(count / 2) * 0.28);
+          rot = 225;
+        } else {
+          px = roomW - marginX;
+          py = roomL * 0.75 - count * 1.05;
+          rot = 90;
+        }
       } else if (p.id === "daylight-first") {
-        px = variant === "sofa" || variant === "table" ? roomW * 0.50 : roomW * 0.22;
-        py = variant === "sofa" ? roomL * 0.62 : Math.min(roomL - 0.6, 0.95 + idx * 0.45);
-        rot = variant === "sofa" || variant === "bed" ? 180 : variant === "shelf" ? 90 : 0;
+        if (variant === "sofa" || variant === "bed") {
+          px = roomW * 0.52;
+          py = roomL * 0.64 - count * 1.05;
+          rot = 180;
+        } else if (variant === "table" || variant === "desk") {
+          px = roomW * 0.25 + count * 1.1;
+          py = roomL * 0.34;
+          rot = 0;
+        } else if (variant === "chair") {
+          px = roomW * (0.22 + (count % 3) * 0.26);
+          py = roomL * (0.68 - Math.floor(count / 3) * 0.24);
+          rot = 0;
+        } else {
+          px = roomW - marginX;
+          py = roomL - marginY - count * 1.05;
+          rot = 90;
+        }
       } else {
-        px = variant === "sofa" ? roomW * 0.38 : roomW * 0.72;
-        py = variant === "sofa" ? roomL * 0.34 : Math.min(roomL - 0.6, 1.0 + idx * 0.48);
-        rot = (pIdx * 45) % 360;
+        // Social hub preserves relative layout spread with balanced rotation
+        const angle = (idx / Math.max(1, included.length)) * Math.PI * 2;
+        px = roomW * 0.5 + Math.cos(angle) * (roomW * 0.26);
+        py = roomL * 0.5 + Math.sin(angle) * (roomL * 0.26);
+        rot = (pIdx * 45 + count * 45) % 360;
       }
 
-      return {
+      px = Math.max(marginX, Math.min(roomW - marginX, px));
+      py = Math.max(marginY, Math.min(roomL - marginY, py));
+
+      // Nudge along spiral if overlapping another piece
+      let attempt = 0;
+      while (collides(px, py, wCm, dCm) && attempt < 24) {
+        attempt++;
+        const theta = attempt * 0.9;
+        const radius = 0.35 + attempt * 0.14;
+        px = Math.max(marginX, Math.min(roomW - marginX, px + Math.cos(theta) * radius));
+        py = Math.max(marginY, Math.min(roomL - marginY, py + Math.sin(theta) * radius));
+      }
+
+      placed.push({
         id: it.id,
         name: it.name,
         category: it.category || "Seating",
-        widthCm: Number(it.widthCm ?? 80),
-        depthCm: Number(it.depthCm ?? 80),
-        x: Number(Math.max(0.55, Math.min(roomW - 0.55, px)).toFixed(2)),
-        y: Number(Math.max(0.55, Math.min(roomL - 0.55, py)).toFixed(2)),
+        widthCm: wCm,
+        depthCm: dCm,
+        x: Number(px.toFixed(2)),
+        y: Number(py.toFixed(2)),
         rotation: rot,
         icon: it.icon || "chair",
         variant,
-      };
-    });
+      });
+    }
 
     return {
       id: p.id,
@@ -758,6 +836,57 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Fetch AutoCAD (.dxf / .svg / .dwg) or floor-plan image directly from a remote URL
+    if (req.method === "POST" && path === "/api/cad/fetch") {
+      const body = await req.json();
+      let targetUrl = String(body.url || "").trim();
+      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+        return errorResponse("Provide a valid http(s) URL to an AutoCAD .dxf, .svg, or floor plan image.", 400);
+      }
+      // Convert Google Drive share links to direct download links automatically
+      const driveMatch = targetUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+      if (driveMatch) {
+        targetUrl = `https://drive.google.com/uc?export=download&id=${driveMatch[1]}`;
+      }
+
+      const fetchRes = await fetch(targetUrl, { redirect: "follow" });
+      if (!fetchRes.ok) {
+        return errorResponse(`Could not fetch CAD URL (HTTP ${fetchRes.status}). Ensure the link is publicly shared.`, 400);
+      }
+
+      const contentType = fetchRes.headers.get("content-type") || "application/octet-stream";
+      const bytes = new Uint8Array(await fetchRes.arrayBuffer());
+      const urlName = decodeURIComponent(new URL(fetchRes.url).pathname.split("/").pop() || "autocad-plan");
+      const headText = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 512));
+      const isDxf = urlName.toLowerCase().endsWith(".dxf") || (headText.includes("SECTION") && headText.includes("HEADER"));
+      const isSvg = urlName.toLowerCase().endsWith(".svg") || contentType.includes("svg") || headText.trimStart().startsWith("<svg");
+      const isDwg = urlName.toLowerCase().endsWith(".dwg") || headText.startsWith("AC10");
+
+      if (isDxf || isSvg) {
+        return jsonResponse({
+          file_name: urlName,
+          mime_type: isDxf ? "application/dxf" : "image/svg+xml",
+          is_dxf: isDxf,
+          is_svg: isSvg,
+          is_dwg: false,
+          text_content: new TextDecoder("utf-8", { fatal: false }).decode(bytes),
+        });
+      }
+
+      // Base64 encode images / binary dwg for immediate browser inspection
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64 = btoa(bin);
+      return jsonResponse({
+        file_name: urlName,
+        mime_type: contentType,
+        is_dxf: false,
+        is_svg: false,
+        is_dwg: isDwg,
+        data_url: `data:${contentType.split(";")[0]};base64,${b64}`,
+      });
+    }
+
     // 6. Inference & Layout Optimization
     if (req.method === "POST" && path === "/api/infer") {
       const form = await req.formData();
@@ -784,7 +913,6 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Otherwise use Drive-learned reference context from Supabase Postgres/Storage
       const [{ data: ds }, { data: runs }] = await Promise.all([
         supabase
           .from("datasets")
@@ -804,21 +932,14 @@ Deno.serve(async (req: Request) => {
         (ds?.learned_summary as { top_movements?: Array<{ movement_id: string }> } | null)?.top_movements?.[0]
           ?.movement_id || "scandinavian-modern";
 
+      // Return stored upload URL & trained context without forcing static Nordic preset detections
       return jsonResponse({
-        image_width: 1000,
-        image_height: 812,
-        dimensions_m: { widthM: 4.8, lengthM: 3.9, heightM: 2.8 },
+        image_width: 0,
+        image_height: 0,
         recommended_movement_id: topMovement,
-        model_source: activeWeights ? `supabase_weights (${activeWeights})` : "supabase_drive_reference",
+        model_source: activeWeights ? `supabase_weights (${activeWeights})` : "supabase_storage_sync",
         saved_image_path: pubUpload.publicUrl,
-        detections: [
-          { id: "d1", class_name: "door", bbox_norm: [0.11, 0.95, 0.19, 0.05], confidence: 0.92 },
-          { id: "w1", class_name: "window", bbox_norm: [0.0, 0.23, 0.05, 0.46], confidence: 0.94 },
-          { id: "s1", class_name: "sofa", bbox_norm: [0.38, 0.36, 0.44, 0.23], confidence: 0.91 },
-          { id: "t1", class_name: "table", bbox_norm: [0.47, 0.62, 0.25, 0.17], confidence: 0.89 },
-          { id: "c1", class_name: "chair", bbox_norm: [0.18, 0.45, 0.17, 0.21], confidence: 0.88 },
-          { id: "wd1", class_name: "wardrobe", bbox_norm: [0.74, 0.1, 0.23, 0.09], confidence: 0.86 },
-        ],
+        detections: [],
       });
     }
 

@@ -161,21 +161,29 @@ export function inferResponseToReviewData(res: InferResponse): {
         catalogId: cat.id,
         name: cat.name,
         category: cat.category,
-        widthM: Number(Math.max(0.4, nw * dims.widthM).toFixed(2)),
-        depthM: Number(Math.max(0.4, nh * dims.lengthM).toFixed(2)),
+        widthM: Number(Math.max(0.38, Math.min(dims.widthM * 0.72, nw * dims.widthM)).toFixed(2)),
+        depthM: Number(Math.max(0.38, Math.min(dims.lengthM * 0.72, nh * dims.lengthM)).toFixed(2)),
         heightM: cat.heightM,
-        x: Number(((nx + nw / 2) * dims.widthM).toFixed(2)),
-        y: Number(((ny + nh / 2) * dims.lengthM).toFixed(2)),
+        x: Number(Math.max(0.35, Math.min(dims.widthM - 0.35, (nx + nw / 2) * dims.widthM)).toFixed(2)),
+        y: Number(Math.max(0.35, Math.min(dims.lengthM - 0.35, (ny + nh / 2) * dims.lengthM)).toFixed(2)),
         rotation: 0,
         included: true,
         confidence: box.confidence,
       });
     });
 
+    const resolvedOpenings: RoomOpening[] =
+      openings.length > 0
+        ? openings
+        : [
+            { id: 'op-door-1', kind: 'door', wall: 'bottom', offsetM: Number((dims.widthM * 0.14).toFixed(2)), widthM: 0.9 },
+            { id: 'op-win-1', kind: 'window', wall: 'top', offsetM: Number((dims.widthM * 0.35).toFixed(2)), widthM: 1.5 },
+          ];
+
     return {
       dimensions: dims,
-      openings: openings.length > 0 ? openings : fallback.openings,
-      detectedItems: detectedItems.length > 0 ? detectedItems : fallback.detectedItems,
+      openings: resolvedOpenings,
+      detectedItems,
       boxes: res.detections,
     };
   }

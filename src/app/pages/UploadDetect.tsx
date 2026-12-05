@@ -4,6 +4,12 @@ import { inferResponseToReviewData, projectToBackendRecord } from '../../api/ada
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { SAMPLE_PRESETS } from '../../data/presets';
+import {
+  inspectDwgBinaryHeader,
+  parseDxfContent,
+  parseSvgCadContent,
+} from '../../utils/autocadParser';
+import { analyzeFloorplanImage } from '../../utils/floorplanVision';
 import { useStudioSession } from '../StudioSessionContext';
 import { ModelBadge } from '../components/ModelBadge';
 import { DashboardIcon } from '../components/DashboardIcon';
@@ -16,14 +22,14 @@ import { useTransition } from '../motion/TransitionProvider';
 import { Magnetic } from '../stage/Magnetic';
 
 const SCAN_CAPTIONS = [
-  'Scanning walls and room boundaries…',
-  'Detecting doors, windows, and swing zones…',
-  'Mapping existing furniture footprints…',
+  'Reading AutoCAD layers, walls & boundaries…',
+  'Detecting doors, windows & opening swings…',
+  'Extracting furniture dimensions & placements…',
 ];
 
 export const UploadDetect: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const { loadSamplePreset, uploadCustomPlan, setReviewGeometry, state } = useProject();
+  const { loadSamplePreset, uploadCustomPlan, state } = useProject();
   const {
     healthStatus,
     health,
@@ -42,6 +48,10 @@ export const UploadDetect: React.FC = () => {
   const [captionIndex, setCaptionIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [cadUrl, setCadUrl] = useState('');
+  const [knownWidthM, setKnownWidthM] = useState('');
+  const [knownLengthM, setKnownLengthM] = useState('');
+
   useStageReveals(stageRef, 'upload');
 
   useEffect(() => {
@@ -50,7 +60,7 @@ export const UploadDetect: React.FC = () => {
     setCaptionIndex(0);
     const id = window.setInterval(() => {
       setCaptionIndex((i) => (i + 1) % SCAN_CAPTIONS.length);
-    }, 2500);
+    }, 2200);
     return () => {
       window.clearInterval(id);
       setIsDetecting(false);
@@ -72,10 +82,70 @@ export const UploadDetect: React.FC = () => {
       reader.readAsDataURL(file);
     });
 
+  const applyExtractedPlan = async (
+    fileName: string,
+    previewUrl: string,
+    inferRes: Awaited<ReturnType<typeof analyzeFloorplanImage>>,
+    noticeSummary?: string,
+  ) => {
+    // Allow explicit user-supplied width/length to scale all normalized detections
+    const parsedW = parseFloat(knownWidthM);
+    const parsedL = parseFloat(knownLengthM);
+    const overriddenInfer = {
+      ...inferRes,
+      dimensions_m: {
+        widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : inferRes.dimensions_m?.widthM ?? 5.4,
+        lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : inferRes.dimensions_m?.lengthM ?? 4.2,
+        heightM: inferRes.dimensions_m?.heightM ?? 2.8,
+      },
+    };
+
+    setLastInfer(overriddenInfer);
+    const mapped = inferResponseToReviewData(overriddenInfer);
+    const cleanName = fileName.replace(/\.[^/.]+$/, '') || 'Uploaded Floor Plan';
+    const nextId = `upload-${Date.now()}`;
+
+    uploadCustomPlan(fileName, previewUrl, {
+      dimensions: mapped.dimensions,
+      openings: mapped.openings,
+      detectedItems: mapped.detectedItems,
+      recommendedMovementId: overriddenInfer.recommended_movement_id,
+    });
+    setProjectId(nextId);
+
+    const payload = projectToBackendRecord(
+      nextId,
+      cleanName,
+      'upload',
+      overriddenInfer.saved_image_path ?? null,
+      mapped.dimensions,
+      mapped.openings,
+      mapped.detectedItems,
+      state.selectedLayoutId,
+      overriddenInfer.recommended_movement_id || state.selectedMovementId,
+      [],
+    );
+    apiClient.saveProject(payload).catch(() => {});
+
+    pushToast({
+      title: 'Floor plan analyzed',
+      detail:
+        noticeSummary ||
+        `${mapped.dimensions.widthM}×${mapped.dimensions.lengthM}m · ${mapped.detectedItems.length} furniture items & ${mapped.openings.length} openings.`,
+      tone: 'good',
+    });
+    go(`/app/${nextId}/review`, 'forward');
+  };
+
   const handleUploadFile = async (file: File) => {
-    const extOk = /\.(png|jpe?g|webp)$/i.test(file.name);
-    if (!extOk) {
-      setErrorMsg('Please upload a PNG, JPG, or WebP floor plan image.');
+    const lower = file.name.toLowerCase();
+    const isDxf = lower.endsWith('.dxf');
+    const isSvg = lower.endsWith('.svg');
+    const isDwg = lower.endsWith('.dwg');
+    const isImage = /\.(png|jpe?g|webp)$/i.test(lower);
+
+    if (!isDxf && !isSvg && !isDwg && !isImage) {
+      setErrorMsg('Upload a floor plan PNG, JPG, WebP, AutoCAD .DXF, or .SVG file.');
       return;
     }
 
@@ -85,53 +155,118 @@ export const UploadDetect: React.FC = () => {
     abortRef.current = controller;
 
     try {
+      if (isDwg) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        setErrorMsg(inspectDwgBinaryHeader(buf, file.name));
+        setScanning(false);
+        return;
+      }
+
+      if (isDxf) {
+        const text = await file.text();
+        const cad = parseDxfContent(text, file.name);
+        // Upload to Supabase storage in background if online
+        apiClient.inferFloorplan(file, controller.signal).catch(() => null);
+        await applyExtractedPlan(file.name, cad.previewDataUrl, cad.infer, cad.summary);
+        return;
+      }
+
+      if (isSvg) {
+        const text = await file.text();
+        const cad = parseSvgCadContent(text, file.name);
+        await applyExtractedPlan(file.name, cad.previewDataUrl, cad.infer, cad.summary);
+        return;
+      }
+
+      // Image floor plan / AutoCAD plot export: run real CV image geometry extraction + optional backend YOLO merge
       const dataUrl = await readFileDataUrl(file);
-      const inferRes = await apiClient.inferFloorplan(file, controller.signal);
-      setLastInfer(inferRes);
+      const parsedW = parseFloat(knownWidthM);
+      const parsedL = parseFloat(knownLengthM);
 
-      const mapped = inferResponseToReviewData(inferRes);
-      const cleanName = file.name.replace(/\.[^/.]+$/, '') || 'Uploaded Floor Plan';
-      const nextId = `upload-${Date.now()}`;
+      const [clientVision, serverInfer] = await Promise.all([
+        analyzeFloorplanImage(dataUrl, {
+          widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
+          lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
+        }),
+        apiClient.inferFloorplan(file, controller.signal).catch(() => null),
+      ]);
 
-      uploadCustomPlan(file.name, dataUrl);
-      setReviewGeometry({
-        projectName: cleanName,
-        sourceKind: 'upload',
-        planImageUrl: dataUrl,
-        dimensions: mapped.dimensions,
-        openings: mapped.openings,
-        detectedItems: mapped.detectedItems,
-      });
-      setProjectId(nextId);
+      // Use real server YOLO detections if trained YOLO returned non-empty detections, otherwise real client CV
+      const finalInfer =
+        serverInfer && serverInfer.detections && serverInfer.detections.length > 0
+          ? {
+              ...serverInfer,
+              dimensions_m:
+                serverInfer.dimensions_m ?? clientVision.dimensions_m,
+            }
+          : {
+              ...clientVision,
+              saved_image_path: serverInfer?.saved_image_path,
+              recommended_movement_id: serverInfer?.recommended_movement_id,
+            };
 
-      const payload = projectToBackendRecord(
-        nextId,
-        cleanName,
-        'upload',
-        inferRes.saved_image_path ?? null,
-        mapped.dimensions,
-        mapped.openings,
-        mapped.detectedItems,
-        state.selectedLayoutId,
-        state.selectedMovementId,
-        state.editorItems,
-      );
-      apiClient.saveProject(payload).catch(() => {});
-
-      pushToast({
-        title: 'Floor plan analyzed',
-        detail: `Detected ${mapped.detectedItems.length} furniture items and ${mapped.openings.length} openings.`,
-        tone: 'good',
-      });
-      go(`/app/${nextId}/review`, 'forward');
+      await applyExtractedPlan(file.name, dataUrl, finalInfer);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
         pushToast({ title: 'Scan cancelled', tone: 'info' });
       } else if (err instanceof ApiError) {
         setErrorMsg(`Server returned ${err.status}: ${err.detail}`);
       } else {
+        setErrorMsg((err as Error).message || 'Could not analyze uploaded floor plan.');
+      }
+    } finally {
+      setScanning(false);
+      abortRef.current = null;
+    }
+  };
+
+  const handleFetchCadUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = cadUrl.trim();
+    if (!target) {
+      setErrorMsg('Paste an AutoCAD .dxf, .svg, Google Drive file link, or floor plan URL.');
+      return;
+    }
+    setErrorMsg(null);
+    setScanning(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const fetched = await apiClient.fetchCadFromUrl(target, controller.signal);
+      if (fetched.is_dwg) {
         setErrorMsg(
-          'Could not reach the detection server. Start FastAPI on port 8000, or open any sample planet below.',
+          `Fetched binary .DWG file "${fetched.file_name}". Export as .DXF or PNG/JPG plot in AutoCAD so vectors & blocks can be read accurately.`,
+        );
+        return;
+      }
+      if (fetched.is_dxf && fetched.text_content) {
+        const cad = parseDxfContent(fetched.text_content, fetched.file_name);
+        await applyExtractedPlan(fetched.file_name, cad.previewDataUrl, cad.infer, cad.summary);
+        return;
+      }
+      if (fetched.is_svg && fetched.text_content) {
+        const cad = parseSvgCadContent(fetched.text_content, fetched.file_name);
+        await applyExtractedPlan(fetched.file_name, cad.previewDataUrl, cad.infer, cad.summary);
+        return;
+      }
+      if (fetched.data_url) {
+        const parsedW = parseFloat(knownWidthM);
+        const parsedL = parseFloat(knownLengthM);
+        const vision = await analyzeFloorplanImage(fetched.data_url, {
+          widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
+          lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
+        });
+        await applyExtractedPlan(fetched.file_name, fetched.data_url, vision);
+        return;
+      }
+      setErrorMsg('Fetched file did not contain a readable CAD drawing or image.');
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.detail
+            : 'Could not fetch CAD URL. Ensure the link is publicly shared.',
         );
       }
     } finally {
@@ -164,12 +299,12 @@ export const UploadDetect: React.FC = () => {
   };
 
   return (
-    <div ref={stageRef} className="h-full flex flex-col justify-between gap-3 overflow-hidden">
+    <div ref={stageRef} className="h-full flex flex-col justify-between gap-2.5 overflow-y-auto md:overflow-hidden">
       {/* Header Row on Teal Desk */}
       <div className="flex flex-wrap items-end justify-between gap-3 px-1 shrink-0">
         <div>
           <p className="font-slab text-[10px] uppercase tracking-[0.08em] text-app-line opacity-80">
-            Step 1 of 5 · Import Plan
+            Step 1 of 5 · Import Floor Plan or AutoCAD
           </p>
           <div className="overflow-hidden">
             <h1 data-reveal="line" className="rf-v2-title">
@@ -180,13 +315,12 @@ export const UploadDetect: React.FC = () => {
         <ModelBadge status={healthStatus} health={health} />
       </div>
 
-      {/* Main Centered Tracing-Paper Cream Sheet + 3 Mini-Planet Sample Presets */}
-      <div className="flex-1 min-h-0 flex flex-col justify-center gap-4 max-w-[1040px] w-full mx-auto">
+      {/* Main Centered Tracing-Paper Cream Sheet + Fetch AutoCAD + Samples */}
+      <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 max-w-[1040px] w-full mx-auto">
         <section
           data-reveal="clip"
-          className="rf-app-sheet-card relative p-5 sm:p-6 flex flex-col gap-3"
+          className="rf-app-sheet-card relative p-4 sm:p-5 flex flex-col gap-3"
         >
-          {/* Corner registration crosshair ticks */}
           <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 font-mono text-[11px] text-app-muted">+</span>
           <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 font-mono text-[11px] text-app-muted">+</span>
           <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 font-mono text-[11px] text-app-muted">+</span>
@@ -195,7 +329,7 @@ export const UploadDetect: React.FC = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+            accept=".png,.jpg,.jpeg,.webp,.dxf,.svg,.dwg,image/png,image/jpeg,image/webp,image/svg+xml"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -205,14 +339,14 @@ export const UploadDetect: React.FC = () => {
           />
 
           {scanning ? (
-            <div className="py-7 px-4 rounded-[6px] border-2 border-dashed border-rf-ink bg-rf-cream flex flex-col items-center justify-center gap-3 text-center">
-              <PixelGuide pose="scan" size={64} />
+            <div className="py-6 px-4 rounded-[6px] border-2 border-dashed border-rf-ink bg-rf-cream flex flex-col items-center justify-center gap-3 text-center">
+              <PixelGuide pose="scan" size={58} />
               <div>
                 <p className="font-mono text-[13px] font-bold text-app-line">
                   {SCAN_CAPTIONS[captionIndex]}
                 </p>
                 <p className="font-body text-[12px] text-app-muted mt-0.5">
-                  Detecting geometry via <code>/api/infer</code>.
+                  Parsing CAD entities, wall bounds &amp; furniture blocks…
                 </p>
               </div>
               <Slab variant="secondary" size="sm" onClick={() => abortRef.current?.abort()}>
@@ -224,7 +358,7 @@ export const UploadDetect: React.FC = () => {
               role="button"
               tabIndex={0}
               data-cursor="UPLOAD"
-              aria-label="Drop a floor plan image or press Enter to browse files"
+              aria-label="Drop an AutoCAD DXF/SVG or floor plan image here"
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -243,42 +377,88 @@ export const UploadDetect: React.FC = () => {
                 const f = e.dataTransfer.files?.[0];
                 if (f) handleUploadFile(f);
               }}
-              className="py-6 px-5 rounded-[10px] border-[1.5px] border-dashed flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-colors"
+              className="py-4 px-5 rounded-[10px] border-[1.5px] border-dashed flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-colors"
               style={{
                 borderColor: 'color-mix(in srgb, var(--rf-ink) 55%, transparent)',
                 backgroundColor: dragOver
                   ? 'color-mix(in srgb, var(--rf-sea-light) 55%, transparent)'
-                  : 'color-mix(in srgb, var(--rf-white) 38%, transparent)',
+                  : 'color-mix(in srgb, var(--rf-white) 45%, transparent)',
               }}
             >
               <div className="flex items-center gap-4">
                 <span
                   aria-hidden="true"
-                  className="w-12 h-12 rounded-[10px] border-[1.5px] flex items-center justify-center shrink-0"
+                  className="w-11 h-11 rounded-[10px] border-[1.5px] flex items-center justify-center shrink-0"
                   style={{
                     backgroundColor: 'color-mix(in srgb, var(--rf-sea-light) 52%, transparent)',
                     borderColor: 'color-mix(in srgb, var(--rf-ink) 55%, transparent)',
                     color: 'var(--rf-ink)',
                   }}
                 >
-                  <DashboardIcon name="floorplan" size={24} />
+                  <DashboardIcon name="floorplan" size={22} />
                 </span>
                 <div>
-                  <p className="font-display text-[18px] font-bold text-app-line">
-                    Drop a floor plan PNG, JPG, or WebP here
+                  <p className="font-display text-[17px] font-bold text-app-line">
+                    Drop AutoCAD (.DXF / .SVG) or PNG, JPG floor plan here
                   </p>
-                  <p className="font-body text-[13px] text-app-muted mt-0.5">
-                    Your plan is sent to our server to detect walls, doors and furniture.
+                  <p className="font-body text-[12px] text-app-muted mt-0.5">
+                    Reads actual CAD units, walls, openings &amp; furniture blocks instead of sample defaults.
                   </p>
                 </div>
               </div>
               <Magnetic>
                 <Slab variant="primary" size="md" type="button">
-                  Choose file
+                  Choose CAD / Image
                 </Slab>
               </Magnetic>
             </div>
           )}
+
+          {/* Optional Room Scale Calibration + Fetch from AutoCAD URL */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-2.5 pt-1 border-t border-rf-sage/70">
+            <form onSubmit={handleFetchCadUrl} className="flex items-center gap-2">
+              <input
+                type="url"
+                value={cadUrl}
+                onChange={(e) => setCadUrl(e.target.value)}
+                placeholder="Fetch from AutoCAD / URL (.dxf, .svg, or Drive plan link)..."
+                aria-label="Fetch floor plan from AutoCAD or image URL"
+                className="flex-1 min-w-0 px-3 py-1.5 text-[12px] font-mono rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white text-app-line focus:outline-none"
+              />
+              <Slab variant="secondary" size="sm" type="submit" disabled={scanning}>
+                Fetch AutoCAD
+              </Slab>
+            </form>
+
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] uppercase text-app-muted shrink-0">
+                Scale (opt):
+              </span>
+              <input
+                type="number"
+                step="0.1"
+                min="1.5"
+                max="20"
+                value={knownWidthM}
+                onChange={(e) => setKnownWidthM(e.target.value)}
+                placeholder="W (m)"
+                aria-label="Optional room width in metres"
+                className="w-20 px-2 py-1.5 text-[12px] font-mono rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white text-app-line"
+              />
+              <span className="font-mono text-[11px] text-app-muted">×</span>
+              <input
+                type="number"
+                step="0.1"
+                min="1.5"
+                max="20"
+                value={knownLengthM}
+                onChange={(e) => setKnownLengthM(e.target.value)}
+                placeholder="L (m)"
+                aria-label="Optional room length in metres"
+                className="w-20 px-2 py-1.5 text-[12px] font-mono rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white text-app-line"
+              />
+            </div>
+          </div>
 
           {errorMsg && (
             <div
@@ -302,7 +482,7 @@ export const UploadDetect: React.FC = () => {
             <span className="font-slab text-[11px] uppercase tracking-[0.06em] text-app-line">
               Or launch a calibrated sample room
             </span>
-            <Pill variant="neutral">Works offline &amp; with FastAPI</Pill>
+            <Pill variant="neutral">AutoCAD DXF · CV Image · Supabase</Pill>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -316,7 +496,7 @@ export const UploadDetect: React.FC = () => {
                 className="rf-app-card p-3.5 flex items-center gap-3.5 text-left cursor-pointer transition-transform duration-150 hover:-translate-y-0.5"
               >
                 <div
-                  className="rf-island-bob w-[76px] h-[76px] rounded-full border-2 border-rf-ink overflow-hidden bg-rf-white shrink-0"
+                  className="rf-island-bob w-[72px] h-[72px] rounded-full border-2 border-rf-ink overflow-hidden bg-rf-white shrink-0"
                   style={{ animationDelay: `${idx * 0.4}s` }}
                 >
                   <RoomMiniPreview

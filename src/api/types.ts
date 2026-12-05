@@ -48,6 +48,8 @@ export interface InferResponse {
   openings?: Array<Record<string, unknown>>;
   detected_items?: Array<Record<string, unknown>>;
   saved_image_path?: string;
+  recommended_movement_id?: string;
+  model_source?: string;
 }
 
 export interface BackendProjectRecord {

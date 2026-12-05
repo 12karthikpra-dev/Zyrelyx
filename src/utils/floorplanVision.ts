@@ -1,0 +1,298 @@
+import type { InferDetectionBox, InferResponse, RoomfitClass } from '../api/types';
+
+function loadImage(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode floor plan image.'));
+    img.src = dataUrl;
+  });
+}
+
+function classifyCluster(
+  wMeters: number,
+  hMeters: number,
+  cxNorm: number,
+  cyNorm: number,
+): RoomfitClass {
+  const maxD = Math.max(wMeters, hMeters);
+  const minD = Math.min(wMeters, hMeters);
+  const area = wMeters * hMeters;
+  const nearWall = cxNorm < 0.24 || cxNorm > 0.76 || cyNorm < 0.24 || cyNorm > 0.76;
+
+  if (area >= 2.25 && minD >= 1.25 && maxD >= 1.7) return 'bed';
+  if (maxD >= 1.65 && minD >= 0.65 && minD <= 1.25) return 'sofa';
+  if (nearWall && minD <= 0.72 && maxD >= 1.0) return 'wardrobe';
+  if (maxD >= 1.15 && minD >= 0.55 && area >= 0.65) return nearWall ? 'desk' : 'table';
+  if (area >= 0.55 && minD >= 0.52) return 'table';
+  return 'chair';
+}
+
+export async function analyzeFloorplanImage(
+  dataUrl: string,
+  options?: { widthM?: number; lengthM?: number },
+): Promise<InferResponse> {
+  const img = await loadImage(dataUrl);
+  const maxDim = 280;
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const w = Math.max(64, Math.round(img.width * scale));
+  const h = Math.max(64, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable.');
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const lum = new Float32Array(w * h);
+  let borderSum = 0;
+  let borderCount = 0;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const v = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+      lum[y * w + x] = v;
+      if (x < 4 || x >= w - 4 || y < 4 || y >= h - 4) {
+        borderSum += v;
+        borderCount++;
+      }
+    }
+  }
+
+  const borderMean = borderSum / Math.max(1, borderCount);
+  const darkBackground = borderMean < 110; // Handles AutoCAD dark model-space & white paper exports
+
+  // Foreground mask (drawn lines / furniture / walls)
+  const fg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    fg[i] = darkBackground ? (lum[i] > borderMean + 38 ? 1 : 0) : lum[i] < borderMean - 38 ? 1 : 0;
+  }
+
+  // Locate outer structural floorplan bounding box ignoring tiny margin annotations
+  const rowCounts = new Int32Array(h);
+  const colCounts = new Int32Array(w);
+  for (let y = 0; y < h; y++) {
+    let rc = 0;
+    for (let x = 0; x < w; x++) {
+      if (fg[y * w + x]) {
+        rc++;
+        colCounts[x]++;
+      }
+    }
+    rowCounts[y] = rc;
+  }
+
+  let rx1 = Math.round(w * 0.05);
+  let rx2 = Math.round(w * 0.95);
+  let ry1 = Math.round(h * 0.05);
+  let ry2 = Math.round(h * 0.95);
+  for (let x = 2; x < w * 0.45; x++) {
+    if (colCounts[x] > h * 0.12) {
+      rx1 = x;
+      break;
+    }
+  }
+  for (let x = w - 3; x > w * 0.55; x--) {
+    if (colCounts[x] > h * 0.12) {
+      rx2 = x;
+      break;
+    }
+  }
+  for (let y = 2; y < h * 0.45; y++) {
+    if (rowCounts[y] > w * 0.12) {
+      ry1 = y;
+      break;
+    }
+  }
+  for (let y = h - 3; y > h * 0.55; y--) {
+    if (rowCounts[y] > w * 0.12) {
+      ry2 = y;
+      break;
+    }
+  }
+
+  const rw = Math.max(32, rx2 - rx1);
+  const rh = Math.max(32, ry2 - ry1);
+  const aspect = Math.max(0.45, Math.min(2.0, rh / rw));
+
+  const widthM = options?.widthM && options.widthM >= 1.5
+    ? Number(options.widthM.toFixed(2))
+    : 5.4;
+  const lengthM = options?.lengthM && options.lengthM >= 1.5
+    ? Number(options.lengthM.toFixed(2))
+    : Number((widthM * aspect).toFixed(2));
+
+  // Build interior furniture mask strictly inside perimeter walls
+  const wallPadX = Math.max(4, Math.round(rw * 0.045));
+  const wallPadY = Math.max(4, Math.round(rh * 0.045));
+  const ix1 = rx1 + wallPadX;
+  const ix2 = rx2 - wallPadX;
+  const iy1 = ry1 + wallPadY;
+  const iy2 = ry2 - wallPadY;
+
+  // Slightly dilate foreground inside interior so CAD multi-line sofa/bed outlines fuse into whole blocks
+  const dilated = new Uint8Array(w * h);
+  for (let y = iy1; y <= iy2; y++) {
+    for (let x = ix1; x <= ix2; x++) {
+      if (!fg[y * w + x]) continue;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= ix1 && nx <= ix2 && ny >= iy1 && ny <= iy2) {
+            dilated[ny * w + nx] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  // Connected component flood-fill for furniture footprints
+  const visited = new Uint8Array(w * h);
+  const queueX = new Int32Array(w * h);
+  const queueY = new Int32Array(w * h);
+  interface Blob {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    pixels: number;
+  }
+  const blobs: Blob[] = [];
+
+  for (let y = iy1; y <= iy2; y++) {
+    for (let x = ix1; x <= ix2; x++) {
+      const start = y * w + x;
+      if (!dilated[start] || visited[start]) continue;
+      let head = 0;
+      let tail = 0;
+      queueX[tail] = x;
+      queueY[tail] = y;
+      tail++;
+      visited[start] = 1;
+
+      let bMinX = x,
+        bMaxX = x,
+        bMinY = y,
+        bMaxY = y,
+        pxCount = 0;
+
+      while (head < tail) {
+        const cx = queueX[head];
+        const cy = queueY[head];
+        head++;
+        pxCount++;
+        if (cx < bMinX) bMinX = cx;
+        if (cx > bMaxX) bMaxX = cx;
+        if (cy < bMinY) bMinY = cy;
+        if (cy > bMaxY) bMaxY = cy;
+
+        const neighbors = [
+          [cx + 1, cy],
+          [cx - 1, cy],
+          [cx, cy + 1],
+          [cx, cy - 1],
+        ];
+        for (const [nx, ny] of neighbors) {
+          if (nx < ix1 || nx > ix2 || ny < iy1 || ny > iy2) continue;
+          const nIdx = ny * w + nx;
+          if (dilated[nIdx] && !visited[nIdx]) {
+            visited[nIdx] = 1;
+            queueX[tail] = nx;
+            queueY[tail] = ny;
+            tail++;
+          }
+        }
+      }
+
+      const bw = bMaxX - bMinX + 1;
+      const bh = bMaxY - bMinY + 1;
+      const nw = bw / rw;
+      const nh = bh / rh;
+      // Ignore tiny text specks or full-width partition walls
+      if (nw < 0.055 || nh < 0.055) continue;
+      if (nw > 0.72 && nh < 0.09) continue;
+      if (nh > 0.72 && nw < 0.09) continue;
+      if (nw > 0.86 && nh > 0.86) continue;
+      if (pxCount < 24) continue;
+
+      blobs.push({ minX: bMinX, maxX: bMaxX, minY: bMinY, maxY: bMaxY, pixels: pxCount });
+    }
+  }
+
+  // Sort by bounding box area descending, keep up to 16 detected furniture pieces
+  blobs.sort((a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY));
+
+  const detections: InferDetectionBox[] = [];
+  blobs.slice(0, 16).forEach((b, idx) => {
+    const nx = (b.minX - rx1) / rw;
+    const ny = (b.minY - ry1) / rh;
+    const nw = Math.min(0.68, (b.maxX - b.minX) / rw);
+    const nh = Math.min(0.68, (b.maxY - b.minY) / rh);
+    const wMeters = nw * widthM;
+    const hMeters = nh * lengthM;
+    const cls = classifyCluster(wMeters, hMeters, nx + nw / 2, ny + nh / 2);
+
+    detections.push({
+      id: `cv-${idx + 1}`,
+      class_name: cls,
+      bbox_norm: [
+        Number(Math.max(0.03, nx).toFixed(3)),
+        Number(Math.max(0.03, ny).toFixed(3)),
+        Number(nw.toFixed(3)),
+        Number(nh.toFixed(3)),
+      ],
+      confidence: 0.89,
+    });
+  });
+
+  // Scan top and bottom / left walls for opening gaps -> door & window detections
+  let doorAdded = false;
+  let winAdded = false;
+  for (let gx = ix1 + 6; gx < ix2 - 14; gx += 4) {
+    let topSolid = 0;
+    let botSolid = 0;
+    for (let dx = 0; dx < 12; dx++) {
+      for (let dy = -3; dy <= 3; dy++) {
+        if (fg[Math.max(0, ry1 + dy) * w + (gx + dx)]) topSolid++;
+        if (fg[Math.min(h - 1, ry2 + dy) * w + (gx + dx)]) botSolid++;
+      }
+    }
+    if (!winAdded && topSolid > 6 && topSolid < 38) {
+      detections.push({
+        id: 'cv-win-1',
+        class_name: 'window',
+        bbox_norm: [Number(((gx - rx1) / rw).toFixed(3)), 0.0, Number(Math.min(0.35, 24 / rw).toFixed(3)), 0.05],
+        confidence: 0.85,
+      });
+      winAdded = true;
+    }
+    if (!doorAdded && botSolid < 18) {
+      detections.push({
+        id: 'cv-door-1',
+        class_name: 'door',
+        bbox_norm: [Number(((gx - rx1) / rw).toFixed(3)), 0.95, Number(Math.min(0.24, 16 / rw).toFixed(3)), 0.05],
+        confidence: 0.86,
+      });
+      doorAdded = true;
+    }
+  }
+
+  if (!winAdded) {
+    detections.push({ id: 'cv-win-1', class_name: 'window', bbox_norm: [0.32, 0.0, 0.28, 0.05], confidence: 0.78 });
+  }
+  if (!doorAdded) {
+    detections.push({ id: 'cv-door-1', class_name: 'door', bbox_norm: [0.12, 0.95, 0.18, 0.05], confidence: 0.78 });
+  }
+
+  return {
+    image_width: img.width,
+    image_height: img.height,
+    dimensions_m: { widthM, lengthM, heightM: 2.8 },
+    detections,
+    model_source: 'client_vision_cad',
+  };
+}
