@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import type { DriveAuthStatus, HealthResponse, TrainingRun } from '../api/types';
+import type { DriveAuthStatus, HealthResponse, KaggleModelsResponse, TrainingRun } from '../api/types';
 import { ModelBadge } from '../app/components/ModelBadge';
 import { Pill } from '../app/components/Pill';
 import { Slab } from '../components/Slab';
@@ -10,6 +10,7 @@ export const LabOverview: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [driveAuth, setDriveAuth] = useState<DriveAuthStatus | null>(null);
   const [latestRun, setLatestRun] = useState<TrainingRun | null>(null);
+  const [kaggleModels, setKaggleModels] = useState<KaggleModelsResponse | null>(null);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
@@ -18,7 +19,8 @@ export const LabOverview: React.FC = () => {
       apiClient.getHealth(),
       apiClient.getDriveAuthStatus(),
       apiClient.listTrainingRuns(),
-    ]).then(([h, d, r]) => {
+      apiClient.getKaggleModels(),
+    ]).then(([h, d, r, k]) => {
       if (!active) return;
       if (h.status === 'fulfilled') setHealth(h.value);
       else setOffline(true);
@@ -26,6 +28,7 @@ export const LabOverview: React.FC = () => {
       if (r.status === 'fulfilled' && r.value.runs?.length) {
         setLatestRun(r.value.runs[0]);
       }
+      if (k.status === 'fulfilled') setKaggleModels(k.value);
     });
     return () => {
       active = false;
@@ -115,7 +118,9 @@ export const LabOverview: React.FC = () => {
           </p>
           <p className="font-body text-[13px] text-lab-muted">
             {latestRun?.best_metrics?.map50
-              ? `Best mAP@50: ${latestRun.best_metrics.map50.toFixed(3)}`
+              ? `${latestRun.base_model.includes('yolo') ? 'Best mAP@50' : 'Top-3 Accuracy'}: ${latestRun.best_metrics.map50.toFixed(3)}`
+              : kaggleModels?.datasets?.length
+              ? `${kaggleModels.datasets.length} Kaggle datasets synced`
               : 'Launch a YOLO training job from Prepare or Train.'}
           </p>
           <div className="pt-2 flex gap-2">
@@ -125,6 +130,27 @@ export const LabOverview: React.FC = () => {
           </div>
         </section>
       </div>
+
+      {kaggleModels && kaggleModels.datasets.length > 0 && (
+        <section className="rf-lab-card p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] uppercase text-lab-muted">
+              Trained Kaggle Datasets ({kaggleModels.datasets.length})
+            </span>
+            <Pill tone="lab" variant="good">Synced to Supabase</Pill>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {kaggleModels.datasets.map((d) => (
+              <div key={d.id} className="p-3 rounded-[6px] border border-lab-line bg-rf-white/5">
+                <p className="font-mono text-[12px] font-bold text-lab-text truncate">{d.id}</p>
+                <p className="font-mono text-[11px] text-lab-muted mt-0.5">
+                  {d.image_count.toLocaleString()} samples · {d.label_format}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

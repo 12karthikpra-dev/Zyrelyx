@@ -25,8 +25,11 @@ export interface HealthResponse {
   device: string;
   default_drive_folder_id: string;
   drive_auth: DriveAuthStatus;
+  kaggle_configured?: boolean;
+  kaggle_datasets_count?: number;
   trained_weights_ready: boolean;
   active_weights: string | null;
+  reference_images_count?: number;
 }
 
 // TODO: Confirm exact shape with ml/infer_yolo.py when available
@@ -134,6 +137,22 @@ export interface PrepareDatasetResponse {
   validation_report: { total_images: number };
   split_counts: { train: number; val: number; test: number };
   classes: string[];
+}
+
+export interface KaggleModelsResponse {
+  datasets: Array<{
+    id: string;
+    image_count: number;
+    has_labels: boolean;
+    label_format: string;
+    learned_summary: Record<string, unknown> | null;
+    updated_at: string;
+  }>;
+  training_runs: TrainingRun[];
+  models: {
+    floorplan_priors_url: string;
+    style_classifier_url: string;
+  };
 }
 
 export interface TrainingRun {

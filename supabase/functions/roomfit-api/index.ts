@@ -507,10 +507,10 @@ Deno.serve(async (req: Request) => {
   try {
     // 1. Health check
     if (req.method === "GET" && (path === "/api/health" || path === "/health" || path === "/")) {
-      const [{ data: runs }, { data: ds }, { count: refCount }] = await Promise.all([
+      const [{ data: runs }, { data: ds }, { count: refCount }, { count: kaggleDsCount }] = await Promise.all([
         supabase
           .from("training_runs")
-          .select("id,status,weights_storage_path,weights_url,best_metrics,device")
+          .select("id,status,weights_storage_path,weights_url,best_metrics,device,base_model")
           .order("created_at", { ascending: false })
           .limit(1),
         supabase
@@ -520,8 +520,11 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
         supabase
           .from("reference_images")
+          .select("id", { count: "exact", head: true }),
+        supabase
+          .from("datasets")
           .select("id", { count: "exact", head: true })
-          .eq("dataset_id", DEFAULT_DRIVE_FOLDER_ID),
+          .like("id", "kaggle-%"),
       ]);
 
       const latestRun = runs?.[0] ?? null;
@@ -538,8 +541,11 @@ Deno.serve(async (req: Request) => {
           service_account_configured: false,
           api_key_configured: Boolean(Deno.env.get("GOOGLE_DRIVE_API_KEY")),
         },
+        kaggle_configured: Boolean(Deno.env.get("KAGGLE_API_TOKEN")),
+        kaggle_datasets_count: kaggleDsCount ?? 0,
         trained_weights_ready: weightsReady,
         active_weights: weightsReady ? latestRun?.weights_storage_path || "roomfit_best.pt" : null,
+        latest_run: latestRun,
         reference_dataset: ds,
         reference_images_count: refCount ?? 0,
       });
@@ -889,33 +895,145 @@ Deno.serve(async (req: Request) => {
       const file = form.get("file");
       if (!(file instanceof File)) return errorResponse("Missing weights file.", 400);
       const buf = new Uint8Array(await file.arrayBuffer());
-      const storagePath = `${DEFAULT_DRIVE_FOLDER_ID}/${file.name || "roomfit_best.pt"}`;
+      const datasetId = String(form.get("dataset_id") || DEFAULT_DRIVE_FOLDER_ID);
+      const storagePath = `${datasetId}/${file.name || "roomfit_best.pt"}`;
+      const contentType = (file.name || "").endsWith(".json") ? "application/json" : "application/octet-stream";
       const { error: upErr } = await supabase.storage
         .from("roomfit-models")
-        .upload(storagePath, buf, { contentType: "application/octet-stream", upsert: true });
+        .upload(storagePath, buf, { contentType, upsert: true });
       if (upErr) return errorResponse(upErr.message, 500);
       const { data: pub } = supabase.storage.from("roomfit-models").getPublicUrl(storagePath);
-      const runId = `weights-${Date.now()}`;
-      await supabase.from("training_runs").upsert({
-        id: runId,
-        dataset_id: DEFAULT_DRIVE_FOLDER_ID,
-        status: "completed",
-        epochs: 50,
-        current_epoch: 50,
-        imgsz: 640,
-        batch_size: 16,
-        base_model: "yolov8n.pt",
-        device: "uploaded",
-        weights_storage_path: storagePath,
-        weights_url: pub.publicUrl,
-        finished_at: new Date().toISOString(),
-      });
+      const skipRunInsert = String(form.get("skip_run") || "") === "1";
+      const runId = String(form.get("run_id") || `weights-${Date.now()}`);
+      if (!skipRunInsert) {
+        await supabase.from("training_runs").upsert({
+          id: runId,
+          dataset_id: datasetId,
+          status: "completed",
+          epochs: Number(form.get("epochs") || 50),
+          current_epoch: Number(form.get("epochs") || 50),
+          imgsz: Number(form.get("imgsz") || 640),
+          batch_size: Number(form.get("batch_size") || 16),
+          base_model: String(form.get("base_model") || "yolov8n.pt"),
+          device: String(form.get("device") || "uploaded"),
+          weights_storage_path: storagePath,
+          weights_url: pub.publicUrl,
+          finished_at: new Date().toISOString(),
+        });
+      }
       return jsonResponse({
         message: `Uploaded ${file.name} to Supabase Storage`,
         weights_path: storagePath,
         weights_url: pub.publicUrl,
         run_id: runId,
       });
+    }
+
+    // 5b. Kaggle Datasets & Trained Reference Models
+    if (req.method === "GET" && path === "/api/kaggle/models") {
+      const [{ data: dsRows }, { data: runRows }] = await Promise.all([
+        supabase.from("datasets").select("*").like("id", "kaggle-%").order("updated_at", { ascending: false }),
+        supabase.from("training_runs").select("*").order("created_at", { ascending: false }).limit(12),
+      ]);
+      const priorsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-5datasets/kaggle_floorplan_priors.json");
+      const stylePub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
+      return jsonResponse({
+        datasets: dsRows ?? [],
+        training_runs: runRows ?? [],
+        models: {
+          floorplan_priors_url: priorsPub.data.publicUrl,
+          style_classifier_url: stylePub.data.publicUrl,
+        },
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/kaggle/upload-reference") {
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!(file instanceof File)) return errorResponse("Missing image file.", 400);
+      const datasetId = String(form.get("dataset_id") || "kaggle-custom");
+      const refId = String(form.get("drive_file_id") || `${datasetId}-${file.name}`);
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const storagePath = `${datasetId}/${file.name}`;
+      const { error: upErr } = await supabase.storage
+        .from("roomfit-reference-images")
+        .upload(storagePath, buf, { contentType: file.type || "image/jpeg", upsert: true });
+      if (upErr) return errorResponse(upErr.message, 500);
+      const { data: pub } = supabase.storage.from("roomfit-reference-images").getPublicUrl(storagePath);
+
+      let paletteHex: string[] = [];
+      let spatialSig: Record<string, unknown> = {};
+      try { paletteHex = JSON.parse(String(form.get("palette_hex") || "[]")); } catch { /* ignore */ }
+      try { spatialSig = JSON.parse(String(form.get("spatial_signature") || "{}")); } catch { /* ignore */ }
+
+      await supabase.from("reference_images").upsert({
+        dataset_id: datasetId,
+        drive_file_id: refId,
+        file_name: file.name,
+        mime_type: file.type || "image/jpeg",
+        size_bytes: buf.byteLength,
+        storage_path: storagePath,
+        public_url: pub.publicUrl,
+        movement_id: form.get("movement_id") ? String(form.get("movement_id")) : null,
+        layout_archetype: form.get("layout_archetype") ? String(form.get("layout_archetype")) : null,
+        palette_hex: paletteHex,
+        spatial_signature: spatialSig,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "drive_file_id" });
+
+      return jsonResponse({ ok: true, public_url: pub.publicUrl, storage_path: storagePath });
+    }
+
+    if (req.method === "POST" && path === "/api/kaggle/inspect") {
+      const body = await req.json();
+      const slugMatch = String(body.slug || "").match(/(?:kaggle\.com\/datasets\/)?([a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+)/);
+      if (!slugMatch) return errorResponse("Provide a valid Kaggle dataset slug (owner/dataset) or URL.", 400);
+      const slug = slugMatch[1];
+      const token = Deno.env.get("KAGGLE_API_TOKEN") || String(body.kaggle_token || "").trim();
+      if (!token) return errorResponse("KAGGLE_API_TOKEN secret is not set on Supabase Edge Function.", 400);
+
+      const listRes = await fetch(`https://www.kaggle.com/api/v1/datasets/list/${slug}?pageSize=60`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!listRes.ok) return errorResponse(`Kaggle API returned ${listRes.status} for ${slug}.`, 400);
+      const data = await listRes.json();
+      const files = (data.datasetFiles || []) as Array<{ name: string; totalBytes?: number }>;
+      return jsonResponse({
+        slug,
+        sample_count: files.length,
+        has_more: Boolean(data.nextPageToken),
+        files: files.slice(0, 30),
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/kaggle/classify-style") {
+      const body = await req.json();
+      const rawVec = Array.isArray(body.feature_vector) ? (body.feature_vector as number[]) : [];
+      if (rawVec.length < 8) return errorResponse("Provide feature_vector from uploaded room image.", 400);
+      const clsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
+      const clsRes = await fetch(clsPub.data.publicUrl);
+      if (!clsRes.ok) return errorResponse("Trained Kaggle style classifier weights not found yet.", 404);
+      const model = (await clsRes.json()) as {
+        feature_mean?: number[];
+        feature_std?: number[];
+        centroids: Array<{ style_id: string; style_name: string; centroid: number[]; sample_count: number }>;
+      };
+
+      const vec = model.feature_mean && model.feature_std
+        ? rawVec.map((v, i) => (v - (model.feature_mean?.[i] ?? 0)) / Math.max(1e-4, model.feature_std?.[i] ?? 1))
+        : rawVec;
+
+      const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] ?? 0), 0);
+      const norm = (a: number[]) => Math.sqrt(dot(a, a)) || 1;
+      const vn = norm(vec);
+      const scored = model.centroids
+        .map((c) => {
+          const sim = dot(vec, c.centroid) / (vn * norm(c.centroid));
+          return { style_id: c.style_id, style_name: c.style_name, similarity: Number(sim.toFixed(4)), sample_count: c.sample_count };
+        })
+        .sort((a, b) => b.similarity - a.similarity);
+
+      return jsonResponse({ top_match: scored[0], top_3: scored.slice(0, 3) });
     }
 
     // Fetch AutoCAD (.dxf / .svg / .dwg) or floor-plan image directly from a remote URL
@@ -1006,23 +1124,25 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
         supabase
           .from("training_runs")
-          .select("weights_storage_path")
+          .select("weights_storage_path,weights_url,best_metrics,base_model")
           .eq("status", "completed")
           .order("created_at", { ascending: false })
-          .limit(1),
+          .limit(3),
       ]);
 
       const activeWeights = runs?.[0]?.weights_storage_path;
+      const priorsUrl = runs?.find((r) => String(r.weights_storage_path || "").includes("priors"))?.weights_url;
       const topMovement =
         (ds?.learned_summary as { top_movements?: Array<{ movement_id: string }> } | null)?.top_movements?.[0]
-          ?.movement_id || "scandinavian-modern";
+          ?.movement_id || "scandinavian";
 
-      // Return stored upload URL & trained context without forcing static Nordic preset detections
+      // Return stored upload URL & trained Kaggle/Drive context without forcing static Nordic preset detections
       return jsonResponse({
         image_width: 0,
         image_height: 0,
         recommended_movement_id: topMovement,
         model_source: activeWeights ? `supabase_weights (${activeWeights})` : "supabase_storage_sync",
+        kaggle_priors_url: priorsUrl || null,
         saved_image_path: pubUpload.publicUrl,
         detections: [],
       });

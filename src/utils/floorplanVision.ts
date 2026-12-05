@@ -296,3 +296,82 @@ export async function analyzeFloorplanImage(
     model_source: 'client_vision_cad',
   };
 }
+
+/**
+ * Computes the 24-D visual feature vector (16 HSV histogram bins + RGB/sat/brightness/warmth +
+ * open-center ratio + left-right symmetry) compatible with Kaggle style classifier weights.
+ */
+export async function extractStyleFeatureVector(dataUrl: string): Promise<number[]> {
+  const img = await loadImage(dataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+  ctx.drawImage(img, 0, 0, 128, 128);
+  const { data } = ctx.getImageData(0, 0, 128, 128);
+
+  const n = 128 * 128;
+  let sumR = 0, sumG = 0, sumB = 0, sumS = 0, sumV = 0;
+  const hsvBins = new Array(16).fill(0);
+  const gray = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const r = data[i * 4];
+    const g = data[i * 4 + 1];
+    const b = data[i * 4 + 2];
+    sumR += r / 255;
+    sumG += g / 255;
+    sumB += b / 255;
+    gray[i] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const max = Math.max(r, g, b) / 255;
+    const min = Math.min(r, g, b) / 255;
+    const d = max - min;
+    const s = max === 0 ? 0 : d / max;
+    let h = 0;
+    if (d !== 0) {
+      if (max === r / 255) h = ((g / 255 - b / 255) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g / 255) h = ((b / 255 - r / 255) / d + 2) / 6;
+      else h = ((r / 255 - g / 255) / d + 4) / 6;
+    }
+    sumS += s;
+    sumV += max;
+    const hb = Math.min(7, Math.floor(h * 8));
+    const sb = s >= 0.35 ? 1 : 0;
+    hsvBins[hb * 2 + sb]++;
+  }
+
+  let centerEdges = 0, perimEdges = 0, symDiff = 0, symCount = 0;
+  for (let y = 1; y < 127; y++) {
+    for (let x = 1; x < 127; x++) {
+      const idx = y * 128 + x;
+      const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+      const gy = Math.abs(gray[idx + 128] - gray[idx - 128]);
+      const e = gx + gy > 0.22 ? 1 : 0;
+      if (x >= 40 && x < 88 && y >= 40 && y < 88) centerEdges += e;
+      else perimEdges += e;
+      if (x < 64) {
+        symDiff += Math.abs(gray[idx] - gray[y * 128 + (127 - x)]);
+        symCount++;
+      }
+    }
+  }
+
+  const centerDensity = centerEdges / (48 * 48);
+  const perimDensity = perimEdges / (126 * 126 - 48 * 48);
+  const openCenter = Math.max(0, Math.min(1, 1 - centerDensity / Math.max(0.02, centerDensity + perimDensity)));
+  const symmetry = Math.max(0, 1 - (symDiff / Math.max(1, symCount)) * 2.2);
+  const warmth = (sumR - sumB) / n + 0.5;
+
+  return [
+    ...hsvBins.map((v) => v / n),
+    sumR / n,
+    sumG / n,
+    sumB / n,
+    sumS / n,
+    sumV / n,
+    warmth,
+    openCenter,
+    symmetry,
+  ].map((x) => Number(x.toFixed(4)));
+}

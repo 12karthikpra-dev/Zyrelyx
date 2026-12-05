@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import type { DriveAuthStatus, DriveDownloadResponse, DriveInspectResponse } from '../api/types';
+import type { DriveAuthStatus, DriveDownloadResponse, DriveInspectResponse, KaggleModelsResponse } from '../api/types';
 import { Field, TextInput } from '../app/components/Field';
 import { Pill } from '../app/components/Pill';
 import { Slab } from '../components/Slab';
@@ -17,9 +17,11 @@ export const DriveDatasets: React.FC = () => {
   const [downloadRes, setDownloadRes] = useState<DriveDownloadResponse | null>(null);
   const [busy, setBusy] = useState<'inspect' | 'download' | 'oauth' | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [kaggleData, setKaggleData] = useState<KaggleModelsResponse | null>(null);
 
   useEffect(() => {
     apiClient.getDriveAuthStatus().then(setAuth).catch(() => {});
+    apiClient.getKaggleModels().then(setKaggleData).catch(() => {});
   }, []);
 
   const handleOAuthConnect = async () => {
@@ -191,6 +193,37 @@ export const DriveDatasets: React.FC = () => {
           >
             Prepare Dataset →
           </Slab>
+        </section>
+      )}
+
+      {kaggleData && kaggleData.datasets.length > 0 && (
+        <section className="rf-lab-card p-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-[17px] font-bold text-lab-text">
+                Kaggle Training Datasets in Supabase ({kaggleData.datasets.length})
+              </h2>
+              <p className="font-mono text-[11px] text-lab-muted">
+                Empirical floorplan priors + 17-style visual feature classifier synced across Kaggle collections.
+              </p>
+            </div>
+            <Pill tone="lab" variant="good">Models Active</Pill>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {kaggleData.datasets.map((ds) => (
+              <div key={ds.id} className="p-3 rounded-[6px] border border-lab-line flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-mono text-[13px] font-bold text-lab-text truncate">{ds.id}</p>
+                  <p className="font-mono text-[11px] text-lab-muted">
+                    {ds.image_count.toLocaleString()} files · {ds.has_labels ? ds.label_format : 'reference visuals'}
+                  </p>
+                </div>
+                <Pill tone="lab" variant={ds.has_labels ? 'good' : 'info'}>
+                  {ds.has_labels ? 'Labeled' : 'Reference'}
+                </Pill>
+              </div>
+            ))}
+          </div>
         </section>
       )}
     </div>

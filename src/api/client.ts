@@ -8,6 +8,7 @@ import type {
   DriveInspectResponse,
   HealthResponse,
   InferResponse,
+  KaggleModelsResponse,
   PrepareDatasetResponse,
   TrainingRun,
 } from './types';
@@ -216,4 +217,33 @@ export const apiClient = {
     fd.append('file', file);
     return requestJson('/api/train/upload-weights', { method: 'POST', body: fd });
   },
+
+  getKaggleModels: (): Promise<KaggleModelsResponse> =>
+    requestJson('/api/kaggle/models'),
+
+  inspectKaggleDataset: (slug: string): Promise<{
+    slug: string;
+    sample_count: number;
+    has_more: boolean;
+    files: Array<{ name: string; totalBytes?: number }>;
+  }> =>
+    requestJson('/api/kaggle/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug }),
+    }),
+
+  classifyImageStyle: (
+    feature_vector: number[],
+    signal?: AbortSignal
+  ): Promise<{
+    top_match?: { style_id: string; style_name: string; similarity: number };
+    top_3?: Array<{ style_id: string; style_name: string; similarity: number }>;
+  }> =>
+    requestJson('/api/kaggle/classify-style', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feature_vector }),
+      signal,
+    }),
 };

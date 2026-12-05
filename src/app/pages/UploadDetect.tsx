@@ -9,7 +9,7 @@ import {
   parseDxfContent,
   parseSvgCadContent,
 } from '../../utils/autocadParser';
-import { analyzeFloorplanImage } from '../../utils/floorplanVision';
+import { analyzeFloorplanImage, extractStyleFeatureVector } from '../../utils/floorplanVision';
 import { useStudioSession } from '../StudioSessionContext';
 import { ModelBadge } from '../components/ModelBadge';
 import { DashboardIcon } from '../components/DashboardIcon';
@@ -187,29 +187,41 @@ export const UploadDetect: React.FC = () => {
         return;
       }
 
-      // Image floor plan / AutoCAD plot export: run real CV image geometry extraction + optional backend YOLO merge
+      // Image floor plan / AutoCAD plot export: run real CV image geometry + Kaggle style classifier + optional backend YOLO merge
       const dataUrl = await readFileDataUrl(file);
+      const styleVec = await extractStyleFeatureVector(dataUrl).catch(() => []);
 
-      const [clientVision, serverInfer] = await Promise.all([
+      const [clientVision, serverInfer, stylePred] = await Promise.all([
         analyzeFloorplanImage(dataUrl, dimOpts),
         apiClient.inferFloorplan(file, controller.signal).catch(() => null),
+        styleVec.length >= 8
+          ? apiClient.classifyImageStyle(styleVec, controller.signal).catch(() => null)
+          : Promise.resolve(null),
       ]);
+
+      const detectedStyleId =
+        stylePred?.top_match?.style_id || serverInfer?.recommended_movement_id;
 
       // Use real server YOLO detections if trained YOLO returned non-empty detections, otherwise real client CV
       const finalInfer =
         serverInfer && serverInfer.detections && serverInfer.detections.length > 0
           ? {
               ...serverInfer,
+              recommended_movement_id: detectedStyleId,
               dimensions_m:
                 serverInfer.dimensions_m ?? clientVision.dimensions_m,
             }
           : {
               ...clientVision,
               saved_image_path: serverInfer?.saved_image_path,
-              recommended_movement_id: serverInfer?.recommended_movement_id,
+              recommended_movement_id: detectedStyleId,
             };
 
-      await applyExtractedPlan(file.name, dataUrl, finalInfer);
+      const styleSummary = stylePred?.top_match
+        ? `${finalInfer.dimensions_m?.widthM ?? 4.8}×${finalInfer.dimensions_m?.lengthM ?? 3.9}m · AI detected ${finalInfer.detections?.length ?? 0} objects · Kaggle style match: ${stylePred.top_match.style_name} (${Math.round(stylePred.top_match.similarity * 100)}%)`
+        : undefined;
+
+      await applyExtractedPlan(file.name, dataUrl, finalInfer, styleSummary);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
         pushToast({ title: 'Scan cancelled', tone: 'info' });
