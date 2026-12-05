@@ -1,0 +1,458 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { apiClient } from '../../api/client';
+import {
+  buildLocalFallbackLayouts,
+  fromBackendLayout,
+  toBackendItems,
+  toBackendOpenings,
+} from '../../api/adapters';
+import { usePrefersReducedMotion } from '../../components/HandDrawn';
+import { RoomCanvas } from '../../components/RoomCanvas';
+import { Slab } from '../../components/Slab';
+import { useProject } from '../../context/ProjectContext';
+import type { LayoutOption } from '../../types/roomfit';
+import { useStudioSession } from '../StudioSessionContext';
+import { Modal } from '../components/Modal';
+import { Pill } from '../components/Pill';
+import { PixelGuide } from '../components/PixelGuide';
+import { Segmented } from '../components/Segmented';
+import { SheetSkeleton } from '../components/Skeleton';
+import { useToast } from '../components/Toast';
+import { useStageReveals } from '../motion/reveals';
+import { useTransition } from '../motion/TransitionProvider';
+import { Magnetic } from '../stage/Magnetic';
+
+type SortKey = 'total' | 'movement' | 'light' | 'space';
+
+const CountUp: React.FC<{ target: number; durationMs?: number }> = ({
+  target,
+  durationMs = 600,
+}) => {
+  const reduced = usePrefersReducedMotion();
+  const [val, setVal] = useState(reduced ? target : 0);
+
+  useEffect(() => {
+    if (reduced) {
+      setVal(target);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVal(Math.round(target * eased));
+      if (t < 1) raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [durationMs, reduced, target]);
+
+  return <span className="tabular-nums">{val}</span>;
+};
+
+export const Layouts: React.FC = () => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const { id } = useParams<{ id: string }>();
+  const { state, selectedMovement, setGeneratedLayouts, selectLayout } = useProject();
+  const { projectId, healthStatus } = useStudioSession();
+  const { go } = useTransition();
+  const { pushToast } = useToast();
+
+  const activeId = id || projectId;
+  const abortRef = useRef<AbortController | null>(null);
+
+  const [sortBy, setSortBy] = useState<SortKey>('total');
+  const [loading, setLoading] = useState(false);
+  const [solverSource, setSolverSource] = useState<'backend' | 'local'>(
+    healthStatus === 'online' ? 'backend' : 'local',
+  );
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+
+  useStageReveals(stageRef, `layouts-${loading}`);
+
+  const runGenerate = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+
+    const included = state.detectedItems.filter((d) => d.included);
+    try {
+      const res = await apiClient.generateLayouts(
+        {
+          detected_items: toBackendItems(included),
+          dimensions: {
+            width: state.dimensions.widthM,
+            length: state.dimensions.lengthM,
+            height: state.dimensions.heightM,
+          },
+          openings: toBackendOpenings(state.openings, state.dimensions),
+          movement_bias: selectedMovement.metricBias as Record<string, number> | undefined,
+        },
+        ctrl.signal,
+      );
+      if (res.layouts?.length) {
+        const mapped = res.layouts.map((l) =>
+          fromBackendLayout(
+            l,
+            state.dimensions,
+            state.openings,
+            selectedMovement.metricBias,
+          ),
+        );
+        setGeneratedLayouts(mapped);
+        setSolverSource('backend');
+        pushToast({ title: 'Generated 4 layouts via OR-Tools', tone: 'good' });
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        const fallback = buildLocalFallbackLayouts(
+          included.map((d) => ({
+            id: d.id,
+            catalogId: d.catalogId,
+            name: d.name,
+            category: d.category,
+            widthM: d.widthM,
+            depthM: d.depthM,
+            heightM: d.heightM,
+            shape: 'chair',
+            colorRole: 'primary',
+            x: d.x,
+            y: d.y,
+            rotation: d.rotation,
+          })),
+          state.dimensions,
+          state.openings,
+          selectedMovement.metricBias,
+        );
+        setGeneratedLayouts(fallback);
+        setSolverSource('local');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    pushToast,
+    selectedMovement.metricBias,
+    setGeneratedLayouts,
+    state.detectedItems,
+    state.dimensions,
+    state.openings,
+  ]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const sortedLayouts = useMemo(() => {
+    return [...state.layouts].sort((a, b) => b.metrics[sortBy] - a.metrics[sortBy]);
+  }, [sortBy, state.layouts]);
+
+  const toggleCompare = (layoutId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(layoutId)) return prev.filter((x) => x !== layoutId);
+      if (prev.length >= 3) {
+        pushToast({ title: 'Compare supports up to 3 layouts', tone: 'info' });
+        return prev;
+      }
+      return [...prev, layoutId];
+    });
+  };
+
+  const comparedLayouts: LayoutOption[] = useMemo(
+    () => state.layouts.filter((l) => compareIds.includes(l.id)),
+    [compareIds, state.layouts],
+  );
+
+  const chooseLayout = (layoutId: string) => {
+    selectLayout(layoutId);
+    go(`/app/${activeId}/editor`, 'forward');
+  };
+
+  return (
+    <div ref={stageRef} className="h-full flex flex-col justify-between gap-3 overflow-hidden relative">
+      {/* Header Row on Teal Desk */}
+      <div className="flex flex-wrap items-end justify-between gap-3 px-1 shrink-0">
+        <div>
+          <p className="font-slab text-[10px] uppercase tracking-[0.08em] text-app-line opacity-80">
+            Step 3 of 5 · Spatial Options
+          </p>
+          <div className="overflow-hidden">
+            <h1 data-reveal="line" className="rf-v2-title">
+              LAYOUT OPTIONS.
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Pill variant={solverSource === 'backend' ? 'good' : 'info'} dot>
+            {solverSource === 'backend' ? 'OR-Tools solver' : 'Local preset solver'}
+          </Pill>
+
+          <Segmented<SortKey>
+            ariaLabel="Sort layouts by metric"
+            size="sm"
+            value={sortBy}
+            onChange={setSortBy}
+            options={[
+              { value: 'total', label: 'Overall' },
+              { value: 'movement', label: 'Movement' },
+              { value: 'light', label: 'Light' },
+              { value: 'space', label: 'Space' },
+            ]}
+          />
+
+          <Slab variant="secondary" size="sm" onClick={runGenerate} disabled={loading}>
+            {loading ? 'Solving…' : '↻ Regenerate'}
+          </Slab>
+        </div>
+      </div>
+
+      {/* 4 Cream Sheets in ONE Row on Desktop */}
+      <div className="flex-1 min-h-0 flex flex-col justify-center">
+        {loading ? (
+          <div className="flex flex-col gap-4">
+            <div className="rf-app-card p-3.5 flex items-center justify-between gap-4">
+              <PixelGuide
+                pose="think"
+                size={48}
+                caption="Solving clearances, door swings, and window daylight corridors…"
+              />
+              <Slab variant="secondary" size="sm" onClick={() => abortRef.current?.abort()}>
+                Cancel
+              </Slab>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <SheetSkeleton />
+              <SheetSkeleton />
+              <SheetSkeleton />
+              <SheetSkeleton />
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 h-full max-h-[540px]">
+            {sortedLayouts.map((layout, idx) => {
+              const isSelected = layout.id === state.selectedLayoutId;
+              const isCompared = compareIds.includes(layout.id);
+              const badgeVariant =
+                layout.metrics.total >= 88
+                  ? 'good'
+                  : layout.metrics.total >= 75
+                  ? 'sun'
+                  : 'bad';
+
+              return (
+                <article
+                  key={layout.id}
+                  data-reveal="clip"
+                  className="rf-app-sheet-card relative p-3.5 flex flex-col justify-between gap-2.5 overflow-hidden transition-all duration-150 hover:-translate-y-1 hover:shadow-[8px_8px_0_rgba(31,36,32,0.26)]"
+                >
+                  {/* Sun Top Bar when selected */}
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-1.5"
+                      style={{ backgroundColor: 'var(--rf-sun)' }}
+                    />
+                  )}
+
+                  {/* Top metadata */}
+                  <div className="flex items-start justify-between gap-2 pt-1">
+                    <div className="min-w-0">
+                      <span className="font-slab text-[10px] uppercase text-app-muted block">
+                        Option 0{idx + 1}
+                      </span>
+                      <h2 className="font-display text-[17px] font-bold text-app-line truncate">
+                        {layout.name}
+                      </h2>
+                    </div>
+
+                    <div className="flex flex-col items-end shrink-0">
+                      <span className="font-mono text-[18px] font-bold text-app-line leading-none">
+                        <CountUp target={layout.metrics.total} />
+                      </span>
+                      <Pill variant={badgeVariant} className="mt-1">
+                        {layout.metrics.badge}
+                      </Pill>
+                    </div>
+                  </div>
+
+                  {/* Plan Canvas */}
+                  <button
+                    type="button"
+                    data-cursor="OPEN"
+                    onClick={() => chooseLayout(layout.id)}
+                    className="group relative flex-1 min-h-[150px] rounded-[6px] border-[1.5px] border-rf-ink overflow-hidden bg-rf-white cursor-pointer text-left"
+                  >
+                    <RoomCanvas
+                      dimensions={state.dimensions}
+                      openings={state.openings}
+                      items={layout.items}
+                      movement={selectedMovement}
+                      viewMode="2d"
+                      interactive={false}
+                    />
+                    {/* Hover blur + dark eye OPEN badge (Section 6.2) */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 font-slab text-[11px] uppercase text-rf-cream tracking-[0.08em]"
+                      style={{ backgroundColor: 'color-mix(in srgb, var(--rf-ink) 55%, transparent)' }}
+                    >
+                      OPEN IN EDITOR →
+                    </span>
+                  </button>
+
+                  {/* Metrics Row */}
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
+                    <div className="p-1.5 rounded-[4px] border border-rf-ink bg-rf-white flex flex-col items-center">
+                      <span className="text-app-muted">MOVE</span>
+                      <strong className="text-[12px] text-app-line">
+                        <CountUp target={layout.metrics.movement} />
+                      </strong>
+                    </div>
+                    <div className="p-1.5 rounded-[4px] border border-rf-ink bg-rf-white flex flex-col items-center">
+                      <span className="text-app-muted">LIGHT</span>
+                      <strong className="text-[12px] text-app-line">
+                        <CountUp target={layout.metrics.light} />
+                      </strong>
+                    </div>
+                    <div className="p-1.5 rounded-[4px] border border-rf-ink bg-rf-white flex flex-col items-center">
+                      <span className="text-app-muted">SPACE</span>
+                      <strong className="text-[12px] text-app-line">
+                        <CountUp target={layout.metrics.space} />
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-rf-sage">
+                    <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-app-line cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isCompared}
+                        onChange={() => toggleCompare(layout.id)}
+                        className="w-3.5 h-3.5 accent-rf-forest cursor-pointer"
+                      />
+                      <span>Compare</span>
+                    </label>
+
+                    <Magnetic>
+                      <Slab
+                        variant={isSelected ? 'primary' : 'secondary'}
+                        size="sm"
+                        data-cursor="OPEN"
+                        onClick={() => chooseLayout(layout.id)}
+                      >
+                        Edit →
+                      </Slab>
+                    </Magnetic>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Bar / Solid Slide-Up Compare Tray */}
+      <div className="h-[44px] shrink-0 flex items-center justify-between px-1">
+        {compareIds.length > 0 ? (
+          <div className="rf-app-sheet-white px-4 py-1.5 flex items-center gap-3 mx-auto">
+            <span className="font-mono text-[11px] font-bold text-app-line">
+              {compareIds.length} selected for comparison
+            </span>
+            <Slab variant="secondary" size="sm" onClick={() => setCompareIds([])}>
+              Clear
+            </Slab>
+            <Slab
+              variant="primary"
+              size="sm"
+              disabled={compareIds.length < 2}
+              onClick={() => setCompareOpen(true)}
+            >
+              Compare side-by-side
+            </Slab>
+          </div>
+        ) : (
+          <p className="font-mono text-[11px] text-app-line opacity-80">
+            Select any two options to compare movement, daylight, and coverage side by side.
+          </p>
+        )}
+      </div>
+
+      {/* Side-by-Side Comparison Modal */}
+      <Modal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        title="Compare Layouts"
+        subtitle="Ergonomic deltas relative to your first selected option"
+        maxWidthClass="max-w-[900px]"
+      >
+        {comparedLayouts.length >= 2 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {comparedLayouts.map((layout, idx) => {
+              const base = comparedLayouts[0].metrics;
+              const delta = (key: SortKey) => {
+                if (idx === 0) return null;
+                const diff = layout.metrics[key] - base[key];
+                if (diff === 0) return <span className="text-app-muted">0</span>;
+                return (
+                  <span style={{ color: diff > 0 ? 'var(--rf-forest)' : 'var(--rf-brick)' }}>
+                    {diff > 0 ? `▲ +${diff}` : `▼ ${diff}`}
+                  </span>
+                );
+              };
+
+              return (
+                <div
+                  key={layout.id}
+                  className="p-3 rounded-[6px] border-2 border-rf-ink bg-rf-panel flex flex-col gap-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-[15px] font-bold text-app-line">
+                      {layout.name}
+                    </h3>
+                    <Pill variant="sun">{layout.metrics.total}/100</Pill>
+                  </div>
+                  <div className="h-[145px] rounded-[4px] border border-rf-ink overflow-hidden bg-rf-white">
+                    <RoomCanvas
+                      dimensions={state.dimensions}
+                      openings={state.openings}
+                      items={layout.items}
+                      movement={selectedMovement}
+                      viewMode="2d"
+                      interactive={false}
+                    />
+                  </div>
+                  <div className="font-mono text-[11px] flex flex-col gap-1">
+                    {(['movement', 'light', 'space'] as const).map((k) => (
+                      <div key={k} className="flex items-center justify-between">
+                        <span className="capitalize text-app-muted">{k}</span>
+                        <span className="font-bold text-app-line flex items-center gap-1.5">
+                          {layout.metrics[k]} {delta(k)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <Slab
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setCompareOpen(false);
+                      chooseLayout(layout.id);
+                    }}
+                  >
+                    Use this layout →
+                  </Slab>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+};

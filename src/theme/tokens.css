@@ -1,0 +1,125 @@
+:root {
+  /* Abeto-led core world palette (Section 2) */
+  --rf-sea:        #6DCABB;
+  --rf-sea-light:  #B1DFCB;
+  --rf-sea-deep:   #4F8F8B;
+  --rf-cream:      #EBF2E2;
+  --rf-sage:       #A0A898;
+  --rf-forest:     #366347;
+  --rf-leaf:       #62A886;
+  --rf-sun:        #EDD35D;
+  --rf-sun-edge:   #C99A3A;
+  --rf-brick:      #C0483B;
+  --rf-orange:     #E8895A;
+  --rf-ink:        #1F2420;
+  --rf-white:      #FFFFFF;
+
+  /* studio surfaces */
+  --rf-paper:      #F3F7EC;
+  --rf-paper-grid: #D9E6D6;
+
+  /* About v3 derived tokens */
+  --rf-about-bg:      #C4E6DA;
+  --rf-about-bg-deep: #A7DACB;
+  --rf-about-card:    rgba(255, 255, 255, 0.38);
+
+  /* semantic aliases used across studio & ThemeProvider */
+  --rf-bg:         var(--rf-paper);
+  --rf-bg-alt:     var(--rf-cream);
+  --rf-surface:    var(--rf-white);
+  --rf-ink-muted:  #4A544E;
+  --rf-line:       var(--rf-ink);
+
+  --rf-accent:      var(--rf-forest);
+  --rf-accent-soft: var(--rf-sea-light);
+  --rf-accent-ink:  var(--rf-white);
+
+  /* ergonomics */
+  --rf-ok:       var(--rf-forest);
+  --rf-warn:     var(--rf-orange);
+  --rf-danger:   var(--rf-brick);
+  --rf-daylight: var(--rf-sun);
+
+  /* shape + line */
+  --rf-radius-sm: 4px;
+  --rf-radius-md: 8px;
+  --rf-radius-lg: 14px;
+  --rf-hairline:  2px;
+  --rf-line-style: solid;
+
+  /* type */
+  --rf-font-body:      "Inter", system-ui, sans-serif;
+  --rf-font-mono:      "JetBrains Mono", ui-monospace, monospace;
+  --rf-font-display:   "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --rf-font-slab:      "Silkscreen", "JetBrains Mono", monospace;
+
+  /* motion */
+  --rf-ease-out:   cubic-bezier(.2, .8, .2, 1);
+  --rf-ease-inout: cubic-bezier(.65, 0, .35, 1);
+  --rf-dur-fast:   140ms;
+  --rf-dur-base:   300ms;
+  --rf-dur-slow:   800ms;
+}
+
+.rf-theme-transition {
+  transition:
+    background-color var(--rf-dur-base) var(--rf-ease-inout),
+    color var(--rf-dur-base) var(--rf-ease-inout),
+    border-color var(--rf-dur-base) var(--rf-ease-inout);
+}
+
+/* Clear glass-like studio backdrop (no grid lines) */
+.rf-graph-paper {
+  background-color: var(--rf-paper);
+  background-image:
+    radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--rf-sea-light) 48%, transparent), transparent 46%),
+    radial-gradient(circle at 86% 22%, color-mix(in srgb, var(--rf-sun) 18%, transparent), transparent 42%),
+    radial-gradient(circle at 75% 84%, color-mix(in srgb, var(--rf-sea) 22%, transparent), transparent 48%),
+    linear-gradient(135deg, color-mix(in srgb, var(--rf-white) 72%, transparent), color-mix(in srgb, var(--rf-cream) 45%, transparent));
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+}
+
+/* Drafting ink-outlined sheet */
+.rf-sheet {
+  background-color: var(--rf-surface);
+  border: var(--rf-hairline) var(--rf-line-style) var(--rf-ink);
+  border-radius: var(--rf-radius-md);
+}
+
+/* Demoted glass: ONLY for floating canvas toolbars, selection pill, modals/command palette, and toasts */
+.glass-floating {
+  background: color-mix(in srgb, var(--rf-surface) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border: 2px solid var(--rf-ink);
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--rf-ink) 12%, transparent);
+}
+
+.glass-dark-toast {
+  background: var(--rf-ink);
+  color: var(--rf-cream);
+  border: 2px solid var(--rf-ink);
+  box-shadow: 0 6px 0 rgba(31, 36, 32, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-theme-transition {
+    transition: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .rf-graph-paper {
+    background-image: none !important;
+    background-color: #ffffff !important;
+  }
+  .glass-floating,
+  .glass-dark-toast {
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+}

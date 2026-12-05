@@ -1,0 +1,633 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { ROOMFIT_CLASSES, type RoomfitClass } from '../../api/types';
+import { apiClient } from '../../api/client';
+import {
+  buildLocalFallbackLayouts,
+  projectToBackendRecord,
+  toBackendItems,
+  toBackendOpenings,
+} from '../../api/adapters';
+import { Slab } from '../../components/Slab';
+import { useProject } from '../../context/ProjectContext';
+import type { DetectedItem, FurnitureCategory } from '../../types/roomfit';
+import { useStudioSession } from '../StudioSessionContext';
+import { CLASS_META } from '../classMeta';
+import { SelectInput, TextInput } from '../components/Field';
+import { Pill } from '../components/Pill';
+import { Segmented } from '../components/Segmented';
+import { Slider } from '../components/Slider';
+import { useToast } from '../components/Toast';
+import { useStageReveals } from '../motion/reveals';
+import { useTransition } from '../motion/TransitionProvider';
+import { Magnetic } from '../stage/Magnetic';
+
+type FixTool = 'select' | 'add-box' | 'delete' | 'reclass' | 'scale';
+
+function mapDetectedToClass(it: DetectedItem): RoomfitClass {
+  const id = it.catalogId.toLowerCase();
+  if (id.includes('bed') || id.includes('daybed')) return 'bed';
+  if (id.includes('sofa')) return 'sofa';
+  if (id.includes('desk')) return 'desk';
+  if (id.includes('table')) return 'table';
+  if (id.includes('wardrobe') || id.includes('shelf')) return 'wardrobe';
+  return 'chair';
+}
+
+function classToCatalog(cls: RoomfitClass): { catalogId: string; category: FurnitureCategory; name: string } {
+  switch (cls) {
+    case 'bed':
+      return { catalogId: 'queen-bed', category: 'Beds', name: 'Bed' };
+    case 'sofa':
+      return { catalogId: 'sofa-3', category: 'Seating', name: 'Sofa' };
+    case 'desk':
+      return { catalogId: 'oak-desk', category: 'Tables', name: 'Desk' };
+    case 'table':
+      return { catalogId: 'coffee-table', category: 'Tables', name: 'Table' };
+    case 'wardrobe':
+      return { catalogId: 'wardrobe', category: 'Storage', name: 'Wardrobe' };
+    default:
+      return { catalogId: 'lounge-chair', category: 'Seating', name: 'Chair' };
+  }
+}
+
+const ROWS_PER_PAGE = 8;
+
+export const Review: React.FC = () => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const { id } = useParams<{ id: string }>();
+  const {
+    state,
+    selectedMovement,
+    updateDimensions,
+    toggleDetectedItem,
+    addCustomDetectedItem,
+    setReviewGeometry,
+    setGeneratedLayouts,
+    generateLayouts,
+  } = useProject();
+  const { projectId, setSaveStatus } = useStudioSession();
+  const { go } = useTransition();
+  const { pushToast } = useToast();
+
+  const activeId = id || projectId;
+
+  const [tool, setTool] = useState<FixTool>('select');
+  const [activeClass, setActiveClass] = useState<RoomfitClass>('sofa');
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>(
+    state.detectedItems[0]?.id ?? null,
+  );
+  const [generating, setGenerating] = useState(false);
+  const [schedulePage, setSchedulePage] = useState(0);
+
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState<FurnitureCategory>('Seating');
+  const [customW, setCustomW] = useState(0.9);
+  const [customD, setCustomD] = useState(0.8);
+
+  useStageReveals(stageRef, `review-${activeId}`);
+
+  const dims = state.dimensions;
+  const pad = 0.45;
+  const svgW = Math.max(2, dims.widthM);
+  const svgH = Math.max(2, dims.lengthM);
+
+  const selectedItem = useMemo(
+    () => state.detectedItems.find((d) => d.id === selectedBoxId) ?? null,
+    [state.detectedItems, selectedBoxId],
+  );
+
+  const totalSchedulePages = Math.max(1, Math.ceil(state.detectedItems.length / ROWS_PER_PAGE));
+  const clampedPage = Math.min(schedulePage, totalSchedulePages - 1);
+  const pageItems = state.detectedItems.slice(
+    clampedPage * ROWS_PER_PAGE,
+    clampedPage * ROWS_PER_PAGE + ROWS_PER_PAGE,
+  );
+
+  const handleCanvasClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (tool !== 'add-box') return;
+    const svg = e.currentTarget;
+    const rect = svg.getBoundingClientRect();
+    const normX = (e.clientX - rect.left) / rect.width;
+    const normY = (e.clientY - rect.top) / rect.height;
+    const rx = Number(Math.max(0.4, Math.min(dims.widthM - 0.4, normX * (svgW + pad * 2) - pad)).toFixed(2));
+    const ry = Number(Math.max(0.4, Math.min(dims.lengthM - 0.4, normY * (svgH + pad * 2) - pad)).toFixed(2));
+
+    if (activeClass === 'door' || activeClass === 'window') {
+      const wall =
+        ry < dims.lengthM * 0.2
+          ? 'top'
+          : ry > dims.lengthM * 0.8
+          ? 'bottom'
+          : rx < dims.widthM * 0.2
+          ? 'left'
+          : 'right';
+      const offsetM = Number(
+        Math.max(0.2, (wall === 'top' || wall === 'bottom' ? rx : ry) - 0.45).toFixed(2),
+      );
+      setReviewGeometry({
+        openings: [
+          ...state.openings,
+          {
+            id: `${activeClass}-${Date.now()}`,
+            kind: activeClass,
+            wall,
+            offsetM,
+            widthM: activeClass === 'door' ? 0.9 : 1.4,
+          },
+        ],
+      });
+      pushToast({ title: `Added ${activeClass} on ${wall} wall`, tone: 'good' });
+      return;
+    }
+
+    const mapped = classToCatalog(activeClass);
+    const nextItem: DetectedItem = {
+      id: `box-${Date.now()}`,
+      catalogId: mapped.catalogId,
+      name: mapped.name,
+      category: mapped.category,
+      widthM: activeClass === 'bed' ? 1.6 : activeClass === 'sofa' ? 2.0 : 0.9,
+      depthM: activeClass === 'bed' ? 2.0 : 0.85,
+      heightM: 0.85,
+      x: rx,
+      y: ry,
+      rotation: 0,
+      included: true,
+      confidence: 1,
+    };
+    setReviewGeometry({ detectedItems: [...state.detectedItems, nextItem] });
+    setSelectedBoxId(nextItem.id);
+    pushToast({ title: `Placed ${mapped.name}`, tone: 'good' });
+  };
+
+  const handleBoxClick = (e: React.MouseEvent, item: DetectedItem) => {
+    e.stopPropagation();
+    if (tool === 'delete') {
+      setReviewGeometry({
+        detectedItems: state.detectedItems.filter((d) => d.id !== item.id),
+      });
+      if (selectedBoxId === item.id) setSelectedBoxId(null);
+      pushToast({ title: `Removed ${item.name}`, tone: 'info' });
+      return;
+    }
+
+    if (tool === 'reclass') {
+      const mapped = classToCatalog(activeClass);
+      setReviewGeometry({
+        detectedItems: state.detectedItems.map((d) =>
+          d.id === item.id
+            ? { ...d, catalogId: mapped.catalogId, category: mapped.category, name: mapped.name }
+            : d,
+        ),
+      });
+      pushToast({ title: `Reclassified as ${CLASS_META[activeClass].label}`, tone: 'good' });
+    }
+
+    setSelectedBoxId(item.id);
+  };
+
+  const handleContinueToLayouts = async () => {
+    setGenerating(true);
+    setSaveStatus('saving');
+
+    const projectPayload = projectToBackendRecord(
+      activeId,
+      state.projectName,
+      state.sourceKind,
+      state.planImageUrl || null,
+      state.dimensions,
+      state.openings,
+      state.detectedItems,
+      state.selectedLayoutId,
+      state.selectedMovementId,
+      state.editorItems,
+    );
+    apiClient
+      .saveProject(projectPayload)
+      .then(() => setSaveStatus('saved'))
+      .catch(() => setSaveStatus('offline'));
+
+    try {
+      const included = state.detectedItems.filter((d) => d.included);
+      const genRes = await apiClient.generateLayouts({
+        detected_items: toBackendItems(included),
+        dimensions: { width: dims.widthM, length: dims.lengthM, height: dims.heightM },
+        openings: toBackendOpenings(state.openings, dims),
+        movement_bias: selectedMovement.metricBias as Record<string, number> | undefined,
+      });
+
+      if (genRes.layouts?.length) {
+        const localFallback = buildLocalFallbackLayouts(
+          state.editorItems,
+          dims,
+          state.openings,
+          selectedMovement.metricBias,
+        );
+        setGeneratedLayouts(localFallback);
+      } else {
+        generateLayouts();
+      }
+    } catch {
+      generateLayouts();
+    } finally {
+      setGenerating(false);
+      go(`/app/${activeId}/layouts`, 'forward');
+    }
+  };
+
+  return (
+    <div ref={stageRef} className="h-full flex flex-col gap-3 overflow-hidden">
+      {/* Header Row on Teal Desk */}
+      <div className="flex flex-wrap items-end justify-between gap-3 px-1 shrink-0">
+        <div>
+          <p className="font-slab text-[10px] uppercase tracking-[0.08em] text-app-line opacity-80">
+            Step 2 of 5 · Verify Geometry
+          </p>
+          <div className="overflow-hidden">
+            <h1 data-reveal="line" className="rf-v2-title">
+              REVIEW PLAN.
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Pill variant="info" dot>
+            Detected automatically. Please check before continuing.
+          </Pill>
+          <Magnetic>
+            <Slab
+              variant="primary"
+              size="md"
+              disabled={generating}
+              onClick={handleContinueToLayouts}
+            >
+              {generating ? 'Preparing…' : 'Generate layouts →'}
+            </Slab>
+          </Magnetic>
+        </div>
+      </div>
+
+      {/* Two-Sheet Split (65% Plan + 35% Paged Schedule/Dimensions, Zero Scroll) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-4">
+        {/* Left 65% Blueprint Sheet */}
+        <section
+          data-reveal="clip"
+          className="rf-app-sheet-card p-3.5 flex flex-col gap-2.5 min-h-0"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-rf-sage shrink-0">
+            <Segmented<FixTool>
+              ariaLabel="Review canvas tool"
+              size="sm"
+              value={tool}
+              onChange={setTool}
+              options={[
+                { value: 'select', label: 'Select' },
+                { value: 'add-box', label: 'Draw box' },
+                { value: 'delete', label: 'Delete' },
+                { value: 'reclass', label: 'Change class' },
+                { value: 'scale', label: 'Set scale' },
+              ]}
+            />
+
+            {(tool === 'add-box' || tool === 'reclass') && (
+              <SelectInput
+                aria-label="Active detection class"
+                value={activeClass}
+                onChange={(e) => setActiveClass(e.target.value as RoomfitClass)}
+                className="!min-h-[30px] !py-0.5 !text-[12px] w-[140px]"
+              >
+                {ROOMFIT_CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    [{CLASS_META[c].tag}] {CLASS_META[c].label}
+                  </option>
+                ))}
+              </SelectInput>
+            )}
+          </div>
+
+          {tool === 'scale' && (
+            <div className="p-2 rounded-[5px] border border-rf-ink bg-rf-cream flex items-center justify-between gap-2 shrink-0">
+              <p className="font-mono text-[11px] text-app-line">
+                Calibrate using known wall lengths ({dims.widthM.toFixed(1)}×{dims.lengthM.toFixed(1)}m) on the right sheet.
+              </p>
+              <Slab variant="secondary" size="sm" onClick={() => setTool('select')}>
+                Done
+              </Slab>
+            </div>
+          )}
+
+          {/* Graph-paper SVG stage */}
+          <div className="flex-1 min-h-0 rounded-[6px] border-[1.5px] border-rf-ink overflow-hidden rf-app-graph-paper flex items-center justify-center p-2">
+            <svg
+              viewBox={`${-pad} ${-pad} ${svgW + pad * 2} ${svgH + pad * 2}`}
+              onClick={handleCanvasClick}
+              className="w-full h-full max-h-full select-none cursor-crosshair"
+            >
+              {state.planImageUrl && (
+                <image
+                  href={state.planImageUrl}
+                  x={0}
+                  y={0}
+                  width={svgW}
+                  height={svgH}
+                  preserveAspectRatio="none"
+                  opacity={0.28}
+                />
+              )}
+
+              <rect
+                x={0}
+                y={0}
+                width={svgW}
+                height={svgH}
+                fill="color-mix(in srgb, var(--rf-white) 72%, transparent)"
+                stroke={CLASS_META.wall.colorVar}
+                strokeWidth={0.14}
+              />
+
+              <text
+                x={svgW / 2}
+                y={-0.16}
+                textAnchor="middle"
+                fontSize={0.22}
+                fontFamily="var(--rf-font-mono)"
+                fill="var(--rf-ink)"
+              >
+                {svgW.toFixed(2)} m
+              </text>
+              <text
+                x={-0.18}
+                y={svgH / 2}
+                textAnchor="middle"
+                fontSize={0.22}
+                fontFamily="var(--rf-font-mono)"
+                fill="var(--rf-ink)"
+                transform={`rotate(-90, -0.18, ${svgH / 2})`}
+              >
+                {svgH.toFixed(2)} m
+              </text>
+
+              {state.openings.map((op) => {
+                const isHorizontal = op.wall === 'top' || op.wall === 'bottom';
+                const x = isHorizontal ? op.offsetM : op.wall === 'left' ? 0 : svgW;
+                const y = !isHorizontal ? op.offsetM : op.wall === 'top' ? 0 : svgH;
+                const meta = CLASS_META[op.kind];
+
+                return (
+                  <g key={op.id}>
+                    <rect
+                      x={isHorizontal ? x : x - 0.08}
+                      y={isHorizontal ? y - 0.08 : y}
+                      width={isHorizontal ? op.widthM : 0.16}
+                      height={isHorizontal ? 0.16 : op.widthM}
+                      fill={meta.colorVar}
+                      stroke="var(--rf-ink)"
+                      strokeWidth={0.04}
+                    />
+                    {op.kind === 'window' && (
+                      <line
+                        x1={x}
+                        y1={y}
+                        x2={isHorizontal ? x + op.widthM : x}
+                        y2={isHorizontal ? y : y + op.widthM}
+                        stroke="var(--rf-white)"
+                        strokeWidth={0.04}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {state.detectedItems.map((it) => {
+                const cls = mapDetectedToClass(it);
+                const meta = CLASS_META[cls];
+                const isSelected = it.id === selectedBoxId;
+                return (
+                  <g
+                    key={it.id}
+                    transform={`translate(${it.x}, ${it.y}) rotate(${it.rotation})`}
+                    onClick={(e) => handleBoxClick(e, it)}
+                    className="cursor-pointer"
+                    opacity={it.included ? 1 : 0.35}
+                  >
+                    <rect
+                      x={-it.widthM / 2}
+                      y={-it.depthM / 2}
+                      width={it.widthM}
+                      height={it.depthM}
+                      rx={0.05}
+                      fill={`color-mix(in srgb, ${meta.colorVar} 28%, var(--rf-white))`}
+                      stroke={isSelected ? 'var(--rf-sun-edge)' : meta.colorVar}
+                      strokeWidth={isSelected ? 0.09 : 0.055}
+                      strokeDasharray={meta.lineStyle === 'dashed' ? '0.14 0.08' : undefined}
+                    />
+                    <text
+                      x={0}
+                      y={0.055}
+                      textAnchor="middle"
+                      fontSize={it.widthM < 1.1 ? 0.14 : 0.16}
+                      fontWeight="700"
+                      fontFamily="var(--rf-font-mono)"
+                      fill="var(--rf-ink)"
+                    >
+                      {it.widthM >= 1.2 ? `${meta.tag} · ${it.name}` : meta.tag}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 shrink-0">
+            {ROOMFIT_CLASSES.map((c) => (
+              <Pill key={c} classTag={c}>
+                {CLASS_META[c].label}
+              </Pill>
+            ))}
+          </div>
+        </section>
+
+        {/* Right 35% Dimensions + Paged Schedule Sheet (8 rows/page) */}
+        <aside
+          data-reveal="clip"
+          className="rf-app-card p-3.5 flex flex-col justify-between gap-2.5 min-h-0"
+        >
+          <div className="flex flex-col gap-2">
+            <h2 className="font-display text-[15px] font-bold text-app-line">
+              Dimensions &amp; Schedule
+            </h2>
+            <Slider
+              id="rev-w"
+              label="Width"
+              value={dims.widthM}
+              min={2.2}
+              max={10.5}
+              step={0.1}
+              unit=" m"
+              onChange={(widthM) => updateDimensions({ widthM })}
+            />
+            <Slider
+              id="rev-l"
+              label="Length"
+              value={dims.lengthM}
+              min={2.2}
+              max={10.5}
+              step={0.1}
+              unit=" m"
+              onChange={(lengthM) => updateDimensions({ lengthM })}
+            />
+            {selectedItem && (
+              <div className="flex items-center justify-between text-[11px] font-mono pt-1 border-t border-rf-sage">
+                <span className="truncate font-bold">{selectedItem.name}</span>
+                <button
+                  type="button"
+                  onClick={() => toggleDetectedItem(selectedItem.id)}
+                  className="underline cursor-pointer"
+                >
+                  {selectedItem.included ? 'Exclude' : 'Include'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Paged 8-Row Item Table */}
+          <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-app-muted">
+              <span>
+                Detected ({state.detectedItems.filter((i) => i.included).length}/{state.detectedItems.length})
+              </span>
+              {totalSchedulePages > 1 && (
+                <span>
+                  Pg {clampedPage + 1}/{totalSchedulePages}
+                </span>
+              )}
+            </div>
+
+            <div className="divide-y divide-rf-sage border-[1.5px] border-rf-ink rounded-[5px] bg-rf-white">
+              {pageItems.map((it) => {
+                const cls = mapDetectedToClass(it);
+                return (
+                  <label
+                    key={it.id}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 cursor-pointer hover:bg-rf-cream"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={it.included}
+                        onChange={() => toggleDetectedItem(it.id)}
+                        className="accent-rf-forest cursor-pointer"
+                      />
+                      <span
+                        className="px-1 rounded-[2px] font-mono text-[9px] font-bold text-rf-white shrink-0"
+                        style={{ backgroundColor: CLASS_META[cls].colorVar }}
+                      >
+                        {CLASS_META[cls].tag}
+                      </span>
+                      <span className="font-body text-[12px] text-app-line truncate">
+                        {it.name}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] text-app-muted shrink-0">
+                      {it.widthM.toFixed(1)}×{it.depthM.toFixed(1)}m
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {totalSchedulePages > 1 && (
+              <div className="flex justify-end gap-1.5">
+                <Slab
+                  variant="secondary"
+                  size="sm"
+                  disabled={clampedPage === 0}
+                  onClick={() => setSchedulePage((p) => Math.max(0, p - 1))}
+                >
+                  ←
+                </Slab>
+                <Slab
+                  variant="secondary"
+                  size="sm"
+                  disabled={clampedPage >= totalPagesSafe(totalSchedulePages)}
+                  onClick={() => setSchedulePage((p) => Math.min(totalSchedulePages - 1, p + 1))}
+                >
+                  →
+                </Slab>
+              </div>
+            )}
+          </div>
+
+          {/* Inline Add Missing Item */}
+          <form
+            className="pt-2 border-t border-rf-sage flex flex-col gap-1.5 shrink-0"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!customName.trim()) return;
+              addCustomDetectedItem({
+                name: customName.trim(),
+                category: customCategory,
+                widthM: customW,
+                depthM: customD,
+                heightM: 0.8,
+              });
+              setCustomName('');
+            }}
+          >
+            <div className="grid grid-cols-[1fr_92px] gap-1.5">
+              <TextInput
+                placeholder="Missing item…"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                aria-label="Custom item name"
+                className="!min-h-[32px] !text-[12px]"
+              />
+              <SelectInput
+                value={customCategory}
+                onChange={(e) => setCustomCategory(e.target.value as FurnitureCategory)}
+                aria-label="Custom item category"
+                className="!min-h-[32px] !text-[12px]"
+              >
+                <option value="Seating">Seating</option>
+                <option value="Tables">Tables</option>
+                <option value="Beds">Beds</option>
+                <option value="Storage">Storage</option>
+                <option value="Decor">Decor</option>
+              </SelectInput>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 items-center">
+              <TextInput
+                type="number"
+                step={0.1}
+                min={0.3}
+                max={4}
+                value={customW}
+                onChange={(e) => setCustomW(parseFloat(e.target.value) || 0.8)}
+                aria-label="Width in meters"
+                className="!min-h-[32px] !text-[12px]"
+              />
+              <TextInput
+                type="number"
+                step={0.1}
+                min={0.3}
+                max={4}
+                value={customD}
+                onChange={(e) => setCustomD(parseFloat(e.target.value) || 0.8)}
+                aria-label="Depth in meters"
+                className="!min-h-[32px] !text-[12px]"
+              />
+              <Slab variant="secondary" size="sm" type="submit">
+                + Add
+              </Slab>
+            </div>
+          </form>
+        </aside>
+      </div>
+    </div>
+  );
+};
+
+function totalPagesSafe(total: number) {
+  return total - 1;
+}

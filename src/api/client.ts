@@ -1,0 +1,186 @@
+import { mockApi } from './mock';
+import type {
+  BackendLayoutResponseItem,
+  BackendProjectRecord,
+  DatasetInfo,
+  DriveAuthStatus,
+  DriveDownloadResponse,
+  DriveInspectResponse,
+  HealthResponse,
+  InferResponse,
+  PrepareDatasetResponse,
+  TrainingRun,
+} from './types';
+
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:8000';
+
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, init);
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (data?.detail) detail = data.detail;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const apiClient = {
+  getHealth: (signal?: AbortSignal): Promise<HealthResponse> =>
+    USE_MOCK ? mockApi.getHealth() : requestJson('/api/health', { signal }),
+
+  listProjects: (signal?: AbortSignal): Promise<{ projects: BackendProjectRecord[] }> =>
+    USE_MOCK ? mockApi.listProjects() : requestJson('/api/projects', { signal }),
+
+  saveProject: (
+    payload: BackendProjectRecord,
+    signal?: AbortSignal
+  ): Promise<BackendProjectRecord> =>
+    USE_MOCK
+      ? mockApi.saveProject(payload)
+      : requestJson('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal,
+        }),
+
+  inferFloorplan: (file: File, signal?: AbortSignal): Promise<InferResponse> => {
+    if (USE_MOCK) return mockApi.inferFloorplan(file);
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson('/api/infer', { method: 'POST', body: fd, signal });
+  },
+
+  generateLayouts: (
+    payload: {
+      detected_items: Array<Record<string, unknown>>;
+      dimensions: { width: number; length: number; height?: number };
+      openings: Array<Record<string, unknown>>;
+      movement_bias?: Record<string, number>;
+    },
+    signal?: AbortSignal
+  ): Promise<{ layouts: BackendLayoutResponseItem[] }> =>
+    USE_MOCK
+      ? mockApi.generateLayouts(payload)
+      : requestJson('/api/layouts/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal,
+        }),
+
+  // Lab endpoints
+  getDriveAuthStatus: (): Promise<DriveAuthStatus> =>
+    USE_MOCK ? mockApi.getDriveAuthStatus() : requestJson('/api/drive/auth-status'),
+
+  getDriveOAuthUrl: (): Promise<{ auth_url: string; state: string }> =>
+    USE_MOCK ? mockApi.getDriveOAuthUrl() : requestJson('/api/drive/oauth/url'),
+
+  inspectDriveFolder: (folder_link_or_id: string): Promise<DriveInspectResponse> =>
+    USE_MOCK
+      ? mockApi.inspectDriveFolder(folder_link_or_id)
+      : requestJson('/api/drive/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folder_link_or_id }),
+        }),
+
+  downloadDriveFolder: (
+    folder_link_or_id: string,
+    max_files?: number
+  ): Promise<DriveDownloadResponse> =>
+    USE_MOCK
+      ? mockApi.downloadDriveFolder(folder_link_or_id)
+      : requestJson('/api/drive/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folder_link_or_id, max_files }),
+        }),
+
+  prepareDataset: (
+    dataset_id: string,
+    augment: boolean,
+    augment_copies: number
+  ): Promise<PrepareDatasetResponse> =>
+    USE_MOCK
+      ? mockApi.prepareDataset(dataset_id)
+      : requestJson('/api/dataset/prepare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset_id, augment, augment_copies }),
+        }),
+
+  uploadDatasetLabels: (
+    dataset_id: string,
+    file: File
+  ): Promise<{ dataset_id: string; message: string }> => {
+    if (USE_MOCK) return Promise.resolve({ dataset_id, message: `Mock saved ${file.name}` });
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson(`/api/dataset/${encodeURIComponent(dataset_id)}/upload-labels`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
+  getDataset: (dataset_id: string): Promise<DatasetInfo> =>
+    USE_MOCK
+      ? mockApi.getDataset(dataset_id)
+      : requestJson(`/api/dataset/${encodeURIComponent(dataset_id)}`),
+
+  startTraining: (payload: {
+    dataset_id: string;
+    epochs: number;
+    imgsz: number;
+    batch_size: number;
+    base_model: string;
+  }): Promise<{ run_id: string; status: string }> =>
+    USE_MOCK
+      ? mockApi.startTraining(payload)
+      : requestJson('/api/train/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+
+  listTrainingRuns: (): Promise<{ runs: TrainingRun[] }> =>
+    USE_MOCK ? mockApi.listTrainingRuns() : requestJson('/api/train/runs'),
+
+  getTrainingRun: (runId: string): Promise<TrainingRun> =>
+    USE_MOCK
+      ? mockApi.getTrainingRun(runId)
+      : requestJson(`/api/train/runs/${encodeURIComponent(runId)}`),
+
+  uploadWeights: (file: File): Promise<{ message: string; weights_path: string }> => {
+    if (USE_MOCK) {
+      return Promise.resolve({
+        message: `Mock loaded ${file.name}`,
+        weights_path: `data/models/${file.name}`,
+      });
+    }
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson('/api/train/upload-weights', { method: 'POST', body: fd });
+  },
+};

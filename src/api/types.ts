@@ -1,0 +1,159 @@
+export const ROOMFIT_CLASSES = [
+  'wall',
+  'door',
+  'window',
+  'bed',
+  'sofa',
+  'table',
+  'chair',
+  'wardrobe',
+  'desk',
+] as const;
+
+export type RoomfitClass = (typeof ROOMFIT_CLASSES)[number];
+
+export interface DriveAuthStatus {
+  mode: 'oauth' | 'service_account' | 'api_key' | 'public_fallback';
+  oauth_configured: boolean;
+  oauth_connected: boolean;
+  service_account_configured: boolean;
+  api_key_configured: boolean;
+}
+
+export interface HealthResponse {
+  status: string;
+  device: string;
+  default_drive_folder_id: string;
+  drive_auth: DriveAuthStatus;
+  trained_weights_ready: boolean;
+  active_weights: string | null;
+}
+
+// TODO: Confirm exact shape with ml/infer_yolo.py when available
+export interface InferDetectionBox {
+  id: string;
+  class_name: RoomfitClass;
+  bbox_norm: [number, number, number, number]; // [x, y, w, h] 0..1
+  confidence?: number;
+}
+
+export interface InferResponse {
+  image_width?: number;
+  image_height?: number;
+  scale_px_per_m?: number;
+  dimensions_m?: { widthM: number; lengthM: number; heightM?: number };
+  detections?: InferDetectionBox[];
+  // Optional pre-hydrated shapes if returned by ml/infer_yolo.py
+  dimensions?: { width: number; length: number; height?: number };
+  openings?: Array<Record<string, unknown>>;
+  detected_items?: Array<Record<string, unknown>>;
+  saved_image_path?: string;
+}
+
+export interface BackendProjectRecord {
+  id: string;
+  name: string;
+  source_kind: string;
+  image_path: string | null;
+  dimensions: { width: number; length: number; height?: number };
+  openings: Array<Record<string, unknown>>;
+  detected_items: Array<Record<string, unknown>>;
+  selected_layout_id: string | null;
+  selected_movement_id: string;
+  editor_items: Array<Record<string, unknown>>;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BackendLayoutResponseItem {
+  id: string;
+  name: string;
+  description: string;
+  items: Array<Record<string, unknown>>;
+  metrics: {
+    movement: number;
+    light: number;
+    space: number;
+    total: number;
+  };
+}
+
+export interface DriveInspectResponse {
+  folder_id: string;
+  auth_mode: string;
+  total_files: number;
+  image_count: number;
+  label_count: number;
+  has_labels: boolean;
+  label_format: string;
+  warning: string | null;
+  annotation_tools: Array<{ name: string; url: string; note: string }>;
+  preview_images: Array<{
+    id: string;
+    name: string;
+    rel_path: string;
+    size: number | null;
+    thumbnail_url: string;
+  }>;
+}
+
+export interface DriveDownloadResponse {
+  folder_id: string;
+  local_path: string;
+  downloaded_files: number;
+  image_count: number;
+  has_labels: boolean;
+  label_format: string;
+  warning: string | null;
+  errors: string[];
+}
+
+export interface DatasetInfo {
+  id: string;
+  drive_folder_id: string;
+  image_count: number;
+  has_labels: boolean;
+  label_format: string;
+  validation_report: {
+    total_images: number;
+    valid_labels?: number;
+    corrupt_images?: number;
+  } | null;
+  split_counts: { train: number; val: number; test: number } | null;
+  classes: string[];
+  local_path: string;
+  updated_at: string;
+}
+
+export interface PrepareDatasetResponse {
+  dataset_id: string;
+  has_labels: boolean;
+  label_format: string;
+  validation_report: { total_images: number };
+  split_counts: { train: number; val: number; test: number };
+  classes: string[];
+}
+
+export interface TrainingRun {
+  id: string;
+  dataset_id: string;
+  status: 'running' | 'completed' | 'failed';
+  epochs: number;
+  current_epoch: number;
+  imgsz: number;
+  batch_size: number;
+  base_model: string;
+  device: string;
+  metrics_history: Array<{
+    epoch: number;
+    box_loss?: number;
+    cls_loss?: number;
+    map50?: number;
+    map50_95?: number;
+  }>;
+  best_metrics: Record<string, number> | null;
+  weights_path: string | null;
+  error_message: string | null;
+  created_at: string;
+  finished_at: string | null;
+}

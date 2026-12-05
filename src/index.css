@@ -1,0 +1,42 @@
+@import './theme/tokens.css';
+@import './theme/dashboard.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: var(--rf-bg);
+    color: var(--rf-ink);
+    font-family: var(--rf-font-body);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--rf-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Studio page subtle entrance */
+@keyframes rf-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rf-page-enter {
+  animation: rf-page-enter 200ms var(--rf-ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-page-enter {
+    animation: none;
+  }
+}
