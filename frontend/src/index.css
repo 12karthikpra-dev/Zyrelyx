@@ -2,6 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  body {
+    background-color: #4ba3f2;
+    color: #ffffff;
+  }
+
+  input,
+  select,
+  textarea {
+    color: #ffffff;
+  }
+
+  option {
+    background-color: #2570c4;
+    color: #ffffff;
+  }
+}
+
 .material-symbols-outlined,
 .material-symbols-rounded,
 .material-symbols-sharp,

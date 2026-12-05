@@ -16,26 +16,31 @@ export const FURNITURE_CATALOG: CatalogItem[] = [
 ];
 
 export const LAYOUT_PREVIEW_IMAGES = {
-  openFlow:
-    'https://lh3.googleusercontent.com/aida/ALJJyrA74bx38EoCOZbRLRDqE8aw3YchEq9wEjWii5qibS45PQxnrk5kulB_Ks0c934FgJm2_tXPlWwTXMX7yq4TfF93GUMRRzzHyEcU-Bw_6xkkAy66ZlJeHkJx37oSgPWudwpj7qipNKNQW9crv-2AYshG5DebfP2Un7e5DDCZhNPow8HVSmUNs14oGpWkBedeET7KqTQklHJJbadrMvxcJHLbTKOGF3O3wBonGEUPPOiOGUfb3Zz7LSHIb0I',
-  cozyCorner:
-    'https://lh3.googleusercontent.com/aida/ALJJyrAysYqpSJsbhvCICjEPC-vMG2uRQuolAMs35R1oSqYUhT8aoFZ3gdS_SWwY8t8Wb-I3yEpGL-dO7hlDaqAfXc4Wxk0TkbIPtkYrBaxr1JTWXfAddMYZSQGN4oejpv5anhX1ddoPc19r7ijPfR1M7CzrY3y57HrORf2mJ-gMwvvvoPAtQ4F1obWBF6hGBE8IMQNirasfxkAtw6dn817OFDpyHkdGZc57a8vAt3xrbqaVtZARt3PpFXPVtj4XUQ',
-  daylightFirst:
-    'https://lh3.googleusercontent.com/aida/ALJJyrBWqWroZvkwJpf-qezteElkcmtiak7NBt9SAZB1yxboQr5eug0Z9KvSov1iVgl-eQui3UI3MszwjlUZk1L9fQWZhOilKu4UZeKYwqajXIq5h-2Bh8M6pSzuSF4EfvlLip2Fl_ssbHB5TMxv5tUPP3xtQGIKtTvL_AG0xwEMGRRYu6wLhj8EQHtXDiGmyLvHfzc0GvEmVJbD-wxBHsE0m_WNMhQ8Nj8QO1pcelqyF16LDsaSM7b1ZvRTJ8RQbYrooA',
-  socialHub:
-    'https://lh3.googleusercontent.com/aida/ALJJyrBNJitI1_wO-Oksd86BeH19i7SK9UW_ZqET018Myywor66EfC7VGN-sOQDrEVP2RR-0I-QuzeRVBBTQD7nIjUV3cWTYJ2QtNKrgUuZhnke_Q4A9BHyRFtwhS2yW5EYk_gizTTLTyqhm1ir3EvV2tO83uRYfZwUAM9gmz4VjHQ5iylOXudqhFHWr4iltwbf-INg3l6Pndo2pt5wKohRkoouGQStfyBy-7ldM5Sk8R1BVpUxaG7JOJD__58s',
+  openFlow: '/layouts/open-flow.jpg',
+  cozyCorner: '/layouts/cozy-corner.jpg',
+  daylightFirst: '/layouts/daylight-first.jpg',
+  socialHub: '/layouts/social-hub.jpg',
 };
 
 export const SAMPLE_PRESETS: SamplePreset[] = [
   {
     id: 'nordic-living',
     name: 'Nordic Living Room',
+    roomType: 'Living Room',
     subtitle: '4.8 × 3.9 m · 6 items',
-    thumbnailUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrAXzo31XxJ6OpPn5uHNW7WBZQjllmJoiM90D8rUnd-O3g1juF_u8pgW4o9L0HHB9NSIEAZNve0XiHYFx_jpi2jTPkAVBNmyoosf8oTKSoejrV_fCsTZmz9CBIe3OjKQDZRvXLMI3HmX0LrtM1_a087AEFmuZ4Qzz8HigNL3j8ALpA2TaD47dGSMrkMFn6lT0rajJvPiP8X9d8YU66zE6A4HJQfybarM6nTZj9Z42eKNnDrr6pCQQ-Kk0kqF',
-    reviewImageUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrC9dGvnuJ49QKPDULDKSwpRoyNu8WjDjSV9iq8vcgorSI6lhoJAaWZ_Gv_K0G4J8kT9JkIVZzhA7eRRMEd0zLtyyVYkwqZB3AL6SuG1b-bf-HZD_FLiKN-bgrjQ3QjkDCEmb_yVHH1Tg-Utx0DcRWSZY7xhl6hU6EoehRNqwYh6Ar__rFV6ozu0dt8C-y7mmWRAwX4tqURpkmuUAccGatxKjoXHly3eZ5I7PPkQOdG6cgu0RGCOS2qANPDc',
+    thumbnailUrl: '/samples/nordic-living.jpg',
+    reviewImageUrl: '/samples/nordic-living.jpg',
     dimensions: { width: 4.8, length: 3.9, height: 2.75 },
+    analysis: {
+      geometry: 'Rectangular perimeter · 4 walls · 4 corners',
+      cornersCount: 4,
+      flooring: 'Pale Nordic oak planks',
+      ceiling: 'Smooth matte plaster · 2.75 m clear',
+      naturalLighting: 'Wide top-wall window · Strong northern daylight wash',
+      structuralObstacles: ['Entry door swing arc (0.90 m, bottom-left)', 'Window sill clearance (top wall)'],
+      placementZones: ['Central conversation & rug zone', 'East reading corner', 'South-east storage wall'],
+      confirmed: false,
+    },
     openings: [
       { id: 'win-1', type: 'window', label: 'Window · 2.10 m', wall: 'top', offsetRatio: 0.5, widthM: 2.1 },
       { id: 'door-1', type: 'door', label: 'Door · 0.90 m', wall: 'bottom', offsetRatio: 0.2, widthM: 0.9 },
@@ -151,12 +156,21 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
   {
     id: 'primary-bedroom',
     name: 'Primary Bedroom',
+    roomType: 'Bedroom',
     subtitle: '4.2 × 3.8 m · 4 items',
-    thumbnailUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrDtmPWfKANuNbcRNOWIP4nMLF589Q5MwUa9z9ZxvN1W82AFpftmNW2EBei5nS5C8zhOnbZL_YmAQje8q5h-0WJhGEjmOzoD_Vq68XwrzHk8Hz-cMpfR6hqrmf3z7EFp1L6taiuO-B8LmCYfUSY1GiwjYt0Wavd2Ew2Bpg-M1Tx7Sp1vpn4gfe5ZoP-KQ7qdt0upQhHC1Ant3GZOgmtpPzd2-JVLepKK9u975DyMqSkr7FDPcq-2oeFu',
-    reviewImageUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrDtmPWfKANuNbcRNOWIP4nMLF589Q5MwUa9z9ZxvN1W82AFpftmNW2EBei5nS5C8zhOnbZL_YmAQje8q5h-0WJhGEjmOzoD_Vq68XwrzHk8Hz-cMpfR6hqrmf3z7EFp1L6taiuO-B8LmCYfUSY1GiwjYt0Wavd2Ew2Bpg-M1Tx7Sp1vpn4gfe5ZoP-KQ7qdt0upQhHC1Ant3GZOgmtpPzd2-JVLepKK9u975DyMqSkr7FDPcq-2oeFu',
+    thumbnailUrl: '/samples/primary-bedroom.jpg',
+    reviewImageUrl: '/samples/primary-bedroom.jpg',
     dimensions: { width: 4.2, length: 3.8, height: 2.7 },
+    analysis: {
+      geometry: 'Square-proportioned bedroom · 4 walls · 4 corners',
+      cornersCount: 4,
+      flooring: 'Warm brushed timber planks',
+      ceiling: 'Flat painted drywall · 2.70 m clear',
+      naturalLighting: 'Centered top window · Balanced morning light',
+      structuralObstacles: ['Entry door swing (0.85 m, bottom-left)', 'Full-height wardrobe wall track (right)'],
+      placementZones: ['Centered headboard & bed axis', 'Left bedside niche', 'South-east reading chair corner'],
+      confirmed: false,
+    },
     openings: [
       { id: 'win-2', type: 'window', label: 'Window · 1.80 m', wall: 'top', offsetRatio: 0.52, widthM: 1.8 },
       { id: 'door-2', type: 'door', label: 'Door · 0.85 m', wall: 'bottom', offsetRatio: 0.18, widthM: 0.85 },
@@ -261,12 +275,21 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
   {
     id: 'compact-studio',
     name: 'Compact Studio',
+    roomType: 'Compact Studio',
     subtitle: '6.4 × 4.9 m · 8 items',
-    thumbnailUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrC1RJ51bqTF8saUiElVawkwhgo7DnqcHnyLSNPsWLxaJVQ9KEdkqjz9Zzde6-nUadSHOVShHgNluGPQK_lytdROH3VlpHTK-TN2ZKHzfBirDavQCy0mxb2T-y-i-jdslhWfkL1bMoW8pF9G3WDSJFC6hOx_xn7xsHQ_i0iS2WRIGKQS6iL8y0rmVzIgxC3keF4fJ22ivU4uUG0KVJrO99uksleUWHw7uXGQbxhAR77qo_OBuffz6w',
-    reviewImageUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrC1RJ51bqTF8saUiElVawkwhgo7DnqcHnyLSNPsWLxaJVQ9KEdkqjz9Zzde6-nUadSHOVShHgNluGPQK_lytdROH3VlpHTK-TN2ZKHzfBirDavQCy0mxb2T-y-i-jdslhWfkL1bMoW8pF9G3WDSJFC6hOx_xn7xsHQ_i0iS2WRIGKQS6iL8y0rmVzIgxC3keF4fJ22ivU4uUG0KVJrO99uksleUWHw7uXGQbxhAR77qo_OBuffz6w',
+    thumbnailUrl: '/samples/compact-studio.jpg',
+    reviewImageUrl: '/samples/compact-studio.jpg',
     dimensions: { width: 6.4, length: 4.9, height: 2.85 },
+    analysis: {
+      geometry: 'Open-plan rectangular studio · 4 walls · 4 corners',
+      cornersCount: 4,
+      flooring: 'Light natural maple planks',
+      ceiling: 'High flat slab · 2.85 m clear',
+      naturalLighting: 'Expansive 2.60 m top window · Deep daylight reach',
+      structuralObstacles: ['Main entry door swing (bottom-left)', 'Central circulation corridor'],
+      placementZones: ['West lounge & media zone', 'East sleeping alcove', 'South-east study & desk corner'],
+      confirmed: false,
+    },
     openings: [
       { id: 'win-3', type: 'window', label: 'Window · 2.60 m', wall: 'top', offsetRatio: 0.5, widthM: 2.6 },
       { id: 'door-3', type: 'door', label: 'Door · 0.90 m', wall: 'bottom', offsetRatio: 0.16, widthM: 0.9 },

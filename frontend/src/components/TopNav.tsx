@@ -5,16 +5,16 @@ import { useProject } from '../context/ProjectContext';
 const STEPS = [
   { path: '/upload', label: 'Upload', index: 0 },
   { path: '/review', label: 'Review', index: 1 },
-  { path: '/layouts', label: 'Layouts', index: 2 },
-  { path: '/editor', label: 'Edit', index: 3 },
-  { path: '/export', label: 'Export', index: 4 },
+  { path: '/styles', label: 'Style', index: 2 },
+  { path: '/layouts', label: 'Layouts', index: 3 },
+  { path: '/editor', label: 'Edit', index: 4 },
+  { path: '/export', label: 'Export', index: 5 },
 ];
 
 export const TopNav: React.FC = () => {
   const location = useLocation();
   const { maxStepIndex, savedAt, saveProject, toastMessage, clearToast } = useProject();
 
-  const isTrainRoute = location.pathname.startsWith('/train');
   const currentStep = STEPS.find((s) => location.pathname.startsWith(s.path)) ?? STEPS[0];
 
   return (
@@ -50,8 +50,8 @@ export const TopNav: React.FC = () => {
                       isCurrent
                         ? 'px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md transition-colors duration-state-change'
                         : isVisited
-                        ? 'px-2 py-1 rounded-sm text-light-on-surface hover:text-light-primary font-label text-label-md transition-colors duration-state-change'
-                        : 'px-2 py-1 rounded-sm text-light-outline hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                        ? 'px-2 py-1 rounded-sm text-white hover:text-white/80 font-label text-label-md transition-colors duration-state-change'
+                        : 'px-2 py-1 rounded-sm text-light-outline hover:text-white font-label text-label-md transition-colors duration-state-change'
                     }
                   >
                     {step.label}
@@ -61,38 +61,22 @@ export const TopNav: React.FC = () => {
             })}
           </nav>
 
-          {/* Right Actions */}
-          <div className="flex items-center gap-gutter-sm shrink-0">
-            <Link
-              to="/train"
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-sm border transition-colors duration-state-change ${
-                isTrainRoute
-                  ? 'bg-light-secondary-container border-light-primary text-light-on-secondary-container'
-                  : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low'
+          {/* Right Action */}
+          <button
+            type="button"
+            onClick={saveProject}
+            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0"
+          >
+            <span
+              className={`material-symbols-outlined text-[16px] ${
+                savedAt ? 'text-white' : 'text-light-on-surface-variant'
               }`}
+              aria-hidden="true"
             >
-              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
-                model_training
-              </span>
-              <span className="font-label text-label-md">Train model</span>
-            </Link>
-
-            <button
-              type="button"
-              onClick={saveProject}
-              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0"
-            >
-              <span
-                className={`material-symbols-outlined text-[16px] ${
-                  savedAt ? 'text-light-primary' : 'text-light-on-surface-variant'
-                }`}
-                aria-hidden="true"
-              >
-                {savedAt ? 'bookmark_added' : 'bookmark'}
-              </span>
-              <span className="font-label text-label-lg">{savedAt ? 'Saved' : 'Save project'}</span>
-            </button>
-          </div>
+              {savedAt ? 'bookmark_added' : 'bookmark'}
+            </span>
+            <span className="font-label text-label-lg">{savedAt ? 'Saved' : 'Save project'}</span>
+          </button>
         </div>
 
         {/* Mobile Step Strip */}

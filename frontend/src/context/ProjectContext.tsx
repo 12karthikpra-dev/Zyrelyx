@@ -9,9 +9,12 @@ import {
   FurnitureCategory,
   LayoutAlternative,
   LayoutMetrics,
+  MeasurementUnit,
   PlacedFurnitureItem,
+  RoomArchitecturalAnalysis,
   RoomDimensions,
   RoomOpening,
+  RoomType,
 } from '../types/roomfit';
 import { computeLayoutMetrics, generateAISuggestions, reoptimizeItems } from '../utils/scoring';
 
@@ -22,15 +25,20 @@ interface ProjectState {
   sourceKind: 'sample' | 'upload';
   sampleId: 'nordic-living' | 'primary-bedroom' | 'compact-studio' | null;
   planImageUrl: string;
+  additionalImages: string[];
+  measurementUnit: MeasurementUnit;
+  roomType: RoomType;
+  requirements: string;
   dimensions: RoomDimensions;
   openings: RoomOpening[];
+  analysis: RoomArchitecturalAnalysis;
   detectedItems: DetectedFurnitureItem[];
   layouts: LayoutAlternative[];
   selectedLayoutId: string;
   selectedMovementId: string;
   editorItems: PlacedFurnitureItem[];
   appliedSuggestions: string[];
-  maxStepIndex: number; // 0: Upload, 1: Review, 2: Layouts, 3: Edit, 4: Export
+  maxStepIndex: number; // 0: Upload, 1: Review, 2: Style, 3: Layouts, 4: Edit, 5: Export
   savedAt: string | null;
 }
 
@@ -49,6 +57,15 @@ interface ProjectContextValue extends ProjectState {
   toastMessage: string | null;
   clearToast: () => void;
   setSelectedMovement: (movementId: string) => void;
+  setMeasurementUnit: (unit: MeasurementUnit) => void;
+  setRoomType: (roomType: RoomType) => void;
+  setRequirements: (requirements: string) => void;
+  addAdditionalImage: (imageUrl: string) => void;
+  removeAdditionalImage: (index: number) => void;
+  updateAnalysis: (patch: Partial<RoomArchitecturalAnalysis>) => void;
+  confirmAnalysis: () => void;
+  addOpening: (opening: Omit<RoomOpening, 'id'>) => void;
+  removeOpening: (id: string) => void;
   selectSample: (sampleId: 'nordic-living' | 'primary-bedroom' | 'compact-studio') => void;
   uploadCustomPlan: (
     fileName: string,
@@ -57,7 +74,14 @@ interface ProjectContextValue extends ProjectState {
       dimensions?: RoomDimensions;
       openings?: RoomOpening[];
       detectedItems?: DetectedFurnitureItem[];
+      analysis?: RoomArchitecturalAnalysis;
+      additionalImages?: string[];
+      measurementUnit?: MeasurementUnit;
+      roomType?: RoomType;
+      requirements?: string;
       modelSource?: string;
+      recommendedMovementId?: string;
+      recommendedLayoutId?: string;
     }
   ) => void;
   updateDimensions: (patch: Partial<RoomDimensions>) => void;
@@ -83,8 +107,17 @@ function createInitialState(): ProjectState {
     sourceKind: 'sample',
     sampleId: preset.id,
     planImageUrl: preset.reviewImageUrl,
+    additionalImages: [],
+    measurementUnit: 'm',
+    roomType: preset.roomType,
+    requirements: 'Maximize natural daylight and keep a clear walkway to the window.',
     dimensions: { ...preset.dimensions },
     openings: preset.openings.map((o) => ({ ...o })),
+    analysis: {
+      ...preset.analysis,
+      structuralObstacles: [...preset.analysis.structuralObstacles],
+      placementZones: [...preset.analysis.placementZones],
+    },
     detectedItems: preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } })),
     layouts: preset.layouts.map((l) => ({
       ...l,
@@ -104,12 +137,38 @@ function loadPersistedState(): ProjectState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as ProjectState;
+    const parsed = JSON.parse(raw) as Partial<ProjectState>;
     if (!parsed || !parsed.dimensions || !Array.isArray(parsed.layouts)) {
       return createInitialState();
     }
+    const matchedPreset = SAMPLE_PRESETS.find((s) => s.id === parsed.sampleId) ?? SAMPLE_PRESETS[0];
+    const planImageUrl =
+      parsed.planImageUrl && !parsed.planImageUrl.includes('lh3.googleusercontent.com')
+        ? parsed.planImageUrl
+        : matchedPreset.reviewImageUrl;
+    const layoutPreviewById: Record<string, string> = {
+      'open-flow': LAYOUT_PREVIEW_IMAGES.openFlow,
+      'cozy-corner': LAYOUT_PREVIEW_IMAGES.cozyCorner,
+      'daylight-first': LAYOUT_PREVIEW_IMAGES.daylightFirst,
+      'social-hub': LAYOUT_PREVIEW_IMAGES.socialHub,
+    };
+    const base = createInitialState();
     return {
+      ...base,
       ...parsed,
+      planImageUrl,
+      additionalImages: Array.isArray(parsed.additionalImages) ? parsed.additionalImages : [],
+      measurementUnit: parsed.measurementUnit || 'm',
+      roomType: parsed.roomType || matchedPreset.roomType,
+      requirements: parsed.requirements ?? base.requirements,
+      analysis: parsed.analysis ?? matchedPreset.analysis,
+      layouts: parsed.layouts.map((l) => ({
+        ...l,
+        previewImageUrl:
+          l.previewImageUrl && l.previewImageUrl.startsWith('/layouts/')
+            ? l.previewImageUrl
+            : layoutPreviewById[l.id] || LAYOUT_PREVIEW_IMAGES.openFlow,
+      })),
       selectedMovementId: parsed.selectedMovementId || 'scandinavian-modern',
     };
   } catch {
@@ -147,8 +206,17 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       sourceKind: 'sample',
       sampleId: preset.id,
       planImageUrl: preset.reviewImageUrl,
+      additionalImages: [],
+      measurementUnit: prev.measurementUnit || 'm',
+      roomType: preset.roomType,
+      requirements: prev.requirements,
       dimensions: { ...preset.dimensions },
       openings: preset.openings.map((o) => ({ ...o })),
+      analysis: {
+        ...preset.analysis,
+        structuralObstacles: [...preset.analysis.structuralObstacles],
+        placementZones: [...preset.analysis.placementZones],
+      },
       detectedItems: preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } })),
       layouts: preset.layouts.map((l) => ({
         ...l,
@@ -172,42 +240,73 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dimensions?: RoomDimensions;
       openings?: RoomOpening[];
       detectedItems?: DetectedFurnitureItem[];
+      analysis?: RoomArchitecturalAnalysis;
+      additionalImages?: string[];
+      measurementUnit?: MeasurementUnit;
+      roomType?: RoomType;
+      requirements?: string;
       modelSource?: string;
+      recommendedMovementId?: string;
+      recommendedLayoutId?: string;
     }
   ) => {
-    const baseName = fileName.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Custom Floor Plan';
+    const baseName = fileName.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Custom Room Plan';
     const preset = SAMPLE_PRESETS[0];
-    const nextDims = inferred?.dimensions ? { ...inferred.dimensions } : { ...preset.dimensions };
-    const nextOpenings = inferred?.openings?.length
-      ? inferred.openings.map((o) => ({ ...o }))
-      : preset.openings.map((o) => ({ ...o }));
-    const nextItems = inferred?.detectedItems?.length
-      ? inferred.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }))
-      : preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }));
 
-    setState((prev) => ({
-      projectName: baseName,
-      sourceKind: 'upload',
-      sampleId: null,
-      planImageUrl: imageUrl,
-      dimensions: nextDims,
-      openings: nextOpenings,
-      detectedItems: nextItems,
-      layouts: preset.layouts.map((l) => ({
-        ...l,
-        items: buildPlacedFromDetected(nextItems, nextDims, l.items),
-        metrics: { ...l.metrics },
-      })),
-      selectedLayoutId: preset.layouts[0].id,
-      selectedMovementId: prev.selectedMovementId || 'scandinavian-modern',
-      editorItems: buildPlacedFromDetected(nextItems, nextDims, preset.layouts[0].items),
-      appliedSuggestions: [],
-      maxStepIndex: 1,
-      savedAt: null,
-    }));
+    setState((prev) => {
+      const nextDims = inferred?.dimensions ? { ...inferred.dimensions } : { ...prev.dimensions };
+      const nextOpenings = inferred?.openings?.length
+        ? inferred.openings.map((o) => ({ ...o }))
+        : preset.openings.map((o) => ({ ...o }));
+      const nextItems = inferred?.detectedItems?.length
+        ? inferred.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }))
+        : preset.detectedItems.map((d) => ({ ...d, overlayBox: { ...d.overlayBox } }));
+      const nextLayoutId =
+        preset.layouts.find((l) => l.id === inferred?.recommendedLayoutId)?.id ?? preset.layouts[0].id;
+      const nextLayout = preset.layouts.find((l) => l.id === nextLayoutId) ?? preset.layouts[0];
+      const nextAnalysis: RoomArchitecturalAnalysis = inferred?.analysis
+        ? { ...inferred.analysis }
+        : {
+            geometry: `Rectangular ${(inferred?.roomType || prev.roomType).toLowerCase()} · 4 walls · 4 corners`,
+            cornersCount: 4,
+            flooring: 'Natural timber planks',
+            ceiling: `Flat ceiling · ${nextDims.height.toFixed(2)} m clear height`,
+            naturalLighting: 'Window daylight wash from primary opening',
+            structuralObstacles: nextOpenings.filter((o) => o.type === 'door').map((o) => o.label),
+            placementZones: ['Central seating zone', 'Window daylight zone', 'Perimeter wall storage'],
+            confirmed: false,
+          };
+
+      return {
+        projectName: baseName,
+        sourceKind: 'upload',
+        sampleId: null,
+        planImageUrl: imageUrl,
+        additionalImages: inferred?.additionalImages ?? prev.additionalImages,
+        measurementUnit: inferred?.measurementUnit ?? prev.measurementUnit,
+        roomType: inferred?.roomType ?? prev.roomType,
+        requirements: inferred?.requirements ?? prev.requirements,
+        dimensions: nextDims,
+        openings: nextOpenings,
+        analysis: nextAnalysis,
+        detectedItems: nextItems,
+        layouts: preset.layouts.map((l) => ({
+          ...l,
+          items: buildPlacedFromDetected(nextItems, nextDims, l.items),
+          metrics: { ...l.metrics },
+        })),
+        selectedLayoutId: nextLayoutId,
+        selectedMovementId:
+          inferred?.recommendedMovementId || prev.selectedMovementId || 'scandinavian-modern',
+        editorItems: buildPlacedFromDetected(nextItems, nextDims, nextLayout.items),
+        appliedSuggestions: [],
+        maxStepIndex: 1,
+        savedAt: null,
+      };
+    });
     setHistory({ past: [], future: [] });
     const srcLabel = inferred?.modelSource ? ` via ${inferred.modelSource}` : '';
-    showToast(`Detected ${nextItems.length} furniture items in "${baseName}"${srcLabel}`);
+    showToast(`Analyzed "${baseName}"${srcLabel}`);
   };
 
   const setSelectedMovement = (movementId: string) => {
@@ -220,8 +319,48 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         metrics: computeLayoutMetrics(l.items, prev.dimensions, prev.openings, movement.metricBias),
       })),
     }));
-    showToast(`Applied ${movement.name} (${movement.period})`);
+    showToast(`Selected ${movement.name} (${movement.period})`);
   };
+
+  const setMeasurementUnit = (measurementUnit: MeasurementUnit) =>
+    setState((prev) => ({ ...prev, measurementUnit }));
+
+  const setRoomType = (roomType: RoomType) =>
+    setState((prev) => ({ ...prev, roomType }));
+
+  const setRequirements = (requirements: string) =>
+    setState((prev) => ({ ...prev, requirements }));
+
+  const addAdditionalImage = (imageUrl: string) =>
+    setState((prev) => ({ ...prev, additionalImages: [...prev.additionalImages, imageUrl] }));
+
+  const removeAdditionalImage = (index: number) =>
+    setState((prev) => ({
+      ...prev,
+      additionalImages: prev.additionalImages.filter((_, i) => i !== index),
+    }));
+
+  const updateAnalysis = (patch: Partial<RoomArchitecturalAnalysis>) =>
+    setState((prev) => ({ ...prev, analysis: { ...prev.analysis, ...patch } }));
+
+  const confirmAnalysis = () =>
+    setState((prev) => ({
+      ...prev,
+      analysis: { ...prev.analysis, confirmed: true },
+      maxStepIndex: Math.max(prev.maxStepIndex, 2),
+    }));
+
+  const addOpening = (opening: Omit<RoomOpening, 'id'>) =>
+    setState((prev) => ({
+      ...prev,
+      openings: [...prev.openings, { ...opening, id: `${opening.type}-${Date.now()}` }],
+    }));
+
+  const removeOpening = (id: string) =>
+    setState((prev) => ({
+      ...prev,
+      openings: prev.openings.filter((o) => o.id !== id),
+    }));
 
   const updateDimensions = (patch: Partial<RoomDimensions>) => {
     setState((prev) => ({
@@ -310,12 +449,11 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         selectedLayoutId: firstLayout.id,
         editorItems: firstLayout.items.map((i) => ({ ...i })),
         appliedSuggestions: [],
-        maxStepIndex: Math.max(prev.maxStepIndex, 2),
+        maxStepIndex: Math.max(prev.maxStepIndex, 3),
       };
     });
     setHistory({ past: [], future: [] });
 
-    // Upgrade layouts using FastAPI OR-Tools optimizer when backend is running
     apiClient
       .generateLayouts({
         detected_items: snapshotDetected,
@@ -325,12 +463,18 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       })
       .then((res) => {
         if (!res?.layouts?.length) return;
+        const previewById: Record<string, string> = {
+          'open-flow': LAYOUT_PREVIEW_IMAGES.openFlow,
+          'cozy-corner': LAYOUT_PREVIEW_IMAGES.cozyCorner,
+          'daylight-first': LAYOUT_PREVIEW_IMAGES.daylightFirst,
+          'social-hub': LAYOUT_PREVIEW_IMAGES.socialHub,
+        };
         setState((prev) => {
-          const merged = res.layouts.map((l, idx) => ({
+          const merged = res.layouts.map((l) => ({
             id: l.id,
             name: l.name,
             description: l.description,
-            previewImageUrl: prev.layouts[idx]?.previewImageUrl || Object.values(LAYOUT_PREVIEW_IMAGES)[0],
+            previewImageUrl: previewById[l.id] || LAYOUT_PREVIEW_IMAGES.openFlow,
             items: l.items as PlacedFurnitureItem[],
             metrics: l.metrics,
           }));
@@ -343,7 +487,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
       })
       .catch(() => {
-        // Offline/local scoring fallback remains active
+        // Local scoring fallback active
       });
   };
 
@@ -355,7 +499,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         selectedLayoutId: found.id,
         editorItems: found.items.map((i) => ({ ...i })),
         appliedSuggestions: [],
-        maxStepIndex: Math.max(prev.maxStepIndex, 3),
+        maxStepIndex: Math.max(prev.maxStepIndex, 4),
       };
     });
     setHistory({ past: [], future: [] });
@@ -398,10 +542,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (h.past.length === 0) return h;
       const previous = h.past[h.past.length - 1];
       const nextPast = h.past.slice(0, -1);
-      setState((prev) => ({
-        ...prev,
-        editorItems: previous,
-      }));
+      setState((prev) => ({ ...prev, editorItems: previous }));
       return {
         past: nextPast,
         future: [state.editorItems.map((i) => ({ ...i })), ...h.future],
@@ -414,10 +555,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (h.future.length === 0) return h;
       const next = h.future[0];
       const nextFuture = h.future.slice(1);
-      setState((prev) => ({
-        ...prev,
-        editorItems: next,
-      }));
+      setState((prev) => ({ ...prev, editorItems: next }));
       return {
         past: [...h.past, state.editorItems.map((i) => ({ ...i }))],
         future: nextFuture,
@@ -470,9 +608,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
           selected_movement_id: prev.selectedMovementId,
           editor_items: prev.editorItems,
         })
-        .catch(() => {
-          // Local persistence still succeeds if backend is offline
-        });
+        .catch(() => {});
       return { ...prev, savedAt };
     });
     showToast(`Project "${state.projectName}" saved at ${savedAt}`);
@@ -524,6 +660,15 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toastMessage,
         clearToast: () => setToastMessage(null),
         setSelectedMovement,
+        setMeasurementUnit,
+        setRoomType,
+        setRequirements,
+        addAdditionalImage,
+        removeAdditionalImage,
+        updateAnalysis,
+        confirmAnalysis,
+        addOpening,
+        removeOpening,
         selectSample,
         uploadCustomPlan,
         updateDimensions,

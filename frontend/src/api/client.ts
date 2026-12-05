@@ -177,9 +177,21 @@ export const apiClient = {
     });
   },
 
-  inferFloorPlan: (file: File) => {
+  inferFloorPlan: (
+    file: File,
+    opts?: {
+      widthM?: number;
+      lengthM?: number;
+      heightM?: number;
+      roomType?: string;
+    }
+  ) => {
     const form = new FormData();
     form.append('file', file);
+    if (opts?.widthM) form.append('room_width_m', String(opts.widthM));
+    if (opts?.lengthM) form.append('room_length_m', String(opts.lengthM));
+    if (opts?.heightM) form.append('room_height_m', String(opts.heightM));
+    if (opts?.roomType) form.append('room_type', opts.roomType);
     return apiRequest<{
       model_source: string;
       notice: string | null;
@@ -192,6 +204,16 @@ export const apiClient = {
         offsetRatio: number;
         widthM: number;
       }>;
+      analysis?: {
+        geometry: string;
+        cornersCount: number;
+        flooring: string;
+        ceiling: string;
+        naturalLighting: string;
+        structuralObstacles: string[];
+        placementZones: string[];
+        confirmed: boolean;
+      };
       detected_items: Array<{
         id: string;
         name: string;
@@ -202,6 +224,13 @@ export const apiClient = {
         icon: string;
         overlayBox: { topPct: number; leftPct: number; widthPct: number; heightPct: number };
       }>;
+      design_pattern?: {
+        source: string;
+        learned_count: number;
+        recommended_movement_id: string;
+        recommended_layout_id: string;
+        similarity: number;
+      } | null;
     }>('/api/infer', {
       method: 'POST',
       body: form,

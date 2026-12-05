@@ -32,11 +32,18 @@ export const EditorPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d');
   const [selectedId, setSelectedId] = useState<string | null>(editorItems[2]?.id ?? editorItems[0]?.id ?? null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'All' | FurnitureCategory>('Seating');
+  const [activeCategory, setActiveCategory] = useState<'All' | FurnitureCategory>('All');
   const [draggedCatalogItem, setDraggedCatalogItem] = useState<CatalogItem | null>(null);
 
+  // Custom furniture adder in left sidebar
+  const [showCustomAdd, setShowCustomAdd] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState<FurnitureCategory>('Seating');
+  const [customW, setCustomW] = useState('100');
+  const [customD, setCustomD] = useState('80');
+
   useEffect(() => {
-    markStepReached(3);
+    markStepReached(4);
   }, []);
 
   useEffect(() => {
@@ -76,10 +83,88 @@ export const EditorPage: React.FC = () => {
     setSelectedId(newPiece.id);
   };
 
-  const handleRotateSelected = () => {
+  const handleAddCustomFurniture = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = customName.trim();
+    if (!trimmed) return;
+    const iconByCat: Record<FurnitureCategory, string> = {
+      Seating: 'chair',
+      Tables: 'table_restaurant',
+      Beds: 'bed',
+      Storage: 'shelves',
+      Decor: 'potted_plant',
+    };
+    const variantByCat: Record<FurnitureCategory, PlacedFurnitureItem['variant']> = {
+      Seating: 'chair',
+      Tables: 'table',
+      Beds: 'bed',
+      Storage: 'shelf',
+      Decor: 'plant',
+    };
+    const newPiece: PlacedFurnitureItem = {
+      id: `custom-${Date.now()}`,
+      name: trimmed,
+      category: customCategory,
+      widthCm: Math.max(25, Math.min(350, parseInt(customW, 10) || 90)),
+      depthCm: Math.max(25, Math.min(350, parseInt(customD, 10) || 80)),
+      x: Number((dimensions.width / 2).toFixed(2)),
+      y: Number((dimensions.length / 2).toFixed(2)),
+      rotation: 0,
+      icon: iconByCat[customCategory],
+      variant: variantByCat[customCategory],
+    };
+    updateEditorItems([...editorItems, newPiece], true);
+    setSelectedId(newPiece.id);
+    setCustomName('');
+    setShowCustomAdd(false);
+  };
+
+  const handleReplaceSelected = (catalogId: string) => {
+    if (!selectedItem) return;
+    const cat = FURNITURE_CATALOG.find((c) => c.id === catalogId);
+    if (!cat) return;
+    const next = editorItems.map((item) =>
+      item.id === selectedItem.id
+        ? {
+            ...item,
+            name: cat.name,
+            category: cat.category,
+            widthCm: cat.widthCm,
+            depthCm: cat.depthCm,
+            icon: cat.icon,
+            variant: cat.variant,
+          }
+        : item
+    );
+    updateEditorItems(next, true);
+  };
+
+  const handleUpdateSelectedProps = (patch: Partial<PlacedFurnitureItem>) => {
     if (!selectedItem) return;
     const next = editorItems.map((item) =>
-      item.id === selectedItem.id ? { ...item, rotation: (item.rotation + 15) % 360 } : item
+      item.id === selectedItem.id ? { ...item, ...patch } : item
+    );
+    updateEditorItems(next, true);
+  };
+
+  const handleDuplicateSelected = () => {
+    if (!selectedItem) return;
+    const copy: PlacedFurnitureItem = {
+      ...selectedItem,
+      id: `${selectedItem.id}-copy-${Date.now()}`,
+      x: Number(Math.min(dimensions.width - 0.5, selectedItem.x + 0.45).toFixed(2)),
+      y: Number(Math.min(dimensions.length - 0.5, selectedItem.y + 0.45).toFixed(2)),
+    };
+    updateEditorItems([...editorItems, copy], true);
+    setSelectedId(copy.id);
+  };
+
+  const handleRotateSelected = (delta = 15) => {
+    if (!selectedItem) return;
+    const next = editorItems.map((item) =>
+      item.id === selectedItem.id
+        ? { ...item, rotation: (((item.rotation + delta) % 360) + 360) % 360 }
+        : item
     );
     updateEditorItems(next, true);
   };
@@ -146,7 +231,7 @@ export const EditorPage: React.FC = () => {
               type="button"
               aria-label="Rotate selected item"
               disabled={!selectedItem}
-              onClick={handleRotateSelected}
+              onClick={() => handleRotateSelected(15)}
               className="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -158,7 +243,7 @@ export const EditorPage: React.FC = () => {
               aria-label="Delete selected item"
               disabled={!selectedItem}
               onClick={handleDeleteSelected}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-error-container hover:text-light-error transition-colors duration-state-change disabled:opacity-40"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-error-container hover:text-white transition-colors duration-state-change disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 delete
@@ -182,8 +267,8 @@ export const EditorPage: React.FC = () => {
                 onClick={() => setViewMode('2d')}
                 className={
                   viewMode === '2d'
-                    ? 'px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change'
-                    : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                    ? 'px-3 py-1 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                    : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
                 }
               >
                 2D
@@ -195,8 +280,8 @@ export const EditorPage: React.FC = () => {
                 onClick={() => setViewMode('3d')}
                 className={
                   viewMode === '3d'
-                    ? 'px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change'
-                    : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                    ? 'px-3 py-1 rounded-sm bg-white text-[#19549B] border border-white font-label text-label-md transition-colors duration-state-change'
+                    : 'px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
                 }
               >
                 3D
@@ -228,12 +313,12 @@ export const EditorPage: React.FC = () => {
       </div>
 
       {/* 3-Column Editor Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-[260px_1fr_300px]">
-        {/* Left Sidebar: Furniture Library */}
+      <main className="flex-1 w-full max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-[270px_1fr_320px]">
+        {/* Left Sidebar: Add Furniture Library */}
         <aside className="bg-light-surface-container-low border-b lg:border-b-0 lg:border-r border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md">
           <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md text-light-on-surface">Furniture library</h2>
-            <span className="font-label text-label-sm text-light-on-surface-variant">Drag or click</span>
+            <h2 className="font-title text-title-md text-light-on-surface">Add furniture</h2>
+            <span className="font-label text-label-sm text-light-on-surface-variant">Click or drag</span>
           </div>
 
           <label className="relative flex items-center">
@@ -248,7 +333,7 @@ export const EditorPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search furniture..."
-              className="w-full rounded-sm bg-light-surface-container-lowest border border-light-outline-variant pl-9 pr-3 py-1.5 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
+              className="w-full rounded-sm bg-light-surface-container-lowest border border-light-outline-variant pl-9 pr-3 py-1.5 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-white focus:ring-1 focus:ring-white focus:outline-none"
             />
           </label>
 
@@ -263,8 +348,8 @@ export const EditorPage: React.FC = () => {
                   onClick={() => setActiveCategory(cat)}
                   className={
                     active
-                      ? 'px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change'
-                      : 'px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+                      ? 'px-2.5 py-1 rounded-full bg-white text-[#19549B] font-label text-label-md transition-colors duration-state-change'
+                      : 'px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-white font-label text-label-md transition-colors duration-state-change'
                   }
                 >
                   {cat}
@@ -274,7 +359,7 @@ export const EditorPage: React.FC = () => {
           </div>
 
           {/* Draggable / Clickable Thumbnails */}
-          <div className="grid grid-cols-2 gap-gutter-sm">
+          <div className="grid grid-cols-2 gap-gutter-sm max-h-[340px] overflow-y-auto pr-0.5">
             {filteredCatalog.map((item) => (
               <button
                 key={item.id}
@@ -283,10 +368,10 @@ export const EditorPage: React.FC = () => {
                 onDragStart={() => setDraggedCatalogItem(item)}
                 onDragEnd={() => setDraggedCatalogItem(null)}
                 onClick={() => addFurnitureFromCatalog(item)}
-                className="text-left rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-light-primary cursor-grab active:cursor-grabbing flex flex-col gap-1.5 transition-colors duration-state-change"
+                className="text-left rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-2.5 hover:border-white cursor-grab active:cursor-grabbing flex flex-col gap-1.5 transition-colors duration-state-change"
               >
-                <div className="h-14 w-full rounded-sm bg-light-surface-container flex items-center justify-center text-light-on-surface-variant">
-                  <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                <div className="h-12 w-full rounded-sm bg-light-surface-container flex items-center justify-center text-white">
+                  <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                     {item.icon}
                   </span>
                 </div>
@@ -297,6 +382,81 @@ export const EditorPage: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {/* Add Custom Size Piece */}
+          {showCustomAdd ? (
+            <form
+              onSubmit={handleAddCustomFurniture}
+              className="rounded-sm bg-light-surface-container-lowest border border-light-outline-variant p-3 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-label text-label-md text-white">Custom furniture</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomAdd(false)}
+                  className="text-light-outline hover:text-white"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+              <input
+                type="text"
+                required
+                placeholder="Name (e.g. Dining Table)"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                className="w-full rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-body-sm text-white"
+              />
+              <div className="grid grid-cols-3 gap-1.5">
+                <select
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value as FurnitureCategory)}
+                  className="rounded-sm bg-light-surface-container-low border border-light-outline-variant px-1.5 py-1 font-body text-body-sm text-white"
+                >
+                  <option value="Seating">Seating</option>
+                  <option value="Tables">Tables</option>
+                  <option value="Beds">Beds</option>
+                  <option value="Storage">Storage</option>
+                  <option value="Decor">Decor</option>
+                </select>
+                <input
+                  type="number"
+                  min="25"
+                  max="350"
+                  value={customW}
+                  onChange={(e) => setCustomW(e.target.value)}
+                  className="rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-white"
+                />
+                <input
+                  type="number"
+                  min="25"
+                  max="350"
+                  value={customD}
+                  onChange={(e) => setCustomD(e.target.value)}
+                  className="rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-1.5 rounded-sm bg-light-primary text-white hover:bg-light-primary-container font-label text-label-md"
+              >
+                Add to room
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCustomAdd(true)}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant hover:border-white font-label text-label-md text-white transition-colors duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                add
+              </span>
+              Add custom furniture
+            </button>
+          )}
         </aside>
 
         {/* Center: Interactive 2D/3D Room Canvas */}
@@ -312,8 +472,8 @@ export const EditorPage: React.FC = () => {
                 {dimensions.width.toFixed(2)} × {dimensions.length.toFixed(2)} × {dimensions.height.toFixed(2)} m
               </span>
               <span className="text-light-outline">·</span>
-              <span className="font-label text-label-md text-light-primary">
-                {selectedItem ? `Selected: ${selectedItem.name} (${selectedItem.rotation}°)` : 'Click an item to edit'}
+              <span className="font-label text-label-md text-white">
+                {selectedItem ? `Selected: ${selectedItem.name} (${selectedItem.rotation}°)` : 'Click an item to change or move'}
               </span>
             </div>
 
@@ -354,8 +514,155 @@ export const EditorPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Right Sidebar: Live Score & AI Suggestions */}
-        <aside className="bg-light-surface-container-low border-t lg:border-t-0 lg:border-l border-light-outline-variant p-gutter-md flex flex-col gap-gutter-lg">
+        {/* Right Sidebar: Change Selected Furniture, Live Score & AI Suggestions */}
+        <aside className="bg-light-surface-container-low border-t lg:border-t-0 lg:border-l border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md overflow-y-auto">
+          {/* Edit / Change Selected Furniture Card */}
+          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-title text-title-md text-white">Change furniture</h2>
+              <span className="font-mono text-mono-sm text-light-outline tabular-nums">
+                {editorItems.length} in room
+              </span>
+            </div>
+
+            {/* Quick selector of placed items */}
+            <div className="flex flex-wrap gap-1.5">
+              {editorItems.map((it) => {
+                const active = it.id === selectedId;
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => setSelectedId(it.id)}
+                    className={
+                      active
+                        ? 'px-2 py-1 rounded-sm bg-white text-[#19549B] font-label text-label-sm'
+                        : 'px-2 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-white hover:border-white font-label text-label-sm'
+                    }
+                  >
+                    {it.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedItem ? (
+              <div className="flex flex-col gap-2.5 pt-1 border-t border-light-outline-variant">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    Swap selected item with
+                  </span>
+                  <select
+                    value={
+                      FURNITURE_CATALOG.find((c) => c.name === selectedItem.name)?.id ?? ''
+                    }
+                    onChange={(e) => handleReplaceSelected(e.target.value)}
+                    className="w-full rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-body-sm text-white"
+                  >
+                    <option value="" disabled>
+                      Choose replacement furniture...
+                    </option>
+                    {FURNITURE_CATALOG.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name} ({cat.widthCm} × {cat.depthCm} cm)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">Label</span>
+                  <input
+                    type="text"
+                    value={selectedItem.name}
+                    onChange={(e) => handleUpdateSelectedProps({ name: e.target.value })}
+                    className="w-full rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-body-sm text-white"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Width (cm)
+                    </span>
+                    <input
+                      type="number"
+                      min="25"
+                      max="350"
+                      value={selectedItem.widthCm}
+                      onChange={(e) =>
+                        handleUpdateSelectedProps({
+                          widthCm: Math.max(25, Math.min(350, parseInt(e.target.value, 10) || 60)),
+                        })
+                      }
+                      className="rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-white"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Depth (cm)
+                    </span>
+                    <input
+                      type="number"
+                      min="25"
+                      max="350"
+                      value={selectedItem.depthCm}
+                      onChange={(e) =>
+                        handleUpdateSelectedProps({
+                          depthCm: Math.max(25, Math.min(350, parseInt(e.target.value, 10) || 60)),
+                        })
+                      }
+                      className="rounded-sm bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleRotateSelected(-15)}
+                      className="px-2 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-white font-mono text-mono-sm"
+                    >
+                      -15°
+                    </button>
+                    <span className="font-mono text-mono-sm text-light-outline px-1 tabular-nums">
+                      {selectedItem.rotation}°
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRotateSelected(15)}
+                      className="px-2 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-white font-mono text-mono-sm"
+                    >
+                      +15°
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleDuplicateSelected}
+                      className="px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-white hover:border-white font-label text-label-sm"
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelected}
+                      className="px-2.5 py-1 rounded-sm bg-light-error-container text-white font-label text-label-sm"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Select any furniture piece above or inside the room to swap, resize, rotate, or remove it.
+              </p>
+            )}
+          </div>
+
           {/* Circular Score Gauge */}
           <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col items-center gap-gutter-md">
             <div className="w-full flex items-center justify-between">
@@ -365,15 +672,15 @@ export const EditorPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="relative w-28 h-28 flex items-center justify-center">
+            <div className="relative w-24 h-24 flex items-center justify-center">
               <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                <circle cx="50" cy="50" r="42" fill="none" stroke="#EFE9DF" strokeWidth="8" />
+                <circle cx="50" cy="50" r="42" fill="none" stroke="#1E61B0" strokeWidth="8" />
                 <circle
                   cx="50"
                   cy="50"
                   r="42"
                   fill="none"
-                  stroke="#004440"
+                  stroke="#FFFFFF"
                   strokeWidth="8"
                   strokeLinecap="round"
                   strokeDasharray={scoreCircumference}
@@ -399,7 +706,7 @@ export const EditorPage: React.FC = () => {
                   </div>
                   <div className="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
                     <div
-                      className="h-full bg-light-primary rounded-full transition-all duration-surface-enter"
+                      className="h-full bg-white rounded-full transition-all duration-surface-enter"
                       style={{ width: `${liveMetrics[key]}%` }}
                     />
                   </div>
@@ -411,7 +718,7 @@ export const EditorPage: React.FC = () => {
           {/* AI Suggestion Cards */}
           <div className="flex flex-col gap-gutter-sm">
             <div className="flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+              <span className="material-symbols-outlined text-[18px] text-white" aria-hidden="true">
                 auto_awesome
               </span>
               <h2 className="font-title text-title-md text-light-on-surface">AI suggestions</h2>
@@ -426,7 +733,7 @@ export const EditorPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span
                     className={`font-label text-label-sm tabular-nums ${
-                      sug.verifiedOnly ? 'text-light-outline' : 'text-success'
+                      sug.verifiedOnly ? 'text-light-outline' : 'text-[#A7F3D0]'
                     }`}
                   >
                     {sug.deltaLabel}

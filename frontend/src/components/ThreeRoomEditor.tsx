@@ -30,7 +30,7 @@ function buildFurnitureMesh(item: PlacedFurnitureItem, palette: MovementPalette,
       color: new THREE.Color(hex),
       roughness,
       metalness: 0.06,
-      emissive: isSelected ? new THREE.Color('#004440') : new THREE.Color('#000000'),
+      emissive: isSelected ? new THREE.Color('#0EA5E9') : new THREE.Color('#000000'),
       emissiveIntensity: isSelected ? 0.14 : 0,
     });
 
@@ -145,7 +145,7 @@ function buildFurnitureMesh(item: PlacedFurnitureItem, palette: MovementPalette,
 
   if (isSelected) {
     const ringGeo = new THREE.RingGeometry(Math.max(w, d) * 0.56, Math.max(w, d) * 0.62, 36);
-    const ringMat = new THREE.MeshBasicMaterial({ color: '#004440', side: THREE.DoubleSide });
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#0284C7', side: THREE.DoubleSide });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.015;
@@ -186,7 +186,7 @@ export const ThreeRoomEditor: React.FC<ThreeRoomEditorProps> = ({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#FAF7F2');
+    scene.background = new THREE.Color('#E8F3FE');
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -341,6 +341,15 @@ export const ThreeRoomEditor: React.FC<ThreeRoomEditorProps> = ({
     const l = dimensions.length;
     const h = dimensions.height;
 
+    // Architectural cutaway floor slab + surface
+    const slabMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.28, 0.12, l + 0.28),
+      new THREE.MeshStandardMaterial({ color: '#E0D8CA', roughness: 0.9 })
+    );
+    slabMesh.position.set(-0.04, -0.061, -0.04);
+    slabMesh.receiveShadow = true;
+    roomGroup.add(slabMesh);
+
     const floorMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, l),
       new THREE.MeshStandardMaterial({ color: palette.floor, roughness: 0.85 })
@@ -361,28 +370,39 @@ export const ThreeRoomEditor: React.FC<ThreeRoomEditorProps> = ({
     rug.receiveShadow = true;
     roomGroup.add(rug);
 
-    // Back-Right wall (z = -l/2)
+    // Back-Right thick architectural wall (z = -l/2)
     const wallBack = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, 0.1),
+      new THREE.BoxGeometry(w + 0.14, h, 0.14),
       new THREE.MeshStandardMaterial({ color: palette.wallRight, roughness: 0.9 })
     );
-    wallBack.position.set(0, h / 2, -l / 2 - 0.05);
+    wallBack.position.set(-0.07, h / 2, -l / 2 - 0.07);
+    wallBack.castShadow = true;
     wallBack.receiveShadow = true;
     roomGroup.add(wallBack);
 
-    // Back-Left wall (x = -w/2)
+    // Back-Left thick architectural wall (x = -w/2)
     const wallLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, h, l),
+      new THREE.BoxGeometry(0.14, h, l + 0.14),
       new THREE.MeshStandardMaterial({ color: palette.wallLeft, roughness: 0.9 })
     );
-    wallLeft.position.set(-w / 2 - 0.05, h / 2, 0);
+    wallLeft.position.set(-w / 2 - 0.07, h / 2, -0.07);
+    wallLeft.castShadow = true;
     wallLeft.receiveShadow = true;
     roomGroup.add(wallLeft);
 
-    // Window pane on back-left wall
+    // Low front cutaway wall rim along right & front edges (architectural dollhouse cutout)
+    const lowRimRight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.24, l),
+      new THREE.MeshStandardMaterial({ color: '#EAE3D6', roughness: 0.9 })
+    );
+    lowRimRight.position.set(w / 2 + 0.06, 0.12, 0);
+    roomGroup.add(lowRimRight);
+
+    // Window pane + mullion on back-left wall
     const win = openings.find((o) => o.type === 'window');
     if (win) {
       const winW = Math.min(l * 0.72, win.widthM);
+      const wz = (win.offsetRatio - 0.5) * l * 0.45;
       const winMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.06, h * 0.56, winW),
         new THREE.MeshStandardMaterial({
@@ -392,8 +412,27 @@ export const ThreeRoomEditor: React.FC<ThreeRoomEditorProps> = ({
           opacity: 0.82,
         })
       );
-      winMesh.position.set(-w / 2 + 0.01, h * 0.52, (win.offsetRatio - 0.5) * l * 0.45);
+      winMesh.position.set(-w / 2 + 0.01, h * 0.52, wz);
       roomGroup.add(winMesh);
+
+      const mullion = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, h * 0.58, 0.04),
+        new THREE.MeshStandardMaterial({ color: '#4A463E', roughness: 0.7 })
+      );
+      mullion.position.set(-w / 2 + 0.02, h * 0.52, wz);
+      roomGroup.add(mullion);
+    }
+
+    // Entry door threshold & swing clearance marker on front edge
+    const door = openings.find((o) => o.type === 'door');
+    if (door) {
+      const dx = (door.offsetRatio - 0.5) * w;
+      const threshold = new THREE.Mesh(
+        new THREE.BoxGeometry(door.widthM, 0.02, 0.12),
+        new THREE.MeshStandardMaterial({ color: '#A65E0A', roughness: 0.6 })
+      );
+      threshold.position.set(dx, 0.01, l / 2 + 0.04);
+      roomGroup.add(threshold);
     }
 
     // Wall art frame on back wall

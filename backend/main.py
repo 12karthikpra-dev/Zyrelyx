@@ -1,10 +1,11 @@
 import shutil
+import threading
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
@@ -40,6 +41,11 @@ from backend.drive_service import (
 )
 from backend.optimizer import generate_layout_alternatives, score_layout
 from ml.dataset_prep import prepare_dataset
+from ml.drive_pattern_learner import (
+    get_learned_patterns_summary,
+    learn_patterns_from_drive,
+    match_design_patterns,
+)
 from ml.infer_yolo import run_floorplan_inference
 from ml.train_yolo import (
     detect_training_device,
@@ -61,6 +67,15 @@ app.add_middleware(
 @app.on_event("startup")
 def _on_startup() -> None:
     init_db()
+    if get_learned_patterns_summary() is None:
+        def _bg_learn() -> None:
+            try:
+                learn_patterns_from_drive(DEFAULT_DRIVE_FOLDER_ID, sync_from_drive=True)
+            except Exception:
+                # Folder may require OAuth or local sync first; silent background attempt
+                pass
+
+        threading.Thread(target=_bg_learn, name="drive-pattern-sync", daemon=True).start()
 
 
 class DriveFolderRequest(BaseModel):
@@ -145,7 +160,7 @@ def drive_oauth_callback(code: str = Query(...)) -> RedirectResponse:
         exchange_oauth_code(code)
     except Exception as err:
         raise HTTPException(status_code=400, detail=f"Google OAuth callback failed: {err}") from err
-    return RedirectResponse(url=f"{FRONTEND_ORIGIN}/train?drive_connected=1")
+    return RedirectResponse(url=f"{FRONTEND_ORIGIN}/upload?drive_synced=1")
 
 
 @app.post("/api/drive/inspect")
@@ -310,7 +325,13 @@ async def train_upload_weights(file: UploadFile = File(...)) -> Dict[str, Any]:
 # 4. Inference & Layout Optimization
 # ---------------------------------------------------------------------------
 @app.post("/api/infer")
-async def infer_floorplan(file: UploadFile = File(...)) -> Dict[str, Any]:
+async def infer_floorplan(
+    file: UploadFile = File(...),
+    room_width_m: Optional[float] = Form(default=None),
+    room_length_m: Optional[float] = Form(default=None),
+    room_height_m: Optional[float] = Form(default=None),
+    room_type: str = Form(default="Living Room"),
+) -> Dict[str, Any]:
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     suffix = Path(file.filename or "plan.jpg").suffix or ".jpg"
     saved_path = UPLOADS_DIR / f"{uuid.uuid4().hex[:10]}{suffix}"
@@ -318,10 +339,37 @@ async def infer_floorplan(file: UploadFile = File(...)) -> Dict[str, Any]:
         shutil.copyfileobj(file.file, out)
 
     try:
-        result = run_floorplan_inference(saved_path)
+        result = run_floorplan_inference(
+            saved_path,
+            user_width_m=room_width_m,
+            user_length_m=room_length_m,
+            user_height_m=room_height_m,
+            room_type=room_type,
+        )
         result["saved_image_path"] = str(saved_path)
+        try:
+            result["design_pattern"] = match_design_patterns(saved_path.read_bytes())
+        except Exception:
+            result["design_pattern"] = None
         return result
     except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+
+@app.get("/api/patterns")
+def patterns_status() -> Dict[str, Any]:
+    summary = get_learned_patterns_summary()
+    return {
+        "learned": summary is not None,
+        "summary": summary,
+    }
+
+
+@app.post("/api/patterns/sync")
+def patterns_sync(payload: DriveFolderRequest) -> Dict[str, Any]:
+    try:
+        return learn_patterns_from_drive(payload.folder_link_or_id, sync_from_drive=True)
+    except (DriveError, FileNotFoundError, ValueError) as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
 
 
@@ -357,3 +405,23 @@ def projects_list() -> Dict[str, Any]:
 @app.post("/api/projects")
 def projects_save(payload: ProjectPayload) -> Dict[str, Any]:
     return save_project_record(payload.model_dump())
+
+
+@app.post("/api/style/reference")
+async def reference_movement(file: UploadFile = File(...)):
+    import joblib
+    from ml.style_reference import features
+    path = MODELS_DIR / "movement.joblib"
+    if not path.exists():
+        raise HTTPException(409, "Train the movement classifier with labeled reference rooms first.")
+    raw = await file.read(12 * 1024 * 1024 + 1)
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Choose an image smaller than 12 MB.")
+    try:
+        vector = features(raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    model = joblib.load(path)
+    scores = model.predict_proba([vector])[0]
+    return {"movements": [{"id": str(model.classes_[i]), "score": float(scores[i])}
+                          for i in scores.argsort()[::-1][:3]]}

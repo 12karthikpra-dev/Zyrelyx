@@ -1,6 +1,8 @@
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from ml.drive_pattern_learner import get_learned_patterns_summary
+
 
 def _variant_for_item(item: Dict[str, Any]) -> str:
     if item.get("variant"):
@@ -68,25 +70,23 @@ def score_layout(
             if ox > -0.15 and oy > -0.15:
                 movement -= 14.0 if (ox > 0 and oy > 0) else 4.0
 
-    door = next((o for o in openings if o.get("type") == "door"), None)
-    if door:
-        dx = float(door.get("offsetRatio", 0.2)) * room_w
-        dy = room_l - 0.45 if door.get("wall") == "bottom" else 0.45
-        for ax1, ax2, ay1, ay2, _ in boxes:
-            cx = (ax1 + ax2) / 2.0
-            cy = (ay1 + ay2) / 2.0
-            if math.hypot(cx - dx, cy - dy) < 1.0:
-                movement -= 10.0
-
     light = 92.0
-    win = next((o for o in openings if o.get("type") == "window"), None)
-    if win:
-        wx = float(win.get("offsetRatio", 0.5)) * room_w
-        ww = float(win.get("widthM", 2.0))
-        for it, (ax1, ax2, ay1, ay2, _) in zip(items, boxes):
-            is_tall = _variant_for_item(it) == "shelf" or it.get("category") == "Storage"
-            if ay1 < 0.65 and abs(float(it.get("x", 0)) - wx) < ww * 0.6:
-                light -= 14.0 if is_tall else 4.0
+    for opening in openings:
+        wall = opening.get("wall", "top")
+        horizontal = wall in ("top", "bottom")
+        span = room_w if horizontal else room_l
+        center = float(opening.get("offsetRatio", 0.5)) * span
+        half = float(opening.get("widthM", 0.9)) / 2
+        for item, (left, right, top, bottom, _) in zip(items, boxes):
+            low, high = (left, right) if horizontal else (top, bottom)
+            if high <= center - half or low >= center + half:
+                continue
+            clearance = {"top": top, "bottom": room_l - bottom,
+                         "left": left, "right": room_w - right}.get(wall, 0)
+            if opening.get("type") == "door" and clearance < 2 * half:
+                movement -= 18
+            if opening.get("type") == "window" and clearance < 0.65:
+                light -= 14 if _variant_for_item(item) == "shelf" else 4
 
     bias = movement_bias or {}
     clamp = lambda v: max(45, min(99, int(round(v))))
@@ -216,6 +216,14 @@ def generate_layout_alternatives(
         ("social-hub", "Social hub", "Balanced face-to-face seating around a central table."),
     ]
 
+    learned = get_learned_patterns_summary()
+    learned_bonus_map: Dict[str, int] = {}
+    if learned:
+        for idx_rank, entry in enumerate(learned.get("top_layout_archetypes", [])):
+            arch = entry.get("archetype")
+            if arch:
+                learned_bonus_map[str(arch)] = max(0, 3 - idx_rank)
+
     alternatives: List[Dict[str, Any]] = []
     for p_idx, (pid, pname, pdesc) in enumerate(profiles):
         solved = _solve_positions_with_ortools(included, room_w, room_l, pid)
@@ -247,6 +255,12 @@ def generate_layout_alternatives(
             )
 
         metrics = score_layout(placed, dimensions, openings, movement_bias)
+        bonus = learned_bonus_map.get(pid, 0)
+        if bonus:
+            metrics = {
+                **metrics,
+                "total": min(99, metrics["total"] + bonus),
+            }
         alternatives.append(
             {
                 "id": pid,
@@ -257,4 +271,5 @@ def generate_layout_alternatives(
             }
         )
 
+    alternatives.sort(key=lambda a: a["metrics"]["total"], reverse=True)
     return alternatives

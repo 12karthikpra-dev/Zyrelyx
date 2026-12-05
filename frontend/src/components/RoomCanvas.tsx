@@ -541,7 +541,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     const w = (item.widthCm / 100) * pxPerM;
     const d = (item.depthCm / 100) * pxPerM;
     const isSelected = interactive && item.id === selectedId;
-    const stroke = isSelected ? '#004440' : '#3C3830';
+    const stroke = isSelected ? '#0284C7' : '#3C3830';
     const r = item.rotation;
 
     const pieces: React.ReactNode[] = [];
@@ -568,22 +568,22 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
         <polygon
           key={`${item.id}-sel`}
           points={pts(boxCorners)}
-          fill="#004440"
+          fill="#0284C7"
           fillOpacity="0.08"
-          stroke="#004440"
+          stroke="#0284C7"
           strokeWidth="2.2"
           strokeDasharray="6 4"
         />,
         ...boxCorners.map((pt, idx) => (
-          <circle key={`${item.id}-h${idx}`} cx={pt[0]} cy={pt[1]} r="4" fill="#FFFFFF" stroke="#004440" strokeWidth="2" />
+          <circle key={`${item.id}-h${idx}`} cx={pt[0]} cy={pt[1]} r="4" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
         )),
-        <line key={`${item.id}-rl`} x1={rStart[0]} y1={rStart[1]} x2={rEnd[0]} y2={rEnd[1]} stroke="#004440" strokeWidth="2" />,
+        <line key={`${item.id}-rl`} x1={rStart[0]} y1={rStart[1]} x2={rEnd[0]} y2={rEnd[1]} stroke="#0284C7" strokeWidth="2" />,
         <circle
           key={`${item.id}-rh`}
           cx={rEnd[0]}
           cy={rEnd[1]}
           r="7"
-          fill="#004440"
+          fill="#0284C7"
           className="cursor-grab"
           onPointerDown={(e) => startDrag(e, item, 'rotate')}
         />
@@ -734,7 +734,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     const w = (item.widthCm / 100) * pxPerM;
     const d = (item.depthCm / 100) * pxPerM;
     const isSelected = interactive && item.id === selectedId;
-    const stroke = isSelected ? '#004440' : '#4A463E';
+    const stroke = isSelected ? '#0284C7' : '#4A463E';
 
     return (
       <g
@@ -752,20 +752,20 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
               height={d + 16}
               rx="6"
               fill="none"
-              stroke="#004440"
+              stroke="#0284C7"
               strokeWidth="2.5"
               strokeDasharray="6 4"
             />
-            <circle cx={-w / 2 - 8} cy={-d / 2 - 8} r="4.5" fill="#FFFFFF" stroke="#004440" strokeWidth="2" />
-            <circle cx={w / 2 + 8} cy={-d / 2 - 8} r="4.5" fill="#FFFFFF" stroke="#004440" strokeWidth="2" />
-            <circle cx={-w / 2 - 8} cy={d / 2 + 8} r="4.5" fill="#FFFFFF" stroke="#004440" strokeWidth="2" />
-            <circle cx={w / 2 + 8} cy={d / 2 + 8} r="4.5" fill="#FFFFFF" stroke="#004440" strokeWidth="2" />
-            <line x1={0} y1={-d / 2 - 8} x2={0} y2={-d / 2 - 26} stroke="#004440" strokeWidth="2" />
+            <circle cx={-w / 2 - 8} cy={-d / 2 - 8} r="4.5" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
+            <circle cx={w / 2 + 8} cy={-d / 2 - 8} r="4.5" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
+            <circle cx={-w / 2 - 8} cy={d / 2 + 8} r="4.5" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
+            <circle cx={w / 2 + 8} cy={d / 2 + 8} r="4.5" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
+            <line x1={0} y1={-d / 2 - 8} x2={0} y2={-d / 2 - 26} stroke="#0284C7" strokeWidth="2" />
             <circle
               cx={0}
               cy={-d / 2 - 30}
               r="7"
-              fill="#004440"
+              fill="#0284C7"
               className="cursor-grab"
               onPointerDown={(e) => startDrag(e, item, 'rotate')}
             />

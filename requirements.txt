@@ -24,3 +24,6 @@ PyYAML>=6.0.2
 
 # Optimization
 ortools>=9.11.4210
+
+scikit-learn>=1.3,<2
+joblib>=1.3
