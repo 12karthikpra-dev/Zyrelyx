@@ -1,5 +1,6 @@
 import { SAMPLE_PRESETS, buildPresetLayouts, getCatalogItem } from '../data/presets';
 import type {
+  DesignMovement,
   DetectedItem,
   LayoutOption,
   PlacedFurnitureItem,
@@ -7,6 +8,7 @@ import type {
   RoomOpening,
 } from '../types/roomfit';
 import { computeLayoutMetrics } from '../utils/scoring';
+import { adaptItemsToStyleGrammar } from '../utils/styleIntelligence';
 import type {
   BackendLayoutResponseItem,
   BackendProjectRecord,
@@ -63,9 +65,10 @@ export function fromBackendLayout(
   raw: BackendLayoutResponseItem,
   dims: RoomDimensions,
   openings: RoomOpening[],
-  movementBias?: { movement?: number; light?: number; space?: number }
+  movementBias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement
 ): LayoutOption {
-  const items: PlacedFurnitureItem[] = raw.items.map((it, idx) => {
+  const rawItems: PlacedFurnitureItem[] = raw.items.map((it, idx) => {
     const variant = String(it.variant ?? 'chair');
     const cat =
       getCatalogItem(
@@ -77,6 +80,8 @@ export function fromBackendLayout(
           ? 'oak-desk'
           : variant === 'table'
           ? 'coffee-table'
+          : variant === 'wardrobe'
+          ? 'wardrobe'
           : variant === 'shelf'
           ? 'bookshelf'
           : variant === 'plant'
@@ -102,8 +107,10 @@ export function fromBackendLayout(
     };
   });
 
+  const items = movement ? adaptItemsToStyleGrammar(rawItems, dims, openings, movement) : rawItems;
+
   // Compute local metrics so status badge and thresholds remain consistent
-  const metrics = computeLayoutMetrics(items, dims, openings, movementBias);
+  const metrics = computeLayoutMetrics(items, dims, openings, movementBias ?? movement?.metricBias);
   return {
     id: raw.id,
     name: raw.name,
@@ -245,7 +252,8 @@ export function buildLocalFallbackLayouts(
   items: PlacedFurnitureItem[],
   dims: RoomDimensions,
   openings: RoomOpening[],
-  bias?: { movement?: number; light?: number; space?: number }
+  bias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement
 ): LayoutOption[] {
-  return buildPresetLayouts(items, dims, openings, bias);
+  return buildPresetLayouts(items, dims, openings, bias, movement);
 }

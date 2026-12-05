@@ -109,6 +109,8 @@ export const apiClient = {
       dimensions: { width: number; length: number; height?: number };
       openings: Array<Record<string, unknown>>;
       movement_bias?: Record<string, number>;
+      movement_id?: string;
+      requirement_prompt?: string;
     },
     signal?: AbortSignal
   ): Promise<{ layouts: BackendLayoutResponseItem[] }> =>

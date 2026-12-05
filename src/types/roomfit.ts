@@ -105,7 +105,10 @@ export type FloorFinish =
   | 'terrazzo'
   | 'parquet'
   | 'marble'
-  | 'white-plane';
+  | 'white-plane'
+  | 'stone-tatami'
+  | 'terracotta'
+  | 'distressed-wood';
 
 export type WallTreatment =
   | 'paneling'
@@ -113,7 +116,11 @@ export type WallTreatment =
   | 'concrete-seams'
   | 'color-block'
   | 'memphis'
-  | 'clean-gallery';
+  | 'clean-gallery'
+  | 'exposed-brick'
+  | 'plaster'
+  | 'wainscot-floral'
+  | 'library-panel';
 
 export type RugPattern =
   | 'woven'
@@ -121,7 +128,28 @@ export type RugPattern =
   | 'mondrian'
   | 'terrazzo'
   | 'deco-geo'
-  | 'minimal';
+  | 'minimal'
+  | 'floral-quilt'
+  | 'boho-layered';
+
+export type StyleFamily =
+  | 'Clean & Calm'
+  | 'Sleek & Modern'
+  | 'Warm, Earthy & Raw'
+  | 'Expressive & Bold'
+  | 'Cozy, Rural & Nostalgic';
+
+export interface StyleSpatialProfile {
+  targetCoverage: number;
+  wallMarginM: number;
+  symmetryMode: 'strict' | 'balanced' | 'organic';
+  organicAngleDeg: number;
+  daylightPriority: number;
+  loftOpenCenter?: boolean;
+  cozyGrouping?: boolean;
+  declutterBias?: boolean;
+  plantWindowAffinity?: boolean;
+}
 
 export interface MovementPalette {
   bg: string;
@@ -142,11 +170,15 @@ export interface MovementPalette {
 export interface DesignMovement {
   id: string;
   name: string;
+  family: StyleFamily;
   period: string;
   summary: string;
+  aiDirectives: string;
+  keywords: string[];
   floorFinish: FloorFinish;
   wallTreatment: WallTreatment;
   rugPattern: RugPattern;
+  spatialProfile: StyleSpatialProfile;
   metricBias?: {
     movement?: number;
     light?: number;

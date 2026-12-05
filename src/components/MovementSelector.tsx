@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { DESIGN_MOVEMENTS } from '../data/movements';
+import { DESIGN_MOVEMENTS, STYLE_FAMILIES } from '../data/movements';
 import { useProject } from '../context/ProjectContext';
-import type { ThemeIntensity } from '../types/roomfit';
+import type { StyleFamily, ThemeIntensity } from '../types/roomfit';
+import { interpretStyleRequirement } from '../utils/styleIntelligence';
 
 interface MovementSelectorProps {
   mode?: 'bar' | 'compact' | 'modal-only';
@@ -14,9 +15,10 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
   openExternal,
   onCloseExternal,
 }) => {
-  const { state, selectedMovement, selectMovement, setThemeIntensity } = useProject();
+  const { state, selectedMovement, selectMovement, applyDesignRequirement, setThemeIntensity } = useProject();
   const [internalOpen, setInternalOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [familyFilter, setFamilyFilter] = useState<'All' | StyleFamily>('All');
 
   const isOpen = openExternal ?? internalOpen;
   const setOpen = (v: boolean) => {
@@ -24,19 +26,27 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
     setInternalOpen(v);
   };
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return DESIGN_MOVEMENTS;
-    return DESIGN_MOVEMENTS.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        m.period.toLowerCase().includes(q) ||
-        m.summary.toLowerCase().includes(q)
-    );
+  const aiMatch = useMemo(() => {
+    if (query.trim().length < 3) return null;
+    return interpretStyleRequirement(query);
   }, [query]);
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return DESIGN_MOVEMENTS.filter((m) => {
+      if (familyFilter !== 'All' && m.family !== familyFilter) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.family.toLowerCase().includes(q) ||
+        m.summary.toLowerCase().includes(q) ||
+        m.keywords.some((kw) => kw.includes(q))
+      );
+    });
+  }, [familyFilter, query]);
+
   const quickMovements = DESIGN_MOVEMENTS.filter((m) =>
-    ['contemporary', 'scandinavian-modern', 'mid-century-modern', 'bauhaus', 'art-deco', 'minimalism'].includes(m.id)
+    ['minimalist', 'scandinavian', 'japandi', 'mid-century-modern', 'industrial', 'dark-academia'].includes(m.id)
   );
 
   return (
@@ -85,7 +95,7 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
             onClick={() => setOpen(true)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-rf-sm text-xs font-mono border border-dashed border-rf-line/35 text-rf-ink hover:border-rf-accent min-h-[36px]"
           >
-            <span>All 20 movements</span>
+            <span>All 17 styles</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               tune
             </span>
@@ -108,10 +118,10 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
             <div className="px-5 py-4 border-b border-rf-line/15 flex flex-wrap items-center justify-between gap-3 bg-rf-surface/90">
               <div>
                 <h2 className="font-display text-base font-bold tracking-tight">
-                  20 Design Movements
+                  17 Floor Plan Design Styles
                 </h2>
                 <p className="text-xs text-rf-muted">
-                  Restyles architectural finishes, palettes, and interface chrome.
+                  Reshapes architectural finishes, spatial layout grammar, and AI recommendations.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -144,15 +154,55 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-b border-rf-line/10 bg-rf-surface/80">
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search movements (e.g. Bauhaus, Art Deco, 1920s)..."
-                className="w-full px-3 py-2 text-sm rounded-rf-sm border border-rf-line/25 bg-rf-surface text-rf-ink focus:border-rf-accent focus:ring-0"
-                autoFocus
-              />
+            <div className="px-5 py-3 border-b border-rf-line/10 bg-rf-surface/80 flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && query.trim().length >= 3) {
+                      e.preventDefault();
+                      applyDesignRequirement(query);
+                      setOpen(false);
+                    }
+                  }}
+                  placeholder="Search styles OR type requirements (e.g. exposed brick concrete loft, dark academia books)..."
+                  className="flex-1 px-3 py-2 text-sm rounded-rf-sm border border-rf-line/25 bg-rf-surface text-rf-ink focus:border-rf-accent focus:ring-0"
+                  autoFocus
+                />
+                {aiMatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyDesignRequirement(query);
+                      setOpen(false);
+                    }}
+                    className="px-3 py-2 rounded-rf-sm text-xs font-mono font-bold bg-rf-accent text-rf-accent-ink border border-rf-ink shrink-0 cursor-pointer"
+                  >
+                    AI Pick: {aiMatch.movement.name} →
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['All', ...STYLE_FAMILIES] as const).map((fam) => {
+                  const active = familyFilter === fam;
+                  return (
+                    <button
+                      key={fam}
+                      type="button"
+                      onClick={() => setFamilyFilter(fam)}
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono border cursor-pointer ${
+                        active
+                          ? 'bg-rf-ink text-white border-rf-ink'
+                          : 'border-rf-line/20 text-rf-ink hover:bg-rf-bg-alt'
+                      }`}
+                    >
+                      {fam}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 bg-rf-bg/90">

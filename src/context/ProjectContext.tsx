@@ -21,6 +21,10 @@ import {
   generateAISuggestions,
   reoptimizeItems,
 } from '../utils/scoring';
+import {
+  interpretStyleRequirement,
+  type RequirementMatchResult,
+} from '../utils/styleIntelligence';
 
 interface EditorHistory {
   past: PlacedFurnitureItem[][];
@@ -59,6 +63,7 @@ interface ProjectContextValue {
   generateLayouts: () => void;
   selectLayout: (layoutId: string) => void;
   selectMovement: (movementId: string) => void;
+  applyDesignRequirement: (requirement: string) => RequirementMatchResult;
   setThemeIntensity: (intensity: ThemeIntensity | undefined) => void;
   toggleOverlay: (key: keyof OverlaySettings) => void;
   addFurnitureToEditor: (catalogId: string, x?: number, y?: number) => void;
@@ -126,7 +131,7 @@ function createInitialState(sampleId = 'nordic-living'): ProjectState {
   const preset = SAMPLE_PRESETS.find((p) => p.id === sampleId) ?? SAMPLE_PRESETS[0];
   const movement = getMovementById(preset.defaultMovementId);
   const placed = detectedToPlaced(preset.detectedItems);
-  const layouts = buildPresetLayouts(placed, preset.dimensions, preset.openings, movement.metricBias);
+  const layouts = buildPresetLayouts(placed, preset.dimensions, preset.openings, movement.metricBias, movement);
   const firstLayout = layouts[0];
 
   return {
@@ -210,8 +215,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   const aiSuggestions = useMemo(
-    () => generateAISuggestions(state.editorItems, state.dimensions, state.openings),
-    [state.editorItems, state.dimensions, state.openings]
+    () =>
+      generateAISuggestions(
+        state.editorItems,
+        state.dimensions,
+        state.openings,
+        selectedMovement
+      ),
+    [selectedMovement, state.editorItems, state.dimensions, state.openings]
   );
 
   const pushHistory = useCallback((prevItems: PlacedFurnitureItem[]) => {
@@ -249,7 +260,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const nextDetected = extracted?.detectedItems ?? [];
       const movement = getMovementById(extracted?.recommendedMovementId || state.selectedMovementId);
       const placed = detectedToPlaced(nextDetected);
-      const layouts = buildPresetLayouts(placed, nextDims, nextOpenings, movement.metricBias);
+      const layouts = buildPresetLayouts(placed, nextDims, nextOpenings, movement.metricBias, movement);
       setState((prev) => ({
         ...prev,
         projectName: fileName.replace(/\.[^/.]+$/, '') || 'Custom Floor Plan',
@@ -348,7 +359,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         placed,
         prev.dimensions,
         prev.openings,
-        movement.metricBias
+        movement.metricBias,
+        movement
       );
       return {
         ...prev,
@@ -383,23 +395,60 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     (movementId: string) => {
       const movement = getMovementById(movementId);
       setState((prev) => {
-        const rescoredLayouts = prev.layouts.map((l) => ({
-          ...l,
-          metrics: computeLayoutMetrics(
-            l.items,
-            prev.dimensions,
-            prev.openings,
-            movement.metricBias
-          ),
-        }));
+        const adaptedLayouts = prev.layouts.map((l) => {
+          const styledItems = reoptimizeItems(l.items, prev.dimensions, prev.openings, movement);
+          return {
+            ...l,
+            items: styledItems,
+            metrics: computeLayoutMetrics(
+              styledItems,
+              prev.dimensions,
+              prev.openings,
+              movement.metricBias
+            ),
+          };
+        });
+        const adaptedEditor = reoptimizeItems(prev.editorItems, prev.dimensions, prev.openings, movement);
         return {
           ...prev,
           selectedMovementId: movement.id,
-          layouts: rescoredLayouts,
+          layouts: adaptedLayouts,
+          editorItems: adaptedEditor,
           savedAt: new Date().toISOString(),
         };
       });
-      showToast(`Applied ${movement.name} style`);
+      showToast(`Applied ${movement.name} (${movement.family})`);
+    },
+    [showToast]
+  );
+
+  const applyDesignRequirement = useCallback(
+    (requirement: string): RequirementMatchResult => {
+      const match = interpretStyleRequirement(requirement);
+      const movement = match.movement;
+      setState((prev) => {
+        const placed = detectedToPlaced(prev.detectedItems);
+        const layouts = buildPresetLayouts(
+          placed,
+          prev.dimensions,
+          prev.openings,
+          movement.metricBias,
+          movement
+        );
+        const chosen = layouts.find((l) => l.id === prev.selectedLayoutId) ?? layouts[0];
+        return {
+          ...prev,
+          selectedMovementId: movement.id,
+          layouts,
+          selectedLayoutId: chosen.id,
+          editorItems: chosen.items.map((i) => ({ ...i })),
+          appliedSuggestions: [],
+          savedAt: new Date().toISOString(),
+        };
+      });
+      setHistory({ past: [], future: [] });
+      showToast(match.reasoning);
+      return match;
     },
     [showToast]
   );
@@ -533,14 +582,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const reoptimizeEditor = useCallback(() => {
     setState((prev) => {
       pushHistory(prev.editorItems);
-      const nextItems = reoptimizeItems(prev.editorItems, prev.dimensions, prev.openings);
+      const movement = getMovementById(prev.selectedMovementId);
+      const nextItems = reoptimizeItems(prev.editorItems, prev.dimensions, prev.openings, movement);
       return {
         ...prev,
         editorItems: nextItems,
         savedAt: new Date().toISOString(),
       };
     });
-    showToast('Room re-optimized');
+    showToast('Room re-optimized for style');
   }, [pushHistory, showToast]);
 
   const undo = useCallback(() => {
@@ -658,6 +708,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     generateLayouts,
     selectLayout,
     selectMovement,
+    applyDesignRequirement,
     setThemeIntensity,
     toggleOverlay,
     addFurnitureToEditor,

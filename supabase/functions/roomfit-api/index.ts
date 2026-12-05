@@ -269,15 +269,73 @@ function scoreLayout(
   };
 }
 
+const STYLE_PROFILES: Record<string, {
+  symmetryMode: "strict" | "balanced" | "organic";
+  organicAngle: number;
+  loftOpenCenter?: boolean;
+  declutter?: boolean;
+  studyCorner?: boolean;
+  wallMarginM: number;
+  bias: { movement?: number; light?: number; space?: number };
+}> = {
+  minimalist: { symmetryMode: "balanced", organicAngle: 0, declutter: true, wallMarginM: 0.24, bias: { space: 4, movement: 3 } },
+  scandinavian: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, bias: { light: 4, movement: 2 } },
+  japandi: { symmetryMode: "balanced", organicAngle: 0, declutter: true, wallMarginM: 0.22, bias: { space: 3, light: 2, movement: 2 } },
+  modern: { symmetryMode: "balanced", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 3, space: 2 } },
+  contemporary: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.14, bias: { movement: 2, light: 2 } },
+  "mid-century-modern": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, bias: { movement: 2, light: 1 } },
+  transitional: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, space: 2 } },
+  industrial: { symmetryMode: "balanced", organicAngle: 0, loftOpenCenter: true, wallMarginM: 0.14, bias: { movement: 3, space: 1 } },
+  "rustic-farmhouse": { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.12, bias: { movement: 1, space: 1 } },
+  mediterranean: { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.16, bias: { light: 4, movement: 1 } },
+  bohemian: { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.12, bias: { light: 2 } },
+  "art-deco": { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, light: 1 } },
+  traditional: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, space: 1 } },
+  eclectic: { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, bias: { movement: 1, light: 2 } },
+  cottagecore: { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.14, bias: { light: 2 } },
+  "shabby-chic": { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, bias: { light: 3 } },
+  "dark-academia": { symmetryMode: "balanced", organicAngle: 15, studyCorner: true, wallMarginM: 0.14, bias: { space: 1, movement: 1 } },
+};
+
+function inferMovementIdFromPrompt(prompt?: string, movementId?: string): string {
+  if (movementId && STYLE_PROFILES[movementId]) return movementId;
+  const q = (prompt || "").toLowerCase();
+  if (!q) return movementId || "scandinavian";
+  if (/academia|scholar|moody|book|paneling|library/.test(q)) return "dark-academia";
+  if (/cottage|quilt|lace|ceramic|rural|pastoral/.test(q)) return "cottagecore";
+  if (/shabby|distressed|faded floral|slipcover|pastel/.test(q)) return "shabby-chic";
+  if (/japandi|zen|tatami|japanese|stone/.test(q)) return "japandi";
+  if (/minimal|uncluttered|strip|bare|simple form/.test(q)) return "minimalist";
+  if (/scandi|nordic|pale wood|airy/.test(q)) return "scandinavian";
+  if (/mid.?century|1950|1960|walnut|teak|tapered/.test(q)) return "mid-century-modern";
+  if (/industrial|brick|concrete|dark metal|loft/.test(q)) return "industrial";
+  if (/rustic|farmhouse|timber|lived.?in|earthy/.test(q)) return "rustic-farmhouse";
+  if (/mediterranean|coastal|terracotta|clay|plaster|linen/.test(q)) return "mediterranean";
+  if (/boho|bohemian|free.?spirited|craft|layer/.test(q)) return "bohemian";
+  if (/art.?deco|glamour|metallic|glossy|gold/.test(q)) return "art-deco";
+  if (/traditional|symmetr|molding|plush/.test(q)) return "traditional";
+  if (/eclectic|mix.*era|collected/.test(q)) return "eclectic";
+  if (/transitional|bridge/.test(q)) return "transitional";
+  if (/contemporary|statement light|trend/.test(q)) return "contemporary";
+  if (/modern/.test(q)) return "modern";
+  return movementId || "scandinavian";
+}
+
 function generateLayouts(
   detectedItems: Array<Record<string, unknown>>,
   dimensions: { width?: number; length?: number },
   openings: Array<Record<string, unknown>>,
   movementBias?: Record<string, number>,
+  movementId?: string,
+  requirementPrompt?: string,
 ) {
   const included = detectedItems.filter((it) => it.included !== false);
   const roomW = Number(dimensions.width ?? 4.8);
   const roomL = Number(dimensions.length ?? 3.9);
+  const activeStyleId = inferMovementIdFromPrompt(requirementPrompt, movementId);
+  const styleProf = STYLE_PROFILES[activeStyleId] ?? STYLE_PROFILES.scandinavian;
+  const effectiveBias = movementBias ?? styleProf.bias;
+
   const profiles = [
     { id: "open-flow", name: "Open flow", description: "Unobstructed central walkway from entry to window." },
     { id: "cozy-corner", name: "Cozy corner", description: "Anchored corner seating with dedicated reading nook." },
@@ -306,8 +364,8 @@ function generateLayouts(
       perVariantCount[variant] = count + 1;
       const wCm = Number(it.widthCm ?? 80);
       const dCm = Number(it.depthCm ?? 80);
-      const marginX = Math.min(roomW * 0.35, Math.max(0.45, wCm / 200 + 0.12));
-      const marginY = Math.min(roomL * 0.35, Math.max(0.45, dCm / 200 + 0.12));
+      const marginX = Math.min(roomW * 0.35, Math.max(styleProf.wallMarginM + 0.25, wCm / 200 + styleProf.wallMarginM));
+      const marginY = Math.min(roomL * 0.35, Math.max(styleProf.wallMarginM + 0.25, dCm / 200 + styleProf.wallMarginM));
 
       let px = Number(it.x ?? roomW * 0.5);
       let py = Number(it.y ?? roomL * 0.5);
@@ -368,17 +426,40 @@ function generateLayouts(
           rot = 90;
         }
       } else {
-        // Social hub preserves relative layout spread with balanced rotation
         const angle = (idx / Math.max(1, included.length)) * Math.PI * 2;
         px = roomW * 0.5 + Math.cos(angle) * (roomW * 0.26);
         py = roomL * 0.5 + Math.sin(angle) * (roomL * 0.26);
         rot = (pIdx * 45 + count * 45) % 360;
       }
 
+      // Style semantics modulation
+      if (styleProf.symmetryMode === "strict") {
+        if (variant === "sofa" || variant === "bed" || variant === "table") {
+          px = roomW * 0.5;
+          rot = 0;
+        } else if (variant === "chair") {
+          const side = count % 2 === 0 ? -1 : 1;
+          px = roomW * 0.5 + side * Math.min(roomW * 0.28, 1.3);
+          rot = side < 0 ? 45 : 315;
+        }
+      } else if (styleProf.organicAngle > 0 && variant === "chair") {
+        rot = ((count % 2 === 0 ? styleProf.organicAngle : 360 - styleProf.organicAngle) + 360) % 360;
+      } else if (styleProf.declutter) {
+        rot = Math.round(rot / 90) * 90;
+      }
+
+      if (styleProf.loftOpenCenter && (variant === "shelf" || variant === "wardrobe" || variant === "desk")) {
+        px = idx % 2 === 0 ? roomW - marginX : marginX;
+        rot = 90;
+      }
+      if (styleProf.studyCorner && (variant === "shelf" || variant === "desk")) {
+        px = roomW * 0.8;
+        py = variant === "shelf" ? roomL * 0.28 : roomL * 0.62;
+      }
+
       px = Math.max(marginX, Math.min(roomW - marginX, px));
       py = Math.max(marginY, Math.min(roomL - marginY, py));
 
-      // Nudge along spiral if overlapping another piece
       let attempt = 0;
       while (collides(px, py, wCm, dCm) && attempt < 24) {
         attempt++;
@@ -396,7 +477,7 @@ function generateLayouts(
         depthCm: dCm,
         x: Number(px.toFixed(2)),
         y: Number(py.toFixed(2)),
-        rotation: rot,
+        rotation: ((rot % 360) + 360) % 360,
         icon: it.icon || "chair",
         variant,
       });
@@ -406,8 +487,9 @@ function generateLayouts(
       id: p.id,
       name: p.name,
       description: p.description,
+      style_id: activeStyleId,
       items: placed,
-      metrics: scoreLayout(placed, dimensions, openings, movementBias),
+      metrics: scoreLayout(placed, dimensions, openings, effectiveBias),
     };
   });
 }
@@ -961,6 +1043,8 @@ Deno.serve(async (req: Request) => {
         body.dimensions || { width: 4.8, length: 3.9 },
         body.openings || [],
         body.movement_bias,
+        body.movement_id,
+        body.requirement_prompt,
       );
       return jsonResponse({ layouts });
     }

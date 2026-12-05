@@ -1,4 +1,5 @@
 import type {
+  DesignMovement,
   FurnitureCatalogItem,
   LayoutOption,
   PlacedFurnitureItem,
@@ -7,6 +8,7 @@ import type {
   SamplePreset,
 } from '../types/roomfit';
 import { computeLayoutMetrics } from '../utils/scoring';
+import { adaptItemsToStyleGrammar } from '../utils/styleIntelligence';
 
 export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
   {
@@ -399,7 +401,8 @@ export function buildPresetLayouts(
   baseItems: PlacedFurnitureItem[],
   dimensions: RoomDimensions,
   openings: RoomOpening[],
-  movementBias?: { movement?: number; light?: number; space?: number }
+  movementBias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement
 ): LayoutOption[] {
   const w = dimensions.widthM;
   const l = dimensions.lengthM;
@@ -594,15 +597,20 @@ export function buildPresetLayouts(
   ];
 
   return strategies.map((strat) => {
+    const rawTransformed = baseItems.map((it, idx) => strat.transform({ ...it }, idx));
+    const styleAdjusted = movement
+      ? adaptItemsToStyleGrammar(rawTransformed, dimensions, openings, movement)
+      : rawTransformed;
+
     const placed: PlacedFurnitureItem[] = [];
     const seenShapeCount: Record<string, number> = {};
 
-    baseItems.forEach((it, idx) => {
-      const shapeKey = it.shape;
+    styleAdjusted.forEach((candidateRaw) => {
+      const candidate = { ...candidateRaw };
+      const shapeKey = candidate.shape;
       const shapeIdx = seenShapeCount[shapeKey] ?? 0;
       seenShapeCount[shapeKey] = shapeIdx + 1;
 
-      const candidate = strat.transform({ ...it }, idx);
       // Offset duplicate categories/shapes so all 6+ furniture pieces stay distinct instead of overlapping
       if (shapeIdx > 0) {
         const offsetDir = shapeIdx % 2 === 1 ? 1 : -1;
@@ -614,22 +622,22 @@ export function buildPresetLayouts(
       // Collision avoidance nudge against already placed items
       let attempts = 0;
       while (
-        attempts < 16 &&
+        attempts < 20 &&
         placed.some(
           (o) =>
-            Math.abs(candidate.x - o.x) < (candidate.widthM + o.widthM) / 2 + 0.12 &&
-            Math.abs(candidate.y - o.y) < (candidate.depthM + o.depthM) / 2 + 0.12
+            Math.abs(candidate.x - o.x) < (candidate.widthM + o.widthM) / 2 + 0.14 &&
+            Math.abs(candidate.y - o.y) < (candidate.depthM + o.depthM) / 2 + 0.14
         )
       ) {
         attempts++;
         const theta = attempts * 0.9;
-        candidate.x = clampPos(candidate.x + Math.cos(theta) * (0.35 + attempts * 0.1), candidate.widthM / 2, w);
-        candidate.y = clampPos(candidate.y + Math.sin(theta) * (0.35 + attempts * 0.1), candidate.depthM / 2, l);
+        candidate.x = clampPos(candidate.x + Math.cos(theta) * (0.35 + attempts * 0.12), candidate.widthM / 2, w);
+        candidate.y = clampPos(candidate.y + Math.sin(theta) * (0.35 + attempts * 0.12), candidate.depthM / 2, l);
       }
       placed.push(candidate);
     });
 
-    const metrics = computeLayoutMetrics(placed, dimensions, openings, movementBias);
+    const metrics = computeLayoutMetrics(placed, dimensions, openings, movementBias ?? movement?.metricBias);
     return {
       id: strat.id,
       name: strat.name,

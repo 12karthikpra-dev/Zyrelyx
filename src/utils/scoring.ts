@@ -1,10 +1,12 @@
 import type {
   AISuggestion,
+  DesignMovement,
   LayoutMetrics,
   PlacedFurnitureItem,
   RoomDimensions,
   RoomOpening,
 } from '../types/roomfit';
+import { adaptItemsToStyleGrammar, generateStyleSpecificSuggestion } from './styleIntelligence';
 import {
   DOOR_CLEARANCE_M,
   DOOR_SWING_RADIUS_M,
@@ -180,9 +182,14 @@ export function computeLayoutMetrics(
 export function generateAISuggestions(
   items: PlacedFurnitureItem[],
   dimensions: RoomDimensions,
-  openings: RoomOpening[]
+  openings: RoomOpening[],
+  movement?: DesignMovement
 ): AISuggestion[] {
   const suggestions: AISuggestion[] = [];
+  if (movement) {
+    const styleSug = generateStyleSpecificSuggestion(items, dimensions, openings, movement);
+    if (styleSug) suggestions.push(styleSug);
+  }
   const doors = openings.filter((o) => o.kind === 'door');
   const windows = openings.filter((o) => o.kind === 'window');
 
@@ -283,25 +290,30 @@ export function generateAISuggestions(
 export function reoptimizeItems(
   items: PlacedFurnitureItem[],
   dimensions: RoomDimensions,
-  openings: RoomOpening[]
+  openings: RoomOpening[],
+  movement?: DesignMovement
 ): PlacedFurnitureItem[] {
   const doors = openings.filter((o) => o.kind === 'door');
   const windows = openings.filter((o) => o.kind === 'window');
+  const styledSource = movement
+    ? adaptItemsToStyleGrammar(items, dimensions, openings, movement)
+    : items;
 
-  return items.map((item) => {
+  const adjusted: PlacedFurnitureItem[] = [];
+
+  for (const item of styledSource) {
     const snappedRot = Math.round(item.rotation / 15) * 15;
-    let next = { ...item, rotation: ((snappedRot % 360) + 360) % 360 };
+    const next = { ...item, rotation: ((snappedRot % 360) + 360) % 360 };
     const box = getBoundingBox(next);
 
-    // Keep inside wall margin
-    const minX = box.effW / 2 + 0.18;
-    const maxX = Math.max(minX, dimensions.widthM - box.effW / 2 - 0.18);
-    const minY = box.effD / 2 + 0.18;
-    const maxY = Math.max(minY, dimensions.lengthM - box.effD / 2 - 0.18);
+    const wallPad = movement?.spatialProfile.wallMarginM ?? 0.18;
+    const minX = Math.min(dimensions.widthM * 0.5, box.effW / 2 + wallPad);
+    const maxX = Math.max(minX, dimensions.widthM - box.effW / 2 - wallPad);
+    const minY = Math.min(dimensions.lengthM * 0.5, box.effD / 2 + wallPad);
+    const maxY = Math.max(minY, dimensions.lengthM - box.effD / 2 - wallPad);
     next.x = Math.min(maxX, Math.max(minX, next.x));
     next.y = Math.min(maxY, Math.max(minY, next.y));
 
-    // Push away from door clearance
     for (const door of doors) {
       const dc = getOpeningCenter(door, dimensions);
       const dist = Math.hypot(next.x - dc.x, next.y - dc.y);
@@ -314,7 +326,6 @@ export function reoptimizeItems(
       }
     }
 
-    // Pull tall storage away from windows
     if (next.category === 'Storage' || next.shape === 'shelf' || next.shape === 'wardrobe') {
       for (const win of windows) {
         if (win.wall === 'left' && next.x - box.effW / 2 < WINDOW_PROXIMITY_M + 0.1) {
@@ -326,12 +337,30 @@ export function reoptimizeItems(
       }
     }
 
-    return {
+    // Separate overlapping furniture pieces gently
+    let attempts = 0;
+    while (
+      attempts < 18 &&
+      adjusted.some(
+        (other) =>
+          Math.abs(next.x - other.x) < (next.widthM + other.widthM) / 2 + 0.14 &&
+          Math.abs(next.y - other.y) < (next.depthM + other.depthM) / 2 + 0.14
+      )
+    ) {
+      attempts++;
+      const theta = attempts * 0.9;
+      next.x = Math.min(maxX, Math.max(minX, next.x + Math.cos(theta) * (0.32 + attempts * 0.12)));
+      next.y = Math.min(maxY, Math.max(minY, next.y + Math.sin(theta) * (0.32 + attempts * 0.12)));
+    }
+
+    adjusted.push({
       ...next,
       x: Number(next.x.toFixed(2)),
       y: Number(next.y.toFixed(2)),
-    };
-  });
+    });
+  }
+
+  return adjusted;
 }
 
 // ============================================================================

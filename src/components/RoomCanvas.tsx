@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import type {
   AISuggestion,
   DesignMovement,
@@ -92,6 +92,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
   className = '',
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const patNs = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [dragState, setDragState] = useState<{
     mode: 'move' | 'rotate';
     itemId: string;
@@ -841,16 +842,22 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
 
   const floorFill =
     movement.floorFinish === 'oak-planks'
-      ? 'url(#rf-floor-planks)'
+      ? `url(#${patNs}-planks)`
       : movement.floorFinish === 'terrazzo'
-      ? 'url(#rf-floor-terrazzo)'
+      ? `url(#${patNs}-terrazzo)`
       : movement.floorFinish === 'parquet'
-      ? 'url(#rf-floor-parquet)'
+      ? `url(#${patNs}-parquet)`
       : movement.floorFinish === 'marble'
-      ? 'url(#rf-floor-marble)'
+      ? `url(#${patNs}-marble)`
       : movement.floorFinish === 'concrete'
-      ? 'url(#rf-floor-concrete)'
-      : 'url(#rf-floor-white)';
+      ? `url(#${patNs}-concrete)`
+      : movement.floorFinish === 'stone-tatami'
+      ? `url(#${patNs}-tatami)`
+      : movement.floorFinish === 'terracotta'
+      ? `url(#${patNs}-terracotta)`
+      : movement.floorFinish === 'distressed-wood'
+      ? `url(#${patNs}-distressed)`
+      : `url(#${patNs}-white)`;
 
   return (
     <svg
@@ -873,35 +880,51 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
         <pattern id="rf-hatch-danger" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
           <line x1="0" y1="0" x2="0" y2="6" stroke="var(--rf-brick)" strokeWidth="1.6" strokeOpacity="0.7" />
         </pattern>
-        <pattern id="rf-floor-planks" width="24" height="10" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-planks`} width="24" height="10" patternUnits="userSpaceOnUse">
           <rect width="24" height="10" fill={movement.palette.floor} />
           <line x1="0" y1="5" x2="24" y2="5" stroke={shadeHex(movement.palette.floor, 0.85)} strokeWidth="0.9" />
           <line x1="12" y1="0" x2="12" y2="5" stroke={shadeHex(movement.palette.floor, 0.85)} strokeWidth="0.7" />
         </pattern>
-        <pattern id="rf-floor-terrazzo" width="22" height="22" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-distressed`} width="28" height="12" patternUnits="userSpaceOnUse">
+          <rect width="28" height="12" fill={movement.palette.floor} />
+          <line x1="0" y1="6" x2="28" y2="6" stroke={shadeHex(movement.palette.floor, 0.8)} strokeWidth="1" />
+          <line x1="6" y1="2" x2="20" y2="2" stroke={shadeHex(movement.palette.floor, 1.1)} strokeWidth="0.7" opacity="0.6" />
+          <line x1="15" y1="0" x2="15" y2="6" stroke={shadeHex(movement.palette.floor, 0.78)} strokeWidth="0.8" />
+        </pattern>
+        <pattern id={`${patNs}-terrazzo`} width="22" height="22" patternUnits="userSpaceOnUse">
           <rect width="22" height="22" fill={movement.palette.floor} />
           <circle cx="5" cy="6" r="1.6" fill={movement.palette.accent} opacity="0.55" />
           <circle cx="15" cy="15" r="2.0" fill={movement.palette.secondary} opacity="0.55" />
           <polygon points="15,3 19,5 17,9" fill={movement.palette.primary} opacity="0.42" />
         </pattern>
-        <pattern id="rf-floor-parquet" width="16" height="16" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-parquet`} width="16" height="16" patternUnits="userSpaceOnUse">
           <rect width="16" height="16" fill={movement.palette.floor} />
           <path d="M0 8H16M8 0V16M0 0L16 16" stroke={shadeHex(movement.palette.floor, 0.82)} strokeWidth="0.7" />
         </pattern>
-        <pattern id="rf-floor-marble" width="44" height="44" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-tatami`} width="36" height="18" patternUnits="userSpaceOnUse">
+          <rect width="36" height="18" fill={movement.palette.floor} />
+          <rect x="0.5" y="0.5" width="35" height="17" fill="none" stroke={shadeHex(movement.palette.floor, 0.76)} strokeWidth="1.2" />
+          <line x1="0" y1="9" x2="36" y2="9" stroke={shadeHex(movement.palette.floor, 0.9)} strokeWidth="0.6" strokeDasharray="2 2" />
+        </pattern>
+        <pattern id={`${patNs}-terracotta`} width="20" height="20" patternUnits="userSpaceOnUse">
+          <rect width="20" height="20" fill={movement.palette.floor} />
+          <path d="M0 20H20V0" fill="none" stroke={shadeHex(movement.palette.floor, 0.72)} strokeWidth="1.2" />
+          <circle cx="10" cy="10" r="1.2" fill={shadeHex(movement.palette.floor, 0.84)} opacity="0.45" />
+        </pattern>
+        <pattern id={`${patNs}-marble`} width="44" height="44" patternUnits="userSpaceOnUse">
           <rect width="44" height="44" fill={movement.palette.floor} />
           <path d="M0 14 Q 16 6 28 22 T 44 36" fill="none" stroke={shadeHex(movement.palette.floor, 0.78)} strokeWidth="1.2" opacity="0.65" />
           <path d="M8 44 Q 22 26 44 18" fill="none" stroke={movement.palette.accent} strokeWidth="0.6" opacity="0.3" />
           <line x1="0" y1="0" x2="44" y2="0" stroke={shadeHex(movement.palette.floor, 0.88)} strokeWidth="0.6" />
           <line x1="0" y1="0" x2="0" y2="44" stroke={shadeHex(movement.palette.floor, 0.88)} strokeWidth="0.6" />
         </pattern>
-        <pattern id="rf-floor-concrete" width="28" height="28" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-concrete`} width="28" height="28" patternUnits="userSpaceOnUse">
           <rect width="28" height="28" fill={movement.palette.floor} />
           <path d="M0 28H28V0" fill="none" stroke={shadeHex(movement.palette.floor, 0.8)} strokeWidth="0.8" />
           <circle cx="9" cy="11" r="0.8" fill={shadeHex(movement.palette.floor, 0.7)} opacity="0.45" />
           <circle cx="20" cy="21" r="0.9" fill={shadeHex(movement.palette.floor, 0.7)} opacity="0.45" />
         </pattern>
-        <pattern id="rf-floor-white" width="32" height="32" patternUnits="userSpaceOnUse">
+        <pattern id={`${patNs}-white`} width="32" height="32" patternUnits="userSpaceOnUse">
           <rect width="32" height="32" fill={movement.palette.floor} />
           <path d="M0 32H32V0" fill="none" stroke={shadeHex(movement.palette.floor, 0.91)} strokeWidth="0.7" />
         </pattern>
@@ -974,6 +997,68 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
               strokeWidth="1.2"
             />
           )}
+          {movement.wallTreatment === 'exposed-brick' &&
+            [0.2, 0.36, 0.52, 0.68].map((fz, row) => {
+              const pA = project(0.1, 0, wallH * fz);
+              const pB = project(dimensions.widthM - 0.1, 0, wallH * fz);
+              const brickTicks = [0.22, 0.48, 0.74].map((bx, bi) => {
+                const offset = row % 2 === 0 ? bx : Math.min(0.92, bx + 0.12);
+                const t1 = project(dimensions.widthM * offset, 0, wallH * fz);
+                const t2 = project(dimensions.widthM * offset, 0, wallH * (fz - 0.14));
+                return <line key={`brt-${row}-${bi}`} x1={t1.x} y1={t1.y} x2={t2.x} y2={t2.y} stroke={movement.palette.accent} strokeOpacity="0.4" strokeWidth="1" />;
+              });
+              return (
+                <g key={`brick-r-${row}`}>
+                  <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke={movement.palette.accent} strokeOpacity="0.38" strokeWidth="1.2" />
+                  {brickTicks}
+                </g>
+              );
+            })}
+          {movement.wallTreatment === 'plaster' && (
+            <path
+              d={`M ${project(0.2, 0, wallH * 0.75).x} ${project(0.2, 0, wallH * 0.75).y} Q ${project(dimensions.widthM * 0.5, 0, wallH * 0.92).x} ${project(dimensions.widthM * 0.5, 0, wallH * 0.92).y} ${project(dimensions.widthM - 0.2, 0, wallH * 0.75).x} ${project(dimensions.widthM - 0.2, 0, wallH * 0.75).y}`}
+              fill="none"
+              stroke={movement.palette.secondary}
+              strokeOpacity="0.35"
+              strokeWidth="2"
+              strokeDasharray="6 3"
+            />
+          )}
+          {(movement.wallTreatment === 'wainscot-floral' || movement.wallTreatment === 'library-panel') && (
+            <g>
+              <line
+                x1={project(0, 0, wallH * 0.36).x}
+                y1={project(0, 0, wallH * 0.36).y}
+                x2={project(dimensions.widthM, 0, wallH * 0.36).x}
+                y2={project(dimensions.widthM, 0, wallH * 0.36).y}
+                stroke={movement.palette.wood}
+                strokeWidth="2.2"
+                strokeOpacity="0.7"
+              />
+              {[0.18, 0.5, 0.82].map((fx, fi) => {
+                const c = project(dimensions.widthM * fx, 0, wallH * 0.64);
+                return movement.wallTreatment === 'wainscot-floral' ? (
+                  <circle key={`fl-${fi}`} cx={c.x} cy={c.y} r="7" fill={movement.palette.secondary} fillOpacity="0.28" stroke={movement.palette.accent} strokeOpacity="0.45" strokeWidth="1" />
+                ) : (
+                  <polygon
+                    key={`lp-${fi}`}
+                    points={[
+                      project(dimensions.widthM * (fx - 0.1), 0, wallH * 0.42),
+                      project(dimensions.widthM * (fx + 0.1), 0, wallH * 0.42),
+                      project(dimensions.widthM * (fx + 0.1), 0, wallH * 0.86),
+                      project(dimensions.widthM * (fx - 0.1), 0, wallH * 0.86),
+                    ]
+                      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                      .join(' ')}
+                    fill={movement.palette.wood}
+                    fillOpacity="0.24"
+                    stroke={movement.palette.secondary}
+                    strokeWidth="1.1"
+                  />
+                );
+              })}
+            </g>
+          )}
           {movement.wallTreatment === 'memphis' && (
             <g opacity="0.65">
               {(() => {
@@ -1030,7 +1115,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
             strokeWidth="1.6"
           />
         )}
-        {(movement.rugPattern === 'kilim' || movement.rugPattern === 'deco-geo') && (
+        {(movement.rugPattern === 'kilim' || movement.rugPattern === 'deco-geo' || movement.rugPattern === 'boho-layered') && (
           <polygon
             points={[
               project(rugX0 + rugW * 0.5, rugY0 + rugL * 0.16, 0.008),
@@ -1040,9 +1125,27 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
             ]
               .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
               .join(' ')}
-            fill="none"
+            fill={movement.rugPattern === 'boho-layered' ? movement.palette.accentSoft : 'none'}
+            fillOpacity={movement.rugPattern === 'boho-layered' ? 0.35 : 0}
             stroke={movement.palette.rugAccent}
             strokeWidth="1.4"
+          />
+        )}
+        {movement.rugPattern === 'floral-quilt' && (
+          <polygon
+            points={[
+              project(rugX0 + rugW * 0.18, rugY0 + rugL * 0.18, 0.008),
+              project(rugX0 + rugW * 0.82, rugY0 + rugL * 0.18, 0.008),
+              project(rugX0 + rugW * 0.82, rugY0 + rugL * 0.82, 0.008),
+              project(rugX0 + rugW * 0.18, rugY0 + rugL * 0.82, 0.008),
+            ]
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(' ')}
+            fill={movement.palette.surface}
+            fillOpacity="0.45"
+            stroke={movement.palette.rugAccent}
+            strokeWidth="1.2"
+            strokeDasharray="3 3"
           />
         )}
       </g>

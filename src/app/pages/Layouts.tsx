@@ -11,7 +11,8 @@ import { usePrefersReducedMotion } from '../../components/HandDrawn';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
-import type { LayoutOption } from '../../types/roomfit';
+import { DESIGN_MOVEMENTS, STYLE_FAMILIES } from '../../data/movements';
+import type { LayoutOption, StyleFamily } from '../../types/roomfit';
 import { useStudioSession } from '../StudioSessionContext';
 import { Modal } from '../components/Modal';
 import { Pill } from '../components/Pill';
@@ -55,7 +56,7 @@ const CountUp: React.FC<{ target: number; durationMs?: number }> = ({
 export const Layouts: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const { id } = useParams<{ id: string }>();
-  const { state, selectedMovement, setGeneratedLayouts, selectLayout } = useProject();
+  const { state, selectedMovement, selectMovement, applyDesignRequirement, setGeneratedLayouts, selectLayout } = useProject();
   const { projectId, healthStatus, setMovementModalOpen } = useStudioSession();
   const { go } = useTransition();
   const { pushToast } = useToast();
@@ -71,8 +72,24 @@ export const Layouts: React.FC = () => {
   );
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [familyFilter, setFamilyFilter] = useState<'All' | StyleFamily>('All');
+  const [requirementInput, setRequirementInput] = useState('');
+  const [aiRationale, setAiRationale] = useState<string | null>(null);
 
   useStageReveals(stageRef, `layouts-${loading}`);
+
+  const visibleStyles = useMemo(() => {
+    if (familyFilter === 'All') return DESIGN_MOVEMENTS;
+    return DESIGN_MOVEMENTS.filter((m) => m.family === familyFilter);
+  }, [familyFilter]);
+
+  const handleRequirementSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requirementInput.trim()) return;
+    const match = applyDesignRequirement(requirementInput);
+    setFamilyFilter(match.movement.family);
+    setAiRationale(match.reasoning);
+  };
 
   const runGenerate = useCallback(async () => {
     abortRef.current?.abort();
@@ -92,6 +109,8 @@ export const Layouts: React.FC = () => {
           },
           openings: toBackendOpenings(state.openings, state.dimensions),
           movement_bias: selectedMovement.metricBias as Record<string, number> | undefined,
+          movement_id: selectedMovement.id,
+          requirement_prompt: requirementInput.trim() || undefined,
         },
         ctrl.signal,
       );
@@ -102,11 +121,12 @@ export const Layouts: React.FC = () => {
             state.dimensions,
             state.openings,
             selectedMovement.metricBias,
+            selectedMovement,
           ),
         );
         setGeneratedLayouts(mapped);
         setSolverSource('backend');
-        pushToast({ title: 'Generated 4 layouts via OR-Tools', tone: 'good' });
+        pushToast({ title: `Generated 4 ${selectedMovement.name} layouts`, tone: 'good' });
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -128,6 +148,7 @@ export const Layouts: React.FC = () => {
           state.dimensions,
           state.openings,
           selectedMovement.metricBias,
+          selectedMovement,
         );
         setGeneratedLayouts(fallback);
         setSolverSource('local');
@@ -137,7 +158,8 @@ export const Layouts: React.FC = () => {
     }
   }, [
     pushToast,
-    selectedMovement.metricBias,
+    requirementInput,
+    selectedMovement,
     setGeneratedLayouts,
     state.detectedItems,
     state.dimensions,
@@ -234,6 +256,84 @@ export const Layouts: React.FC = () => {
           </Slab>
         </div>
       </div>
+
+      {/* Direct Floor Plan Design Selector & AI Requirement Bar */}
+      <section
+        aria-label="Floor plan design style selector"
+        className="rf-app-card px-3 py-2 flex flex-col gap-1.5 shrink-0"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="font-slab text-[10px] uppercase text-app-muted mr-1">
+              Floor Plan Design:
+            </span>
+            {(['All', ...STYLE_FAMILIES] as const).map((fam) => {
+              const active = familyFilter === fam;
+              return (
+                <button
+                  key={fam}
+                  type="button"
+                  onClick={() => setFamilyFilter(fam)}
+                  className={`px-2 py-0.5 rounded-[4px] border font-mono text-[10px] font-semibold cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-rf-ink text-rf-cream border-rf-ink'
+                      : 'bg-rf-white text-app-line border-rf-ink/35 hover:bg-rf-cream'
+                  }`}
+                >
+                  {fam}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleRequirementSubmit} className="flex items-center gap-1.5 min-w-[260px] sm:min-w-[330px]">
+            <input
+              type="text"
+              value={requirementInput}
+              onChange={(e) => setRequirementInput(e.target.value)}
+              placeholder="Describe style or vibe (e.g. moody books, terracotta)…"
+              aria-label="Describe design style or requirements"
+              className="flex-1 min-w-0 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white font-mono text-[11px] text-app-line placeholder:text-app-muted/75 outline-none"
+            />
+            <Slab variant="primary" size="sm" type="submit">
+              Match AI
+            </Slab>
+          </form>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto rf-panel-scroll pb-0.5">
+          {visibleStyles.map((m) => {
+            const active = m.id === selectedMovement.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                title={`${m.name} — ${m.summary}`}
+                onClick={() => {
+                  selectMovement(m.id);
+                  setAiRationale(`${m.name} (${m.family}): ${m.aiDirectives}`);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border font-mono text-[11px] font-semibold shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-rf-sun text-rf-ink border-rf-ink shadow-[2px_2px_0_rgba(31,36,32,0.2)]'
+                    : 'bg-rf-white text-app-line border-rf-ink/35 hover:bg-rf-cream'
+                }`}
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-rf-ink shrink-0"
+                  style={{ backgroundColor: m.palette.accent }}
+                />
+                <span>{m.name}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="font-mono text-[10px] text-app-muted truncate">
+          <strong className="text-app-line">{selectedMovement.name}</strong> ({selectedMovement.family}) ·{' '}
+          {aiRationale || selectedMovement.aiDirectives}
+        </p>
+      </section>
 
       {/* 4 Cream Sheets in ONE Row on Desktop */}
       <div className="flex-1 min-h-0 flex flex-col justify-center">

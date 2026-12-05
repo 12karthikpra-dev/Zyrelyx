@@ -57,6 +57,7 @@ export const Editor: React.FC = () => {
     deleteEditorItem,
     applyAISuggestion,
     reoptimizeEditor,
+    applyDesignRequirement,
     setThemeIntensity,
     undo,
     redo,
@@ -79,6 +80,7 @@ export const Editor: React.FC = () => {
   >(null);
   const [ghostSuggestion, setGhostSuggestion] = useState<AISuggestion | null>(null);
   const [sketchSeed, setSketchSeed] = useState(0);
+  const [editorStylePrompt, setEditorStylePrompt] = useState('');
 
   useStageReveals(stageRef, `editor-${activeId}`);
 
@@ -580,7 +582,7 @@ export const Editor: React.FC = () => {
                 ))}
               </div>
 
-              {/* Style Switcher & Intensity */}
+              {/* Style Switcher, AI Brief & Intensity */}
               <div className="pt-2 border-t border-rf-sage flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-slab text-[10px] uppercase text-app-muted">Style</span>
@@ -592,6 +594,31 @@ export const Editor: React.FC = () => {
                     {selectedMovement.name}
                   </button>
                 </div>
+                <p className="font-mono text-[9.5px] text-app-muted leading-snug">
+                  {selectedMovement.aiDirectives}
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!editorStylePrompt.trim()) return;
+                    const match = applyDesignRequirement(editorStylePrompt);
+                    pushToast({ title: `AI matched: ${match.movement.name}`, tone: 'good' });
+                    setEditorStylePrompt('');
+                  }}
+                  className="flex items-center gap-1"
+                >
+                  <input
+                    type="text"
+                    value={editorStylePrompt}
+                    onChange={(e) => setEditorStylePrompt(e.target.value)}
+                    placeholder="Type vibe / materials…"
+                    aria-label="Apply style from requirements"
+                    className="flex-1 min-w-0 px-2 py-1 rounded-[4px] border border-rf-ink/45 bg-rf-white font-mono text-[10px] text-app-line outline-none"
+                  />
+                  <Slab variant="secondary" size="sm" type="submit">
+                    AI
+                  </Slab>
+                </form>
                 <Segmented<'off' | 'subtle' | 'full'>
                   ariaLabel="Movement intensity"
                   size="sm"

@@ -2,29 +2,29 @@ import React from 'react';
 import { DESIGN_MOVEMENTS } from '../data/movements';
 
 const FEATURED_IDS = [
-  'renaissance',
-  'baroque',
-  'art-deco',
-  'bauhaus',
-  'de-stijl',
-  'modernism',
-  'scandinavian-modern',
+  'minimalist',
+  'scandinavian',
+  'japandi',
   'mid-century-modern',
-  'minimalism',
-  'memphis-design',
+  'industrial',
+  'mediterranean',
+  'bohemian',
+  'art-deco',
+  'cottagecore',
+  'dark-academia',
 ];
 
 const FLAVOURS: Record<string, string> = {
-  renaissance: 'font-serif tracking-widest uppercase',
-  baroque: 'font-serif italic tracking-wide',
-  'art-deco': 'font-grotesk tracking-[0.22em] uppercase',
-  bauhaus: 'font-display font-bold tracking-tight uppercase',
-  'de-stijl': 'font-mono font-bold tracking-widest uppercase',
-  modernism: 'font-grotesk font-light tracking-normal uppercase',
-  'scandinavian-modern': 'font-sans font-light tracking-wide',
+  minimalist: 'font-sans font-light tracking-[0.26em] uppercase',
+  scandinavian: 'font-sans font-light tracking-wide',
+  japandi: 'font-serif tracking-wider',
   'mid-century-modern': 'font-display font-semibold tracking-tight',
-  minimalism: 'font-sans font-light tracking-[0.26em] uppercase',
-  'memphis-design': 'font-slab tracking-wider uppercase',
+  industrial: 'font-mono font-bold tracking-widest uppercase',
+  mediterranean: 'font-serif italic tracking-wide',
+  bohemian: 'font-slab tracking-wider',
+  'art-deco': 'font-grotesk tracking-[0.22em] uppercase',
+  cottagecore: 'font-serif italic',
+  'dark-academia': 'font-serif tracking-widest uppercase',
 };
 
 export const MovementWordmarks: React.FC = () => {
@@ -38,7 +38,7 @@ export const MovementWordmarks: React.FC = () => {
         id="s1-caption"
         className="text-center font-sans text-[11px] uppercase tracking-[0.08em] text-rf-ink opacity-75 mb-12"
       >
-        TWENTY WAYS TO FURNISH A ROOM
+        SEVENTEEN INTERIOR DESIGN LANGUAGES
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-12 sm:gap-y-24 gap-x-6 items-center justify-items-center">
