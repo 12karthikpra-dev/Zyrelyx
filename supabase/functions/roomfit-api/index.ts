@@ -861,6 +861,7 @@ Deno.serve(async (req: Request) => {
       const isDxf = urlName.toLowerCase().endsWith(".dxf") || (headText.includes("SECTION") && headText.includes("HEADER"));
       const isSvg = urlName.toLowerCase().endsWith(".svg") || contentType.includes("svg") || headText.trimStart().startsWith("<svg");
       const isDwg = urlName.toLowerCase().endsWith(".dwg") || headText.startsWith("AC10");
+      const isDwj = urlName.toLowerCase().endsWith(".dwj");
 
       if (isDxf || isSvg) {
         return jsonResponse({
@@ -869,11 +870,12 @@ Deno.serve(async (req: Request) => {
           is_dxf: isDxf,
           is_svg: isSvg,
           is_dwg: false,
+          is_dwj: false,
           text_content: new TextDecoder("utf-8", { fatal: false }).decode(bytes),
         });
       }
 
-      // Base64 encode images / binary dwg for immediate browser inspection
+      // Base64 encode images / binary dwg / dwj for immediate browser inspection
       let bin = "";
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       const b64 = btoa(bin);
@@ -883,6 +885,7 @@ Deno.serve(async (req: Request) => {
         is_dxf: false,
         is_svg: false,
         is_dwg: isDwg,
+        is_dwj: isDwj,
         data_url: `data:${contentType.split(";")[0]};base64,${b64}`,
       });
     }

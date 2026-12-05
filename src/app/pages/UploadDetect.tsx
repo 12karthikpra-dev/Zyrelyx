@@ -5,7 +5,7 @@ import { Slab } from '../../components/Slab';
 import { useProject } from '../../context/ProjectContext';
 import { SAMPLE_PRESETS } from '../../data/presets';
 import {
-  inspectDwgBinaryHeader,
+  parseBinaryCadFile,
   parseDxfContent,
   parseSvgCadContent,
 } from '../../utils/autocadParser';
@@ -142,10 +142,11 @@ export const UploadDetect: React.FC = () => {
     const isDxf = lower.endsWith('.dxf');
     const isSvg = lower.endsWith('.svg');
     const isDwg = lower.endsWith('.dwg');
+    const isDwj = lower.endsWith('.dwj');
     const isImage = /\.(png|jpe?g|webp)$/i.test(lower);
 
-    if (!isDxf && !isSvg && !isDwg && !isImage) {
-      setErrorMsg('Upload a floor plan PNG, JPG, WebP, AutoCAD .DXF, or .SVG file.');
+    if (!isDxf && !isSvg && !isDwg && !isDwj && !isImage) {
+      setErrorMsg('Upload a floor plan PNG, JPG, WebP, AutoCAD .DWJ, .DWG, .DXF, or .SVG file.');
       return;
     }
 
@@ -155,10 +156,18 @@ export const UploadDetect: React.FC = () => {
     abortRef.current = controller;
 
     try {
-      if (isDwg) {
+      const parsedW = parseFloat(knownWidthM);
+      const parsedL = parseFloat(knownLengthM);
+      const dimOpts = {
+        widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
+        lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
+      };
+
+      if (isDwg || isDwj) {
         const buf = new Uint8Array(await file.arrayBuffer());
-        setErrorMsg(inspectDwgBinaryHeader(buf, file.name));
-        setScanning(false);
+        const cad = await parseBinaryCadFile(buf, file.name, dimOpts);
+        apiClient.inferFloorplan(file, controller.signal).catch(() => null);
+        await applyExtractedPlan(file.name, cad.previewDataUrl, cad.infer, cad.summary);
         return;
       }
 
@@ -180,14 +189,9 @@ export const UploadDetect: React.FC = () => {
 
       // Image floor plan / AutoCAD plot export: run real CV image geometry extraction + optional backend YOLO merge
       const dataUrl = await readFileDataUrl(file);
-      const parsedW = parseFloat(knownWidthM);
-      const parsedL = parseFloat(knownLengthM);
 
       const [clientVision, serverInfer] = await Promise.all([
-        analyzeFloorplanImage(dataUrl, {
-          widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
-          lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
-        }),
+        analyzeFloorplanImage(dataUrl, dimOpts),
         apiClient.inferFloorplan(file, controller.signal).catch(() => null),
       ]);
 
@@ -234,10 +238,18 @@ export const UploadDetect: React.FC = () => {
 
     try {
       const fetched = await apiClient.fetchCadFromUrl(target, controller.signal);
-      if (fetched.is_dwg) {
-        setErrorMsg(
-          `Fetched binary .DWG file "${fetched.file_name}". Export as .DXF or PNG/JPG plot in AutoCAD so vectors & blocks can be read accurately.`,
-        );
+      if ((fetched.is_dwg || fetched.is_dwj || /\.(dwg|dwj)$/i.test(fetched.file_name)) && fetched.data_url) {
+        const base64 = fetched.data_url.split(',')[1] || '';
+        const binStr = atob(base64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const parsedW = parseFloat(knownWidthM);
+        const parsedL = parseFloat(knownLengthM);
+        const cad = await parseBinaryCadFile(bytes, fetched.file_name, {
+          widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
+          lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
+        });
+        await applyExtractedPlan(fetched.file_name, cad.previewDataUrl, cad.infer, cad.summary);
         return;
       }
       if (fetched.is_dxf && fetched.text_content) {
@@ -329,7 +341,7 @@ export const UploadDetect: React.FC = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.webp,.dxf,.svg,.dwg,image/png,image/jpeg,image/webp,image/svg+xml"
+            accept=".png,.jpg,.jpeg,.webp,.dxf,.svg,.dwg,.dwj,image/png,image/jpeg,image/webp,image/svg+xml"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -399,7 +411,7 @@ export const UploadDetect: React.FC = () => {
                 </span>
                 <div>
                   <p className="font-display text-[17px] font-bold text-app-line">
-                    Drop AutoCAD (.DXF / .SVG) or PNG, JPG floor plan here
+                    Drop AutoCAD (.DWJ / .DWG / .DXF / .SVG) or PNG, JPG floor plan here
                   </p>
                   <p className="font-body text-[12px] text-app-muted mt-0.5">
                     Reads actual CAD units, walls, openings &amp; furniture blocks instead of sample defaults.

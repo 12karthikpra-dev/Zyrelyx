@@ -105,11 +105,11 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
 
   const pxPerM = useMemo(() => {
     const maxSpan = Math.max(dimensions.widthM, dimensions.lengthM, 3.2);
-    return viewMode === '3d' ? Math.min(64, 260 / maxSpan) : Math.min(82, 340 / maxSpan);
+    return viewMode === '3d' ? Math.min(78, 330 / maxSpan) : Math.min(92, 390 / maxSpan);
   }, [dimensions.widthM, dimensions.lengthM, viewMode]);
 
   const originX = VIEW_W / 2;
-  const originY = viewMode === '3d' ? 285 : VIEW_H / 2;
+  const originY = viewMode === '3d' ? 305 : VIEW_H / 2;
 
   const project = useMemo(() => {
     const halfW = dimensions.widthM / 2;
@@ -300,7 +300,9 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     const topPts = worldCorners.map((wc) => project(wc.x, wc.y, z1));
     const topPoly = topPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
-    // Subtle translucent architectural outline (no heavy solid block!)
+    // Solid architectural shading so front forms cleanly occlude rear edges
+    const sideOp = isGhost ? 0 : Math.min(0.95, 0.72 + fillOpacity * 0.5);
+    const topOp = isGhost ? 0 : Math.min(0.98, 0.8 + fillOpacity * 0.45);
     const sideFaces: React.ReactNode[] = [];
     for (let i = 0; i < 4; i++) {
       const next = (i + 1) % 4;
@@ -312,15 +314,15 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
         const facePoly = [basePts[i], basePts[next], topPts[next], topPts[i]]
           .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
           .join(' ');
-        const shade = nx > ny ? 0.92 : 0.8;
+        const shade = nx > ny ? 0.9 : 0.76;
         sideFaces.push(
           <polygon
             key={`${key}-s-${i}`}
             points={facePoly}
             fill={isGhost ? 'none' : shadeHex(fillColor, shade)}
-            fillOpacity={isGhost ? 0 : fillOpacity}
+            fillOpacity={sideOp}
             stroke={movement.palette.ink}
-            strokeWidth={isGhost ? 1.1 : 1.25}
+            strokeWidth={isGhost ? 1.05 : 1.15}
             strokeLinejoin="round"
             strokeDasharray={isGhost ? '4 4' : undefined}
           />
@@ -330,27 +332,13 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
 
     return (
       <g key={key}>
-        {/* Back wireframe edges for subtle CAD-like depth outline */}
-        {!isGhost &&
-          [0, 1, 2, 3].map((i) => (
-            <line
-              key={`${key}-e-${i}`}
-              x1={basePts[i].x}
-              y1={basePts[i].y}
-              x2={topPts[i].x}
-              y2={topPts[i].y}
-              stroke={movement.palette.ink}
-              strokeOpacity="0.45"
-              strokeWidth="0.9"
-            />
-          ))}
         {sideFaces}
         <polygon
           points={topPoly}
           fill={isGhost ? 'none' : fillColor}
-          fillOpacity={isGhost ? 0 : Math.min(0.45, fillOpacity + 0.14)}
+          fillOpacity={topOp}
           stroke={movement.palette.ink}
-          strokeWidth={isGhost ? 1.3 : 1.35}
+          strokeWidth={isGhost ? 1.2 : 1.25}
           strokeLinejoin="round"
           strokeDasharray={isGhost ? '4 4' : undefined}
         />
@@ -358,7 +346,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     );
   };
 
-  // Shape-aware architectural outline renderer (replaces boxy blocks in 3D Iso)
+  // Detailed architectural furniture renderer for both 2D plan symbols and 3D Iso
   const renderFurniture = (
     item: PlacedFurnitureItem,
     cx: number,
@@ -382,149 +370,459 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     ].map((wc) => project(wc.x, wc.y, 0));
     const footprintPoly = footprint.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
+    const p3 = (ox: number, oy: number, z: number) => {
+      const wc = localToWorld(cx, cy, ox, oy, rotDeg);
+      return project(wc.x, wc.y, viewMode === '3d' ? z : 0);
+    };
+
+    const drawPoly = (
+      pts: Array<[number, number, number]>,
+      fill: string,
+      fillOpacity: number,
+      strokeWidth: number,
+      subKey: string,
+      strokeColor = movement.palette.ink,
+    ) => {
+      const ptStr = pts
+        .map(([ox, oy, z]) => {
+          const sp = p3(ox, oy, z);
+          return `${sp.x.toFixed(1)},${sp.y.toFixed(1)}`;
+        })
+        .join(' ');
+      return (
+        <polygon
+          key={`${key}-${subKey}`}
+          points={ptStr}
+          fill={isGhost ? 'none' : fill}
+          fillOpacity={isGhost ? 0 : fillOpacity}
+          stroke={strokeColor}
+          strokeWidth={isGhost ? Math.max(0.9, strokeWidth * 0.85) : strokeWidth}
+          strokeLinejoin="round"
+          strokeDasharray={isGhost ? '3 3' : undefined}
+        />
+      );
+    };
+
+    const drawSeg = (
+      a: [number, number, number],
+      b: [number, number, number],
+      strokeWidth: number,
+      subKey: string,
+      strokeOpacity = 0.85,
+      strokeColor = movement.palette.ink,
+    ) => {
+      const pa = p3(a[0], a[1], a[2]);
+      const pb = p3(b[0], b[1], b[2]);
+      return (
+        <line
+          key={`${key}-${subKey}`}
+          x1={pa.x}
+          y1={pa.y}
+          x2={pb.x}
+          y2={pb.y}
+          stroke={strokeColor}
+          strokeOpacity={isGhost ? 0.55 : strokeOpacity}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={isGhost ? '3 3' : undefined}
+        />
+      );
+    };
+
     const parts: React.ReactNode[] = [];
-    const fillOp = 0.22;
+    const fillOp = 0.24;
 
     if (item.shape === 'sofa') {
-      // Base seat deck
-      parts.push(renderPart(cx, cy, 0, d * 0.06, w * 0.86, d * 0.82, 0.08, h * 0.48, rotDeg, color, `${key}-seat`, isGhost, fillOp));
-      // Backrest along rear edge
-      parts.push(renderPart(cx, cy, 0, -d * 0.36, w, d * 0.22, 0.08, h, rotDeg, color, `${key}-back`, isGhost, fillOp + 0.08));
-      // Left & Right armrests
-      parts.push(renderPart(cx, cy, -w * 0.44, d * 0.05, w * 0.12, d * 0.88, 0.08, h * 0.72, rotDeg, color, `${key}-armL`, isGhost, fillOp + 0.05));
-      parts.push(renderPart(cx, cy, w * 0.44, d * 0.05, w * 0.12, d * 0.88, 0.08, h * 0.72, rotDeg, color, `${key}-armR`, isGhost, fillOp + 0.05));
-    } else if (item.shape === 'bed') {
-      // Low frame + mattress
-      parts.push(renderPart(cx, cy, 0, 0, w, d, 0.06, h * 0.44, rotDeg, color, `${key}-mattress`, isGhost, fillOp));
-      // Headboard
-      parts.push(renderPart(cx, cy, 0, -d * 0.44, w, d * 0.12, 0.06, h, rotDeg, movement.palette.wood, `${key}-hb`, isGhost, fillOp + 0.1));
-      // Two pillows
-      parts.push(renderPart(cx, cy, -w * 0.23, -d * 0.3, w * 0.36, d * 0.16, h * 0.44, h * 0.56, rotDeg, movement.palette.surface, `${key}-p1`, isGhost, 0.4));
-      parts.push(renderPart(cx, cy, w * 0.23, -d * 0.3, w * 0.36, d * 0.16, h * 0.44, h * 0.56, rotDeg, movement.palette.surface, `${key}-p2`, isGhost, 0.4));
-    } else if (item.shape === 'table' || item.shape === 'desk') {
-      // Raised thin tabletop outline + corner legs
-      const topZ0 = Math.max(0.08, h - 0.07);
-      const legOffsets = [
-        [-w * 0.42, -d * 0.38],
-        [w * 0.42, -d * 0.38],
-        [w * 0.42, d * 0.38],
-        [-w * 0.42, d * 0.38],
-      ];
-      if (viewMode === '3d') {
-        legOffsets.forEach(([lx, ly], li) => {
-          const b = localToWorld(cx, cy, lx, ly, rotDeg);
-          const bp = project(b.x, b.y, 0);
-          const tp = project(b.x, b.y, topZ0);
-          parts.push(
-            <line
-              key={`${key}-leg-${li}`}
-              x1={bp.x}
-              y1={bp.y}
-              x2={tp.x}
-              y2={tp.y}
-              stroke={movement.palette.ink}
-              strokeWidth={isGhost ? 1.1 : 1.5}
-              strokeDasharray={isGhost ? '3 3' : undefined}
-            />
-          );
-        });
-      }
-      parts.push(renderPart(cx, cy, 0, 0, w, d, topZ0, h, rotDeg, color, `${key}-top`, isGhost, fillOp));
-      if (item.shape === 'desk') {
-        // Slim monitor/screen outline on desk
-        parts.push(renderPart(cx, cy, 0, -d * 0.22, w * 0.36, 0.06, h, h + 0.32, rotDeg, movement.palette.ink, `${key}-scr`, isGhost, 0.12));
-      }
-    } else if (item.shape === 'chair') {
-      const seatH = h * 0.48;
+      // 4 short wooden feet + lower plinth rail
       if (viewMode === '3d') {
         [
-          [-w * 0.38, -d * 0.38],
-          [w * 0.38, -d * 0.38],
-          [w * 0.38, d * 0.38],
-          [-w * 0.38, d * 0.38],
+          [-w * 0.43, -d * 0.39],
+          [w * 0.43, -d * 0.39],
+          [w * 0.43, d * 0.39],
+          [-w * 0.43, d * 0.39],
         ].forEach(([lx, ly], li) => {
-          const b = localToWorld(cx, cy, lx, ly, rotDeg);
-          const bp = project(b.x, b.y, 0);
-          const tp = project(b.x, b.y, seatH);
-          parts.push(
-            <line
-              key={`${key}-cl-${li}`}
-              x1={bp.x}
-              y1={bp.y}
-              x2={tp.x}
-              y2={tp.y}
-              stroke={movement.palette.ink}
-              strokeWidth="1.4"
-            />
-          );
+          parts.push(drawSeg([lx, ly, 0], [lx, ly, 0.1], 2.2, `sleg-${li}`, 0.9, movement.palette.wood));
         });
       }
-      parts.push(renderPart(cx, cy, 0, 0, w * 0.9, d * 0.9, seatH - 0.06, seatH, rotDeg, color, `${key}-cseat`, isGhost, fillOp));
-      parts.push(renderPart(cx, cy, 0, -d * 0.36, w * 0.9, d * 0.16, seatH, h, rotDeg, color, `${key}-cback`, isGhost, fillOp + 0.08));
-    } else if (item.shape === 'shelf' || item.shape === 'wardrobe') {
-      parts.push(renderPart(cx, cy, 0, 0, w, d, 0, h, rotDeg, color, `${key}-cab`, isGhost, 0.14));
-      if (viewMode === '3d' && !isGhost) {
-        // Shelf horizontal tiers or double-door center vertical seam
-        if (item.shape === 'shelf') {
-          [0.33, 0.66].forEach((frac, si) => {
-            const pA = localToWorld(cx, cy, -hw, hd, rotDeg);
-            const pB = localToWorld(cx, cy, hw, hd, rotDeg);
-            const s1 = project(pA.x, pA.y, h * frac);
-            const s2 = project(pB.x, pB.y, h * frac);
-            parts.push(
-              <line
-                key={`${key}-tier-${si}`}
-                x1={s1.x}
-                y1={s1.y}
-                x2={s2.x}
-                y2={s2.y}
-                stroke={movement.palette.ink}
-                strokeWidth="1"
-              />
-            );
-          });
-        } else {
-          const midB = localToWorld(cx, cy, 0, hd, rotDeg);
-          const p0 = project(midB.x, midB.y, 0.05);
-          const p1 = project(midB.x, midB.y, h - 0.05);
+      parts.push(
+        renderPart(cx, cy, 0, d * 0.02, w * 0.94, d * 0.9, 0.08, 0.22, rotDeg, movement.palette.wood, `${key}-plinth`, isGhost, 0.26),
+      );
+      // 3 distinct upholstered seat cushions with piped seams
+      const innerW = w * 0.74;
+      const cushW = innerW / 3 - 0.025;
+      [-1, 0, 1].forEach((slot, idx) => {
+        const ox = slot * (innerW / 3);
+        parts.push(
+          renderPart(cx, cy, ox, d * 0.08, cushW, d * 0.74, 0.22, h * 0.48, rotDeg, color, `${key}-sc-${idx}`, isGhost, fillOp + 0.05),
+        );
+        if (!isGhost) {
           parts.push(
-            <line key={`${key}-doorseam`} x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={movement.palette.ink} strokeWidth="1.2" />
+            drawSeg([ox - cushW * 0.35, d * 0.12, h * 0.485], [ox + cushW * 0.35, d * 0.12, h * 0.485], 0.75, `sc-seam-${idx}`, 0.45),
           );
         }
+      });
+      // Outer sculpted back shell + 3 segmented tufted backrest cushions
+      parts.push(
+        renderPart(cx, cy, 0, -d * 0.4, w, d * 0.16, 0.12, h * 0.92, rotDeg, color, `${key}-backshell`, isGhost, fillOp + 0.08),
+      );
+      [-1, 0, 1].forEach((slot, idx) => {
+        const ox = slot * (innerW / 3);
+        parts.push(
+          renderPart(cx, cy, ox, -d * 0.29, cushW * 0.96, d * 0.16, h * 0.44, h, rotDeg, shadeHex(color, 1.06), `${key}-bc-${idx}`, isGhost, fillOp + 0.1),
+        );
+      });
+      // Left & right sculpted armrests with top bolster detail
+      [-1, 1].forEach((side) => {
+        const tag = side < 0 ? 'L' : 'R';
+        parts.push(
+          renderPart(cx, cy, side * w * 0.435, d * 0.03, w * 0.13, d * 0.92, 0.12, h * 0.68, rotDeg, color, `${key}-arm-${tag}`, isGhost, fillOp + 0.08),
+        );
+        parts.push(
+          drawPoly(
+            [
+              [side * w * 0.39, -d * 0.34, h * 0.69],
+              [side * w * 0.48, -d * 0.34, h * 0.69],
+              [side * w * 0.48, d * 0.42, h * 0.69],
+              [side * w * 0.39, d * 0.42, h * 0.69],
+            ],
+            movement.palette.surface,
+            0.35,
+            0.9,
+            `armcap-${tag}`,
+          ),
+        );
+      });
+      // Angled corner accent throw pillows
+      [-1, 1].forEach((side) => {
+        const tag = side < 0 ? 'L' : 'R';
+        parts.push(
+          renderPart(
+            cx + Math.cos((rotDeg * Math.PI) / 180) * (side * w * 0.31),
+            cy + Math.sin((rotDeg * Math.PI) / 180) * (side * w * 0.31),
+            0,
+            -d * 0.15,
+            0.34,
+            0.14,
+            h * 0.48,
+            h * 0.78,
+            rotDeg + side * -20,
+            movement.palette.accent,
+            `${key}-throw-${tag}`,
+            isGhost,
+            0.38,
+          ),
+        );
+      });
+    } else if (item.shape === 'bed') {
+      // 4 timber legs + perimeter bed frame
+      if (viewMode === '3d') {
+        [
+          [-w * 0.46, -d * 0.46],
+          [w * 0.46, -d * 0.46],
+          [w * 0.46, d * 0.46],
+          [-w * 0.46, d * 0.46],
+        ].forEach(([lx, ly], li) => {
+          parts.push(drawSeg([lx, ly, 0], [lx, ly, 0.1], 2.1, `bleg-${li}`, 0.9, movement.palette.wood));
+        });
+      }
+      parts.push(renderPart(cx, cy, 0, 0, w, d, 0.08, h * 0.28, rotDeg, movement.palette.wood, `${key}-frame`, isGhost, 0.28));
+      // Panelled slatted headboard + top cap rail
+      parts.push(renderPart(cx, cy, 0, -d * 0.45, w, d * 0.1, 0.08, h, rotDeg, movement.palette.wood, `${key}-hb`, isGhost, 0.34));
+      if (!isGhost) {
+        [-0.36, -0.18, 0, 0.18, 0.36].forEach((frac, si) => {
+          parts.push(drawSeg([w * frac, -d * 0.4, h * 0.45], [w * frac, -d * 0.4, h * 0.95], 0.95, `hbslat-${si}`, 0.65));
+        });
+      }
+      // Plush mattress
+      parts.push(renderPart(cx, cy, 0, d * 0.02, w * 0.92, d * 0.88, h * 0.24, h * 0.46, rotDeg, movement.palette.surface, `${key}-mattress`, isGhost, 0.55));
+      // Folded duvet covering lower 62% + fold-back top cuff + throw runner
+      parts.push(renderPart(cx, cy, 0, d * 0.15, w * 0.96, d * 0.64, h * 0.42, h * 0.5, rotDeg, color, `${key}-duvet`, isGhost, fillOp + 0.12));
+      parts.push(renderPart(cx, cy, 0, -d * 0.12, w * 0.96, d * 0.1, h * 0.47, h * 0.52, rotDeg, movement.palette.surface, `${key}-cuff`, isGhost, 0.6));
+      parts.push(renderPart(cx, cy, 0, d * 0.35, w * 0.97, d * 0.16, h * 0.49, h * 0.525, rotDeg, movement.palette.accent, `${key}-runner`, isGhost, 0.36));
+      // Twin sleeping pillows + bolster shams
+      [-w * 0.23, w * 0.23].forEach((px, pi) => {
+        parts.push(renderPart(cx, cy, px, -d * 0.34, w * 0.36, d * 0.1, h * 0.46, h * 0.61, rotDeg, color, `${key}-sham-${pi}`, isGhost, 0.32));
+        parts.push(renderPart(cx, cy, px, -d * 0.25, w * 0.34, d * 0.15, h * 0.46, h * 0.57, rotDeg, movement.palette.surface, `${key}-pil-${pi}`, isGhost, 0.68));
+      });
+    } else if (item.shape === 'table' || item.shape === 'desk') {
+      const topZ0 = Math.max(0.1, h - 0.055);
+      const apronZ0 = Math.max(0.08, topZ0 - 0.055);
+      if (item.shape === 'desk') {
+        // Right drawer pedestal + 3 drawer faces/pulls
+        parts.push(renderPart(cx, cy, w * 0.3, 0, w * 0.31, d * 0.86, 0.04, apronZ0, rotDeg, movement.palette.wood, `${key}-ped`, isGhost, 0.26));
+        if (!isGhost && viewMode === '3d') {
+          [0.24, 0.46, 0.68].forEach((frac, di) => {
+            const dz = 0.06 + (apronZ0 - 0.08) * frac;
+            parts.push(drawSeg([w * 0.17, d * 0.435, dz], [w * 0.43, d * 0.435, dz], 0.9, `drw-${di}`, 0.65));
+            parts.push(drawSeg([w * 0.26, d * 0.44, dz - 0.04], [w * 0.34, d * 0.44, dz - 0.04], 1.4, `pull-${di}`, 0.8));
+          });
+        }
+        // Left steel/wood A-legs
+        if (viewMode === '3d') {
+          [
+            [-w * 0.44, -d * 0.39],
+            [-w * 0.44, d * 0.39],
+          ].forEach(([lx, ly], li) => {
+            parts.push(drawSeg([lx, ly, 0], [lx, ly, apronZ0], 1.7, `dleg-${li}`, 0.9));
+          });
+          parts.push(drawSeg([-w * 0.44, -d * 0.39, 0.18], [-w * 0.44, d * 0.39, 0.18], 1.1, 'dbrace', 0.65));
+        }
+      } else {
+        // Table recessed apron + 4 tapered legs
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.86, d * 0.82, apronZ0, topZ0, rotDeg, movement.palette.wood, `${key}-apron`, isGhost, 0.22));
+        if (viewMode === '3d') {
+          [
+            [-w * 0.41, -d * 0.38],
+            [w * 0.41, -d * 0.38],
+            [w * 0.41, d * 0.38],
+            [-w * 0.41, d * 0.38],
+          ].forEach(([lx, ly], li) => {
+            parts.push(drawSeg([lx, ly, 0], [lx * 0.96, ly * 0.96, apronZ0], 1.8, `tleg-${li}`, 0.9, movement.palette.wood));
+          });
+        }
+      }
+
+      // Main tabletop slab + inset chamfer border
+      parts.push(renderPart(cx, cy, 0, 0, w, d, topZ0, h, rotDeg, color, `${key}-top`, isGhost, fillOp + 0.06));
+      if (!isGhost) {
+        parts.push(
+          drawPoly(
+            [
+              [-w * 0.44, -d * 0.4, h + 0.004],
+              [w * 0.44, -d * 0.4, h + 0.004],
+              [w * 0.44, d * 0.4, h + 0.004],
+              [-w * 0.44, d * 0.4, h + 0.004],
+            ],
+            'none',
+            0,
+            0.75,
+            'chamfer',
+          ),
+        );
+      }
+
+      if (item.shape === 'desk') {
+        // Desk mat + keyboard + mouse + monitor stand + widescreen display
+        parts.push(renderPart(cx, cy, -w * 0.06, d * 0.06, w * 0.44, d * 0.42, h, h + 0.012, rotDeg, movement.palette.secondary, `${key}-mat`, isGhost, 0.34));
+        parts.push(renderPart(cx, cy, -w * 0.1, d * 0.12, w * 0.26, d * 0.15, h + 0.012, h + 0.025, rotDeg, movement.palette.surface, `${key}-kb`, isGhost, 0.65));
+        parts.push(renderPart(cx, cy, -w * 0.06, -d * 0.25, w * 0.14, d * 0.12, h, h + 0.02, rotDeg, movement.palette.ink, `${key}-mbase`, isGhost, 0.4));
+        parts.push(renderPart(cx, cy, -w * 0.06, -d * 0.26, w * 0.44, 0.045, h + 0.1, h + 0.42, rotDeg, movement.palette.ink, `${key}-scr`, isGhost, 0.32));
+        if (viewMode === '3d') {
+          parts.push(drawSeg([-w * 0.06, -d * 0.26, h + 0.02], [-w * 0.06, -d * 0.26, h + 0.1], 2.1, 'mneck', 0.9));
+        }
+      } else if (!isGhost) {
+        // Architectural tabletop staging: runner & tray/bowl circle on dining/coffee table
+        parts.push(
+          drawPoly(
+            [
+              [-w * 0.14, -d * 0.34, h + 0.005],
+              [w * 0.14, -d * 0.34, h + 0.005],
+              [w * 0.14, d * 0.34, h + 0.005],
+              [-w * 0.14, d * 0.34, h + 0.005],
+            ],
+            movement.palette.surface,
+            0.35,
+            0.85,
+            'runner',
+          ),
+        );
+        const bowlC = p3(0, 0, h + 0.03);
+        const rBowl = Math.max(4, Math.min(w, d) * pxPerM * 0.14);
+        parts.push(
+          <circle key={`${key}-bowl`} cx={bowlC.x} cy={bowlC.y} r={rBowl} fill={movement.palette.accent} fillOpacity="0.4" stroke={movement.palette.ink} strokeWidth="1" />,
+        );
+      }
+    } else if (item.shape === 'chair') {
+      const seatH = h * 0.46;
+      const isLounge = /lounge|arm/i.test(item.name) || w >= 0.65;
+      if (viewMode === '3d') {
+        [
+          [-w * 0.38, -d * 0.36],
+          [w * 0.38, -d * 0.36],
+          [w * 0.38, d * 0.36],
+          [-w * 0.38, d * 0.36],
+        ].forEach(([lx, ly], li) => {
+          parts.push(drawSeg([lx, ly, 0], [lx, ly, seatH - 0.02], 1.5, `cl-${li}`, 0.9, movement.palette.wood));
+        });
+        parts.push(drawSeg([-w * 0.38, 0, seatH * 0.35], [w * 0.38, 0, seatH * 0.35], 1, 'cstretch', 0.55));
+      }
+      // Seat rail + tufted cushion
+      parts.push(renderPart(cx, cy, 0, d * 0.03, w * 0.84, d * 0.82, seatH - 0.07, seatH, rotDeg, movement.palette.wood, `${key}-cframe`, isGhost, 0.25));
+      parts.push(renderPart(cx, cy, 0, d * 0.05, w * 0.78, d * 0.74, seatH, seatH + 0.06, rotDeg, color, `${key}-cseat`, isGhost, fillOp + 0.12));
+      // Tall curved/slatted backrest
+      parts.push(renderPart(cx, cy, 0, -d * 0.34, w * 0.84, d * 0.14, seatH, h, rotDeg, color, `${key}-cback`, isGhost, fillOp + 0.14));
+      if (!isGhost) {
+        parts.push(drawSeg([-w * 0.24, -d * 0.27, seatH + 0.04], [-w * 0.24, -d * 0.27, h - 0.04], 0.9, 'csp-1', 0.55));
+        parts.push(drawSeg([0, -d * 0.27, seatH + 0.04], [0, -d * 0.27, h - 0.04], 0.9, 'csp-2', 0.55));
+        parts.push(drawSeg([w * 0.24, -d * 0.27, seatH + 0.04], [w * 0.24, -d * 0.27, h - 0.04], 0.9, 'csp-3', 0.55));
+      }
+      if (isLounge) {
+        parts.push(renderPart(cx, cy, -w * 0.41, d * 0.04, w * 0.12, d * 0.78, seatH, seatH + 0.18, rotDeg, movement.palette.wood, `${key}-carmL`, isGhost, 0.3));
+        parts.push(renderPart(cx, cy, w * 0.41, d * 0.04, w * 0.12, d * 0.78, seatH, seatH + 0.18, rotDeg, movement.palette.wood, `${key}-carmR`, isGhost, 0.3));
+      }
+    } else if (item.shape === 'wardrobe') {
+      // Wardrobe with plinth, cornice crown, Shaker recessed door panels & handles
+      parts.push(renderPart(cx, cy, 0, 0, w * 0.98, d * 0.96, 0, 0.08, rotDeg, movement.palette.wood, `${key}-wbase`, isGhost, 0.3));
+      parts.push(renderPart(cx, cy, 0, 0, w, d, 0.08, h - 0.06, rotDeg, color, `${key}-wbody`, isGhost, 0.22));
+      parts.push(renderPart(cx, cy, 0, 0, w * 1.03, d * 1.04, h - 0.06, h, rotDeg, movement.palette.wood, `${key}-wcrown`, isGhost, 0.34));
+      if (!isGhost) {
+        parts.push(drawSeg([0, hd + 0.005, 0.1], [0, hd + 0.005, h - 0.08], 1.3, 'wseam', 0.85));
+        if (viewMode === '3d') {
+          // Left & right Shaker recessed panels + vertical brass handles
+          [-1, 1].forEach((side) => {
+            const px0 = side < 0 ? -w * 0.42 : w * 0.08;
+            const px1 = side < 0 ? -w * 0.08 : w * 0.42;
+            parts.push(
+              drawPoly(
+                [
+                  [px0, hd + 0.005, 0.2],
+                  [px1, hd + 0.005, 0.2],
+                  [px1, hd + 0.005, h - 0.18],
+                  [px0, hd + 0.005, h - 0.18],
+                ],
+                'none',
+                0,
+                0.85,
+                `wpan-${side}`,
+              ),
+            );
+            parts.push(drawSeg([side * w * 0.05, hd + 0.015, h * 0.42], [side * w * 0.05, hd + 0.015, h * 0.58], 2, `whan-${side}`, 0.9, movement.palette.accent));
+          });
+        }
+      }
+    } else if (item.shape === 'shelf') {
+      // Open tiered bookcase with visible shelves & book spines
+      parts.push(renderPart(cx, cy, 0, -hd * 0.85, w, d * 0.15, 0, h, rotDeg, movement.palette.wood, `${key}-shback`, isGhost, 0.24));
+      parts.push(renderPart(cx, cy, -w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, movement.palette.wood, `${key}-shL`, isGhost, 0.28));
+      parts.push(renderPart(cx, cy, w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, movement.palette.wood, `${key}-shR`, isGhost, 0.28));
+      [0.04, 0.34, 0.65, 0.96].forEach((frac, si) => {
+        const z = h * frac;
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.92, d * 0.94, z, z + 0.045, rotDeg, color, `${key}-tier-${si}`, isGhost, 0.32));
+      });
+      if (!isGhost && viewMode === '3d') {
+        // Stacked book blocks on middle tiers
+        parts.push(renderPart(cx, cy, -w * 0.22, d * 0.05, w * 0.18, d * 0.55, h * 0.385, h * 0.59, rotDeg, movement.palette.accent, `${key}-bk1`, false, 0.48));
+        parts.push(renderPart(cx, cy, w * 0.18, d * 0.05, w * 0.22, d * 0.55, h * 0.695, h * 0.9, rotDeg, movement.palette.secondary, `${key}-bk2`, false, 0.45));
       }
     } else if (item.shape === 'plant') {
-      const potZ = h * 0.36;
-      parts.push(renderPart(cx, cy, 0, 0, w * 0.72, d * 0.72, 0, potZ, rotDeg, movement.palette.wood, `${key}-pot`, isGhost, 0.25));
-      const leafCenter = project(cx, cy, viewMode === '3d' ? h * 0.75 : 0);
-      const rPx = Math.max(8, (w * pxPerM) / 2);
+      const potZ = h * 0.38;
+      // Tapered octagonal ceramic pot + rim + soil
+      const potPts: Array<[number, number, number]> = [];
+      const soilPts: Array<[number, number, number]> = [];
+      const rx = w * 0.32;
+      const ry = d * 0.32;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        potPts.push([Math.cos(a) * rx, Math.sin(a) * ry, potZ]);
+        soilPts.push([Math.cos(a) * rx * 0.82, Math.sin(a) * ry * 0.82, potZ + 0.01]);
+      }
+      parts.push(renderPart(cx, cy, 0, 0, w * 0.56, d * 0.56, 0, potZ, rotDeg, movement.palette.wood, `${key}-pot`, isGhost, 0.3));
+      parts.push(drawPoly(potPts, movement.palette.wood, 0.38, 1.2, 'potrim'));
+      if (!isGhost) {
+        parts.push(drawPoly(soilPts, movement.palette.ink, 0.45, 0.8, 'soil'));
+      }
+      // 7 radiating botanical leaves with midrib veins
+      const leafCenter = project(cx, cy, viewMode === '3d' ? h * 0.72 : 0);
+      const rPx = Math.max(10, (w * pxPerM) / 2);
+      const frondAngles = [-140, -95, -45, 5, 52, 105, 155];
       parts.push(
-        <g key={`${key}-leaves`}>
-          <circle
-            cx={leafCenter.x}
-            cy={leafCenter.y}
-            r={rPx}
-            fill={isGhost ? 'none' : color}
-            fillOpacity={isGhost ? 0 : 0.35}
-            stroke={movement.palette.ink}
-            strokeWidth="1.25"
-            strokeDasharray={isGhost ? '3 3' : undefined}
-          />
-          <circle cx={leafCenter.x - rPx * 0.35} cy={leafCenter.y - rPx * 0.25} r={rPx * 0.55} fill="none" stroke={movement.palette.ink} strokeWidth="1" />
-        </g>
+        <g key={`${key}-foliage`}>
+          {frondAngles.map((deg, fi) => {
+            const rad = ((deg + rotDeg) * Math.PI) / 180;
+            const len = rPx * (fi % 2 === 0 ? 1.05 : 0.82);
+            const tipX = leafCenter.x + Math.cos(rad) * len;
+            const tipY = leafCenter.y + Math.sin(rad) * len * (viewMode === '3d' ? 0.78 : 1);
+            const perp = rad + Math.PI / 2;
+            const wLeaf = len * 0.32;
+            const c1x = leafCenter.x + Math.cos(rad) * (len * 0.48) + Math.cos(perp) * wLeaf;
+            const c1y = leafCenter.y + Math.sin(rad) * (len * 0.48) * (viewMode === '3d' ? 0.78 : 1) + Math.sin(perp) * wLeaf;
+            const c2x = leafCenter.x + Math.cos(rad) * (len * 0.48) - Math.cos(perp) * wLeaf;
+            const c2y = leafCenter.y + Math.sin(rad) * (len * 0.48) * (viewMode === '3d' ? 0.78 : 1) - Math.sin(perp) * wLeaf;
+            const leafD = `M ${leafCenter.x.toFixed(1)} ${leafCenter.y.toFixed(1)} Q ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${tipX.toFixed(1)} ${tipY.toFixed(1)} Q ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${leafCenter.x.toFixed(1)} ${leafCenter.y.toFixed(1)} Z`;
+            return (
+              <g key={`${key}-leaf-${fi}`}>
+                <path
+                  d={leafD}
+                  fill={isGhost ? 'none' : fi % 2 === 0 ? color : shadeHex(color, 1.15)}
+                  fillOpacity={isGhost ? 0 : 0.46}
+                  stroke={movement.palette.ink}
+                  strokeWidth="1.05"
+                  strokeDasharray={isGhost ? '3 3' : undefined}
+                />
+                {!isGhost && (
+                  <line
+                    x1={leafCenter.x}
+                    y1={leafCenter.y}
+                    x2={tipX}
+                    y2={tipY}
+                    stroke={movement.palette.ink}
+                    strokeOpacity="0.45"
+                    strokeWidth="0.7"
+                  />
+                )}
+              </g>
+            );
+          })}
+        </g>,
       );
     } else {
-      // Floor lamp: base + stem + shade
+      // Sculpted floor lamp: weighted base, slender stem, tapered conical fabric shade + warm light halo
       const baseC = project(cx, cy, 0);
+      const neckC = project(cx, cy, viewMode === '3d' ? h * 0.72 : 0);
       const topC = project(cx, cy, viewMode === '3d' ? h : 0);
-      const rPx = Math.max(7, (w * pxPerM) * 0.45);
+      const rPx = Math.max(9, w * pxPerM * 0.48);
+      const topRx = rPx * 0.62;
+      const ySquash = viewMode === '3d' ? 0.52 : 1;
       parts.push(
         <g key={`${key}-lamp`}>
-          <circle cx={baseC.x} cy={baseC.y} r={rPx * 0.65} fill={isGhost ? 'none' : movement.palette.wood} fillOpacity="0.28" stroke={movement.palette.ink} strokeWidth="1.2" />
-          {viewMode === '3d' && (
-            <line x1={baseC.x} y1={baseC.y} x2={topC.x} y2={topC.y} stroke={movement.palette.ink} strokeWidth="1.6" />
+          {!isGhost && (
+            <ellipse
+              cx={neckC.x}
+              cy={neckC.y}
+              rx={rPx * 1.45}
+              ry={rPx * 1.45 * ySquash}
+              fill={movement.palette.accent}
+              fillOpacity="0.14"
+            />
           )}
-          <circle cx={topC.x} cy={topC.y} r={rPx} fill={isGhost ? 'none' : color} fillOpacity={isGhost ? 0 : 0.38} stroke={movement.palette.ink} strokeWidth="1.3" />
-        </g>
+          <ellipse
+            cx={baseC.x}
+            cy={baseC.y}
+            rx={rPx * 0.68}
+            ry={rPx * 0.68 * ySquash}
+            fill={isGhost ? 'none' : movement.palette.wood}
+            fillOpacity="0.34"
+            stroke={movement.palette.ink}
+            strokeWidth="1.2"
+          />
+          {viewMode === '3d' && (
+            <>
+              <line x1={baseC.x} y1={baseC.y} x2={neckC.x} y2={neckC.y} stroke={movement.palette.ink} strokeWidth="2" />
+              {/* Tapered drum/cone shade body */}
+              <polygon
+                points={`${(neckC.x - rPx).toFixed(1)},${neckC.y.toFixed(1)} ${(neckC.x + rPx).toFixed(1)},${neckC.y.toFixed(1)} ${(topC.x + topRx).toFixed(1)},${topC.y.toFixed(1)} ${(topC.x - topRx).toFixed(1)},${topC.y.toFixed(1)}`}
+                fill={isGhost ? 'none' : color}
+                fillOpacity={isGhost ? 0 : 0.36}
+                stroke={movement.palette.ink}
+                strokeWidth="1.25"
+                strokeLinejoin="round"
+              />
+            </>
+          )}
+          <ellipse
+            cx={topC.x}
+            cy={topC.y}
+            rx={viewMode === '3d' ? topRx : rPx}
+            ry={(viewMode === '3d' ? topRx : rPx) * ySquash}
+            fill={isGhost ? 'none' : movement.palette.surface}
+            fillOpacity={isGhost ? 0 : 0.55}
+            stroke={movement.palette.ink}
+            strokeWidth="1.25"
+          />
+          {!isGhost && viewMode === '2d' && (
+            <circle cx={topC.x} cy={topC.y} r={rPx * 0.26} fill={movement.palette.accent} stroke={movement.palette.ink} strokeWidth="0.9" />
+          )}
+        </g>,
       );
     }
 

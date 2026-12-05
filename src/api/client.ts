@@ -92,6 +92,7 @@ export const apiClient = {
     is_dxf: boolean;
     is_svg: boolean;
     is_dwg: boolean;
+    is_dwj?: boolean;
     text_content?: string;
     data_url?: string;
   }> =>
