@@ -722,15 +722,23 @@ export const Editor: React.FC = () => {
                   </div>
 
                   {selectedItem.referenceImageUrl && (
-                    <div className="relative h-24 rounded-[5px] overflow-hidden border border-rf-ink/40 bg-rf-cream">
-                      <img
-                        src={selectedItem.referenceImageUrl}
-                        alt={selectedItem.name}
-                        className="w-full h-full object-cover"
-                      />
-                      <span className="absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-white/95 font-mono text-[9px] font-bold text-app-line">
-                        {selectedItem.name}
-                      </span>
+                    <div className="space-y-1">
+                      <div className="relative h-24 rounded-[5px] overflow-hidden border border-rf-ink/40 bg-rf-cream">
+                        <img
+                          src={selectedItem.referenceImageUrl}
+                          alt={selectedItem.name}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded-[3px] bg-rf-ink/85 font-mono text-[8.5px] font-semibold text-white">
+                          3rd-Party Ref
+                        </span>
+                        <span className="absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-white/95 font-mono text-[9px] font-bold text-app-line">
+                          {selectedItem.name}
+                        </span>
+                      </div>
+                      <p className="font-mono text-[9px] text-app-muted">
+                        Image taken from third-party website for visual reference.
+                      </p>
                     </div>
                   )}
 

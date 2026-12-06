@@ -96,10 +96,13 @@ export const MovementList: React.FC = () => {
               loading="lazy"
               className="w-full h-full object-cover"
             />
-            {/* Forest-green pixel sparkle overlay */}
+            {/* Forest-green pixel sparkle overlay + 3rd party reference note */}
             <div className="absolute top-2 right-2 p-1 bg-rf-cream/85 rounded-[2px]">
               <PixelIcon name="sparkles" size={16} color="var(--rf-forest)" />
             </div>
+            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-rf-ink/80 font-mono text-[8.5px] text-white">
+              3rd-party style ref
+            </span>
           </div>
         )}
 

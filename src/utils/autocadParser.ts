@@ -586,7 +586,19 @@ function extractEmbeddedPreviewDataUrl(bytes: Uint8Array): string | null {
     }
   }
 
-  // 2. Scan for embedded Windows BMP thumbnail ('BM' + valid file size + DIB header 40/108/124)
+  // 2. Scan for embedded JPEG thumbnail (FF D8 FF ... FF D9)
+  for (let i = 0; i + 16 < bytes.length; i++) {
+    if (bytes[i] === 0xff && bytes[i + 1] === 0xd8 && bytes[i + 2] === 0xff) {
+      for (let j = i + 64; j + 2 <= bytes.length && j - i < 5_000_000; j++) {
+        if (bytes[j] === 0xff && bytes[j + 1] === 0xd9) {
+          const jpgSlice = bytes.subarray(i, j + 2);
+          return `data:image/jpeg;base64,${uint8ToBase64(jpgSlice)}`;
+        }
+      }
+    }
+  }
+
+  // 3. Scan for embedded Windows BMP thumbnail ('BM' + valid file size + DIB header 40/108/124)
   for (let i = 0; i + 54 < bytes.length; i++) {
     if (bytes[i] === 0x42 && bytes[i + 1] === 0x4d) {
       const view = new DataView(bytes.buffer, bytes.byteOffset + i, Math.min(54, bytes.length - i));
@@ -678,8 +690,42 @@ function buildBlueprintPreviewSvg(
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg'): CadParseResult | null {
-  const trimmed = text.trim();
+function collectNestedEntities(node: unknown, depth = 0): Array<Record<string, unknown>> {
+  if (!node || typeof node !== 'object' || depth > 4) return [];
+  if (Array.isArray(node)) {
+    return node.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+  }
+  const obj = node as Record<string, unknown>;
+  const out: Array<Record<string, unknown>> = [];
+  const arrayKeys = ['entities', 'objects', 'blocks', 'furniture', 'items', 'elements', 'components', 'shapes'];
+  for (const k of arrayKeys) {
+    if (Array.isArray(obj[k])) {
+      for (const item of obj[k] as unknown[]) {
+        if (item && typeof item === 'object') out.push(item as Record<string, unknown>);
+      }
+    }
+  }
+  if (Array.isArray(obj.layers)) {
+    for (const layer of obj.layers) {
+      out.push(...collectNestedEntities(layer, depth + 1));
+    }
+  }
+  const childKeys = ['data', 'model', 'drawing', 'floorplan', 'plan', 'scene'];
+  for (const ck of childKeys) {
+    if (obj[ck] && typeof obj[ck] === 'object') {
+      out.push(...collectNestedEntities(obj[ck], depth + 1));
+    }
+  }
+  return out;
+}
+
+function tryParseJsonCad(
+  text: string,
+  fileName: string,
+  extFormat: 'dwj' | 'dwg',
+  options?: { widthM?: number; lengthM?: number },
+): CadParseResult | null {
+  const trimmed = text.replace(/^\uFEFF/, '').trim();
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
   let raw: unknown;
   try {
@@ -690,23 +736,30 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
 
-  const rawEntities = Array.isArray(raw)
-    ? raw
-    : Array.isArray(obj.entities)
-    ? obj.entities
-    : Array.isArray(obj.objects)
-    ? obj.objects
-    : Array.isArray(obj.blocks)
-    ? obj.blocks
-    : Array.isArray(obj.furniture)
-    ? obj.furniture
-    : Array.isArray(obj.items)
-    ? obj.items
-    : [];
+  if (typeof obj.dxf === 'string' && obj.dxf.includes('SECTION')) {
+    const dxfRes = parseDxfContent(obj.dxf, fileName);
+    return { ...dxfRes, format: extFormat, summary: dxfRes.summary.replace('AutoCAD DXF', `${extFormat.toUpperCase()} CAD`) };
+  }
+  if (typeof obj.svg === 'string' && obj.svg.includes('<svg')) {
+    const svgRes = parseSvgCadContent(obj.svg, fileName);
+    return { ...svgRes, format: extFormat, summary: svgRes.summary.replace('SVG CAD', `${extFormat.toUpperCase()} CAD`) };
+  }
 
-  const dims = (obj.dimensions_m || obj.dimensions || obj.room || obj.bounds) as Record<string, unknown> | undefined;
-  let widthM = Number(dims?.widthM ?? dims?.width ?? obj.widthM ?? obj.width ?? 0);
-  let lengthM = Number(dims?.lengthM ?? dims?.length ?? dims?.depth ?? obj.lengthM ?? obj.length ?? 0);
+  const nestedRoot = (obj.data ?? obj.model ?? obj.drawing ?? obj.floorplan ?? obj.plan ?? obj) as Record<string, unknown>;
+  const rawEntities = collectNestedEntities(raw);
+
+  const dims = (
+    nestedRoot.dimensions_m ||
+    nestedRoot.dimensions ||
+    nestedRoot.room ||
+    nestedRoot.bounds ||
+    obj.dimensions_m ||
+    obj.dimensions ||
+    obj.room ||
+    obj.bounds
+  ) as Record<string, unknown> | undefined;
+  let widthM = Number(options?.widthM ?? dims?.widthM ?? dims?.width ?? nestedRoot.widthM ?? nestedRoot.width ?? obj.widthM ?? obj.width ?? 0);
+  let lengthM = Number(options?.lengthM ?? dims?.lengthM ?? dims?.length ?? dims?.depth ?? nestedRoot.lengthM ?? nestedRoot.length ?? obj.lengthM ?? obj.length ?? 0);
   if (widthM > 800) widthM /= 1000;
   else if (widthM > 80) widthM /= 100;
   if (lengthM > 800) lengthM /= 1000;
@@ -720,13 +773,21 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
   type ParsedJsonEnt = { cls: RoomfitClass; x: number; y: number; w: number; d: number; label: string };
   const parsed: ParsedJsonEnt[] = [];
 
-  for (const entry of rawEntities) {
-    if (!entry || typeof entry !== 'object') continue;
-    const e = entry as Record<string, unknown>;
-    const token = String(e.class_name ?? e.class ?? e.block ?? e.name ?? e.layer ?? e.label ?? e.type ?? '');
+  for (const e of rawEntities) {
+    const token = String(e.class_name ?? e.class ?? e.block ?? e.name ?? e.layer ?? e.label ?? e.category ?? e.type ?? '');
     const cls = classifyCadToken(token);
-    const x = Number(e.x ?? e.cx ?? e.xM ?? (Array.isArray(e.position) ? e.position[0] : NaN));
-    const y = Number(e.y ?? e.cy ?? e.yM ?? (Array.isArray(e.position) ? e.position[1] : NaN));
+    const boundsObj = (e.bounds || e.rect) as Record<string, unknown> | undefined;
+    const x1 = Number(e.x1 ?? boundsObj?.minX ?? NaN);
+    const y1 = Number(e.y1 ?? boundsObj?.minY ?? NaN);
+    const x2 = Number(e.x2 ?? boundsObj?.maxX ?? NaN);
+    const y2 = Number(e.y2 ?? boundsObj?.maxY ?? NaN);
+    const hasRect = Number.isFinite(x1) && Number.isFinite(y1) && Number.isFinite(x2) && Number.isFinite(y2);
+    const x = hasRect
+      ? (x1 + x2) / 2
+      : Number(e.x ?? e.cx ?? e.xM ?? (Array.isArray(e.position) ? e.position[0] : Array.isArray(e.center) ? e.center[0] : NaN));
+    const y = hasRect
+      ? (y1 + y2) / 2
+      : Number(e.y ?? e.cy ?? e.yM ?? (Array.isArray(e.position) ? e.position[1] : Array.isArray(e.center) ? e.center[1] : NaN));
     if (Number.isFinite(x) && Number.isFinite(y)) {
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
@@ -738,8 +799,8 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
           cls,
           x,
           y,
-          w: Number(e.widthM ?? e.width ?? e.w ?? defW),
-          d: Number(e.depthM ?? e.depth ?? e.height ?? e.d ?? defD),
+          w: hasRect ? Math.abs(x2 - x1) : Number(e.widthM ?? e.width ?? e.w ?? defW),
+          d: hasRect ? Math.abs(y2 - y1) : Number(e.depthM ?? e.depth ?? e.height ?? e.d ?? defD),
           label: token || cls,
         });
       }
@@ -810,7 +871,11 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
   });
 
   // Support explicit multi-room JSON schemas inside .dwj/.dwg exports
-  const rawRooms = Array.isArray(obj.rooms) ? obj.rooms : [];
+  const rawRooms = Array.isArray(obj.rooms)
+    ? obj.rooms
+    : Array.isArray(nestedRoot.rooms)
+    ? (nestedRoot.rooms as unknown[])
+    : [];
   const extractedRooms: ExtractedRoomRegion[] = [];
   if (rawRooms.length > 0) {
     const cols = Math.min(2, rawRooms.length);
@@ -888,6 +953,93 @@ function tryParseJsonCad(text: string, fileName: string, extFormat: 'dwj' | 'dwg
   };
 }
 
+async function decompressStreamBytes(bytes: Uint8Array, format: 'gzip' | 'deflate-raw'): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const ds = new DecompressionStream(format);
+    const readPromise = new Response(ds.readable).arrayBuffer();
+    const writer = ds.writable.getWriter();
+    await writer.write(new Uint8Array(bytes));
+    await writer.close();
+    const outBuf = await readPromise;
+    return new Uint8Array(outBuf);
+  } catch {
+    return null;
+  }
+}
+
+async function extractZipEntries(bytes: Uint8Array): Promise<Array<{ name: string; data: Uint8Array }>> {
+  const entries: Array<{ name: string; data: Uint8Array }> = [];
+  if (bytes.length < 30 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return entries;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  // Locate End of Central Directory (0x06054b50) for accurate sizes when data descriptors (flag bit 3) are used
+  let eocdOffset = -1;
+  for (let i = Math.max(0, bytes.length - 65558); i <= bytes.length - 22; i++) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  if (eocdOffset >= 0) {
+    const cdOffset = view.getUint32(eocdOffset + 16, true);
+    const totalEntries = view.getUint16(eocdOffset + 10, true);
+    let ptr = cdOffset;
+    for (let k = 0; k < totalEntries && ptr + 46 <= eocdOffset; k++) {
+      if (view.getUint32(ptr, true) !== 0x02014b50) break;
+      const method = view.getUint16(ptr + 10, true);
+      const compSize = view.getUint32(ptr + 20, true);
+      const nameLen = view.getUint16(ptr + 28, true);
+      const extraLen = view.getUint16(ptr + 30, true);
+      const commentLen = view.getUint16(ptr + 32, true);
+      const localHeaderOffset = view.getUint32(ptr + 42, true);
+      const name = new TextDecoder('utf-8', { fatal: false }).decode(
+        bytes.subarray(ptr + 46, ptr + 46 + nameLen),
+      );
+      ptr += 46 + nameLen + extraLen + commentLen;
+
+      if (localHeaderOffset + 30 <= bytes.length && view.getUint32(localHeaderOffset, true) === 0x04034b50) {
+        const lhNameLen = view.getUint16(localHeaderOffset + 26, true);
+        const lhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+        const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+        const compSlice = bytes.subarray(dataStart, Math.min(bytes.length, dataStart + compSize));
+        if (!name.endsWith('/') && compSlice.length > 0) {
+          if (method === 0) {
+            entries.push({ name, data: compSlice });
+          } else if (method === 8) {
+            const raw = await decompressStreamBytes(compSlice, 'deflate-raw');
+            if (raw) entries.push({ name, data: raw });
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  // Fallback local header walk when EOCD is missing
+  let ptr = 0;
+  while (ptr + 30 <= bytes.length && view.getUint32(ptr, true) === 0x04034b50) {
+    const method = view.getUint16(ptr + 8, true);
+    const compSize = view.getUint32(ptr + 18, true);
+    const nameLen = view.getUint16(ptr + 26, true);
+    const extraLen = view.getUint16(ptr + 28, true);
+    const name = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(ptr + 30, ptr + 30 + nameLen));
+    const dataStart = ptr + 30 + nameLen + extraLen;
+    if (compSize === 0 || dataStart + compSize > bytes.length) break;
+    const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+    if (!name.endsWith('/')) {
+      if (method === 0) entries.push({ name, data: compSlice });
+      else if (method === 8) {
+        const raw = await decompressStreamBytes(compSlice, 'deflate-raw');
+        if (raw) entries.push({ name, data: raw });
+      }
+    }
+    ptr = dataStart + compSize;
+  }
+  return entries;
+}
+
 export async function parseBinaryCadFile(
   bytes: Uint8Array,
   fileName: string,
@@ -895,10 +1047,90 @@ export async function parseBinaryCadFile(
 ): Promise<CadParseResult> {
   const lower = fileName.toLowerCase();
   const extFormat: 'dwj' | 'dwg' = lower.endsWith('.dwj') ? 'dwj' : 'dwg';
-  const utf8Text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+
+  // 0A. Unpack GZIP-compressed .dwj/.dwg streams (0x1F 0x8B)
+  if (bytes.length >= 4 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const gunzipped = await decompressStreamBytes(bytes, 'gzip');
+    if (gunzipped && gunzipped.length > 0) {
+      return parseBinaryCadFile(gunzipped, fileName, options);
+    }
+  }
+
+  // 0B. Unpack ZIP-packaged .dwj/.dwg containers (PK\x03\x04 containing CAD JSON, DXF, SVG, or thumbnails)
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    const zipEntries = await extractZipEntries(bytes);
+    let zipPreviewUrl: string | null = null;
+    const allZipStrings: string[] = [];
+
+    for (const entry of zipEntries) {
+      const eLower = entry.name.toLowerCase();
+      if (!zipPreviewUrl && /\.(png|jpe?g|webp)$/i.test(eLower)) {
+        const mime = eLower.endsWith('.png') ? 'image/png' : eLower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+        zipPreviewUrl = `data:${mime};base64,${uint8ToBase64(entry.data)}`;
+      }
+      if (/\.(json|dwj|txt)$/i.test(eLower) || entry.data[0] === 0x7b || entry.data[0] === 0x5b) {
+        const txt = new TextDecoder('utf-8', { fatal: false }).decode(entry.data);
+        const parsedJson = tryParseJsonCad(txt, fileName, extFormat, options);
+        if (parsedJson) {
+          return zipPreviewUrl ? { ...parsedJson, previewDataUrl: zipPreviewUrl } : parsedJson;
+        }
+        allZipStrings.push(...extractReadableCadStrings(entry.data));
+      }
+      if (eLower.endsWith('.dxf')) {
+        const txt = new TextDecoder('utf-8', { fatal: false }).decode(entry.data);
+        if (txt.includes('SECTION')) {
+          const dxfRes = parseDxfContent(txt, fileName);
+          return {
+            ...dxfRes,
+            format: extFormat,
+            previewDataUrl: zipPreviewUrl ?? dxfRes.previewDataUrl,
+            summary: dxfRes.summary.replace('AutoCAD DXF', `${extFormat.toUpperCase()} Archive CAD`),
+          };
+        }
+      }
+      if (eLower.endsWith('.svg')) {
+        const txt = new TextDecoder('utf-8', { fatal: false }).decode(entry.data);
+        if (txt.includes('<svg')) {
+          const svgRes = parseSvgCadContent(txt, fileName);
+          return {
+            ...svgRes,
+            format: extFormat,
+            previewDataUrl: zipPreviewUrl ?? svgRes.previewDataUrl,
+            summary: svgRes.summary.replace('SVG CAD', `${extFormat.toUpperCase()} Vector Archive`),
+          };
+        }
+      }
+    }
+
+    // If the ZIP archive carried an embedded floorplan image inside, analyze it via vision
+    if (zipPreviewUrl) {
+      const vision = await analyzeFloorplanImage(zipPreviewUrl, options).catch(() => null);
+      if (vision) {
+        const wm = vision.dimensions_m?.widthM ?? options?.widthM ?? 5.4;
+        const lm = vision.dimensions_m?.lengthM ?? options?.lengthM ?? 4.2;
+        return {
+          format: extFormat,
+          previewDataUrl: zipPreviewUrl,
+          summary: `Extracted ${extFormat.toUpperCase()} package floorplan (${wm}×${lm} m · ${vision.detections?.length ?? 0} detected elements).`,
+          infer: vision,
+        };
+      }
+    }
+    if (allZipStrings.length > 0) {
+      // Combine extracted text bytes for binary block classification below
+      const combinedTxt = new TextEncoder().encode(allZipStrings.join('\n'));
+      return parseBinaryCadFile(combinedTxt, fileName.replace(/\.(dwj|dwg)$/i, '.bin.$1'), options);
+    }
+  }
+
+  const rawUtf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  const utf8Text =
+    rawUtf8.includes('\u0000') && bytes.length >= 4 && (bytes[1] === 0 || (bytes[0] === 0xff && bytes[1] === 0xfe))
+      ? new TextDecoder('utf-16le', { fatal: false }).decode(bytes)
+      : rawUtf8;
 
   // 1. Check if the .dwj/.dwg wrapper actually carries structured CAD JSON
-  const jsonParsed = tryParseJsonCad(utf8Text, fileName, extFormat);
+  const jsonParsed = tryParseJsonCad(utf8Text, fileName, extFormat, options);
   if (jsonParsed) return jsonParsed;
 
   // 2. Check if the .dwj/.dwg carries ASCII DXF entities (e.g. text-wrapped CAD)

@@ -299,18 +299,31 @@ export const UploadDetect: React.FC = () => {
 
     try {
       const fetched = await apiClient.fetchCadFromUrl(target, controller.signal);
-      if ((fetched.is_dwg || fetched.is_dwj || /\.(dwg|dwj)$/i.test(fetched.file_name)) && fetched.data_url) {
-        const base64 = fetched.data_url.split(',')[1] || '';
-        const binStr = atob(base64);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const isBinaryCadUrl =
+        fetched.is_dwg ||
+        fetched.is_dwj ||
+        /\.(dwg|dwj)(\?|$)/i.test(fetched.file_name) ||
+        /\.(dwg|dwj)(\?|$)/i.test(target);
+      if (isBinaryCadUrl && (fetched.data_url || fetched.text_content)) {
+        let bytes: Uint8Array;
+        if (fetched.data_url) {
+          const base64 = fetched.data_url.split(',')[1] || '';
+          const binStr = atob(base64);
+          bytes = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        } else {
+          bytes = new TextEncoder().encode(fetched.text_content || '');
+        }
         const parsedW = parseFloat(knownWidthM);
         const parsedL = parseFloat(knownLengthM);
-        const cad = await parseBinaryCadFile(bytes, fetched.file_name, {
+        const resolvedName = /\.(dwg|dwj)$/i.test(fetched.file_name)
+          ? fetched.file_name
+          : `${fetched.file_name || 'autocad-plan'}.${fetched.is_dwj || /\.dwj/i.test(target) ? 'dwj' : 'dwg'}`;
+        const cad = await parseBinaryCadFile(bytes, resolvedName, {
           widthM: !Number.isNaN(parsedW) && parsedW >= 1.5 ? parsedW : undefined,
           lengthM: !Number.isNaN(parsedL) && parsedL >= 1.5 ? parsedL : undefined,
         });
-        await applyExtractedPlan(fetched.file_name, cad.previewDataUrl, cad.infer, cad.summary);
+        await applyExtractedPlan(resolvedName, cad.previewDataUrl, cad.infer, cad.summary);
         return;
       }
       if (fetched.is_dxf && fetched.text_content) {
@@ -402,7 +415,7 @@ export const UploadDetect: React.FC = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.webp,.dxf,.svg,.dwg,.dwj,image/png,image/jpeg,image/webp,image/svg+xml"
+            accept=".png,.jpg,.jpeg,.webp,.dxf,.svg,.dwg,.dwj,image/png,image/jpeg,image/webp,image/svg+xml,application/json,application/zip,application/acad,application/octet-stream"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -539,7 +552,7 @@ export const UploadDetect: React.FC = () => {
                 type="url"
                 value={cadUrl}
                 onChange={(e) => setCadUrl(e.target.value)}
-                placeholder="Fetch from AutoCAD / URL (.dxf, .svg, or Drive plan link)..."
+                placeholder="Fetch from AutoCAD / URL (.dwj, .dwg, .dxf, .svg, or Drive link)..."
                 aria-label="Fetch floor plan from AutoCAD or image URL"
                 className="flex-1 min-w-0 px-3 py-1.5 text-[12px] font-mono rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white text-app-line focus:outline-none"
               />

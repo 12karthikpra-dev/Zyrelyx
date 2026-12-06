@@ -97,6 +97,15 @@ export const FurnitureOptionPicker: React.FC<FurnitureOptionPickerProps> = ({
       }
     >
       <div className="flex flex-col gap-3">
+        <div className="px-3 py-1.5 rounded-[5px] border border-rf-sage bg-rf-cream/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-app-line">
+          <span>
+            <strong>Image Attribution:</strong> Reference photos below are taken from third-party interior websites for design inspiration &amp; proportion matching.
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-rf-white border border-rf-ink/40 text-[9.5px] font-semibold">
+            External Reference Source
+          </span>
+        </div>
+
         {/* Filter tabs across all 8 furniture groups + search */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-rf-sage">
           <div className="flex flex-wrap items-center gap-1">
@@ -163,6 +172,9 @@ export const FurnitureOptionPicker: React.FC<FurnitureOptionPickerProps> = ({
                     />
                     <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-white/95 font-mono text-[9px] font-bold text-app-line">
                       {opt.group}
+                    </span>
+                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[3px] border border-rf-ink/60 bg-rf-ink/80 font-mono text-[8.5px] font-medium text-white">
+                      3rd-Party Website Ref
                     </span>
                     {isCurrent ? (
                       <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[3px] border border-rf-ink bg-rf-sun font-mono text-[9px] font-bold text-rf-ink">

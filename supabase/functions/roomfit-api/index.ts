@@ -1102,13 +1102,24 @@ Deno.serve(async (req: Request) => {
       }
 
       const contentType = fetchRes.headers.get("content-type") || "application/octet-stream";
+      const contentDisp = fetchRes.headers.get("content-disposition") || "";
+      const dispMatch =
+        contentDisp.match(/filename\*=UTF-8''([^;\n]+)/i) ||
+        contentDisp.match(/filename="?([^";\n]+)"?/i);
       const bytes = new Uint8Array(await fetchRes.arrayBuffer());
-      const urlName = decodeURIComponent(new URL(fetchRes.url).pathname.split("/").pop() || "autocad-plan");
+      const urlName = decodeURIComponent(
+        dispMatch?.[1]?.trim() ||
+          new URL(fetchRes.url).pathname.split("/").pop() ||
+          (targetUrl.toLowerCase().includes(".dwj") ? "floorplan.dwj" : "autocad-plan"),
+      );
       const headText = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 512));
       const isDxf = urlName.toLowerCase().endsWith(".dxf") || (headText.includes("SECTION") && headText.includes("HEADER"));
       const isSvg = urlName.toLowerCase().endsWith(".svg") || contentType.includes("svg") || headText.trimStart().startsWith("<svg");
       const isDwg = urlName.toLowerCase().endsWith(".dwg") || headText.startsWith("AC10");
-      const isDwj = urlName.toLowerCase().endsWith(".dwj");
+      const isDwj =
+        urlName.toLowerCase().endsWith(".dwj") ||
+        targetUrl.toLowerCase().includes(".dwj") ||
+        (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04);
 
       if (isDxf || isSvg) {
         return jsonResponse({
@@ -1122,12 +1133,15 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Base64 encode images / binary dwg / dwj for immediate browser inspection
+      // Base64 encode images / binary dwg / dwj cleanly in chunks for immediate browser inspection
       let bin = "";
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
       const b64 = btoa(bin);
       return jsonResponse({
-        file_name: urlName,
+        file_name: isDwj && !urlName.toLowerCase().endsWith(".dwj") ? `${urlName}.dwj` : urlName,
         mime_type: contentType,
         is_dxf: false,
         is_svg: false,

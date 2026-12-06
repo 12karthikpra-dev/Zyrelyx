@@ -243,7 +243,7 @@ export const Export: React.FC = () => {
               {state.editorItems.some((it) => it.referenceImageUrl) && (
                 <div className="flex flex-col gap-1.5">
                   <span className="font-slab text-[10px] uppercase tracking-[0.06em] text-app-muted">
-                    Selected Furniture References
+                    Selected Furniture References · Sourced from Third-Party Websites (For Reference Only)
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {state.editorItems
