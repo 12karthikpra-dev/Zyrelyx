@@ -145,9 +145,13 @@ export const LandingPage: React.FC = () => {
           )}
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 top-[5vh] z-20 px-4 text-center text-rf-ink">
-          <h1 className="sr-only">LAYR</h1>
-          <p className="font-display text-xl font-bold sm:text-3xl">Imagine It. Arrange It. Live It.</p>
+        <h1 className="sr-only">LAYR</h1>
+
+        {/* Tagline anchored directly below the white 3D LAYR name */}
+        <div className="pointer-events-none absolute top-[54vh] left-1/2 -translate-x-1/2 z-20 text-center px-4 w-full">
+          <p className="font-display text-base sm:text-xl font-bold tracking-[0.06em] text-white drop-shadow-[0_2px_6px_rgba(30,36,34,0.85)]">
+            Imagine It. Arrange It. Live It
+          </p>
         </div>
 
         {/* Bottom-centre (~10vh up): BEGIN Slab */}

@@ -1,5 +1,4 @@
 import type * as THREE from 'three';
-import { WORLD_PALETTE } from './toon';
 
 // 5x7 glyph grids: '#' = full block, 'g' = grooved (recessed 40% depth for maze-like look)
 const GLYPHS: Record<string, string[]> = {
@@ -73,12 +72,11 @@ export function createRoomFitTitleGroup(
   ramp: THREE.DataTexture,
   outlineMat: THREE.Material
 ): { group: THREE.Group; letterGroups: THREE.Group[]; disposables: Array<{ dispose: () => void }> } {
-  const frontMat = new three.MeshToonMaterial({
-    color: WORLD_PALETTE.cream,
-    gradientMap: ramp,
+  const frontMat = new three.MeshBasicMaterial({
+    color: 0xffffff,
   });
   const sideMat = new three.MeshToonMaterial({
-    color: WORLD_PALETTE.sage,
+    color: 0xeaf1ee,
     gradientMap: ramp,
   });
 

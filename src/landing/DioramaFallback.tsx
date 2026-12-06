@@ -61,8 +61,13 @@ return (
               viewMode="3d"
             />
           </div>
-          <div className="absolute bottom-8 font-slab text-2xl sm:text-3xl tracking-widest text-rf-cream drop-shadow-[0_2px_0_var(--rf-ink)] select-none">
-            LAYR
+          <div className="absolute bottom-7 flex flex-col items-center text-center select-none">
+            <span className="font-slab text-2xl sm:text-3xl tracking-widest text-white drop-shadow-[0_2px_0_var(--rf-ink)]">
+              LAYR
+            </span>
+            <span className="font-display text-xs sm:text-sm font-semibold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(30,36,34,0.85)] mt-0.5">
+              Imagine It. Arrange It. Live It
+            </span>
           </div>
         </div>
     </div>
