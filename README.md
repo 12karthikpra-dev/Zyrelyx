@@ -71,7 +71,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173/upload** for the room optimizer, or **http://localhost:5173/train** for the Google Drive dataset & YOLOv8 training studio.
+Open **https://zyrelyx-roomfit.netlify.app/** for the room optimizer, or **https://zyrelyx-roomfit.netlify.app/** for the Google Drive dataset & YOLOv8 training studio.
 
 ---
 
