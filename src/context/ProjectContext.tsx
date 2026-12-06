@@ -131,6 +131,7 @@ interface ProjectContextValue {
   rotateEditorItem: (id: string, deltaDeg: number) => void;
   deleteEditorItem: (id: string) => void;
   applyAISuggestion: (suggestionId: string) => void;
+  dismissAISuggestion: (suggestionId: string) => void;
   reoptimizeEditor: () => void;
   undo: () => void;
   redo: () => void;
@@ -514,8 +515,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         state.dimensions,
         state.openings,
         selectedMovement
-      ),
-    [selectedMovement, state.editorItems, state.dimensions, state.openings]
+      ).filter((s) => !state.appliedSuggestions.includes(`dismiss:${s.id}`)),
+    [selectedMovement, state.editorItems, state.dimensions, state.openings, state.appliedSuggestions]
   );
 
   const pushHistory = useCallback((prevItems: PlacedFurnitureItem[]) => {
@@ -1437,6 +1438,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     [aiSuggestions, pushHistory, showToast]
   );
 
+  const dismissAISuggestion = useCallback((suggestionId: string) => {
+    const marker = `dismiss:${suggestionId}`;
+    setState((prev) =>
+      prev.appliedSuggestions.includes(marker)
+        ? prev
+        : {
+            ...prev,
+            appliedSuggestions: [...prev.appliedSuggestions, marker],
+          }
+    );
+  }, []);
+
   const reoptimizeEditor = useCallback(() => {
     setState((prev) => {
       pushHistory(prev.editorItems);
@@ -1584,6 +1597,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     rotateEditorItem,
     deleteEditorItem,
     applyAISuggestion,
+    dismissAISuggestion,
     reoptimizeEditor,
     undo,
     redo,

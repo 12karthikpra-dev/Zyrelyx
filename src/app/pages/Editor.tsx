@@ -76,6 +76,7 @@ export const Editor: React.FC = () => {
     rotateEditorItem,
     deleteEditorItem,
     applyAISuggestion,
+    dismissAISuggestion,
     reoptimizeEditor,
     applyDesignRequirement,
     setThemeIntensity,
@@ -908,7 +909,7 @@ export const Editor: React.FC = () => {
                         <p className="font-body text-[11px] text-app-muted leading-snug">
                           {sug.description}
                         </p>
-                        <div className="pt-1">
+                        <div className="pt-1 flex items-center justify-between gap-2">
                           <Slab
                             variant="primary"
                             size="sm"
@@ -919,6 +920,17 @@ export const Editor: React.FC = () => {
                           >
                             Apply fix
                           </Slab>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              dismissAISuggestion(sug.id);
+                              setGhostSuggestion(null);
+                            }}
+                            aria-label={`Dismiss ${sug.title}`}
+                            className="font-mono text-[10px] text-app-muted hover:text-app-line underline cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
                         </div>
                       </div>
                     ))}

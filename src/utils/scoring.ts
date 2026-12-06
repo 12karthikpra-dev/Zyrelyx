@@ -179,108 +179,506 @@ export function computeLayoutMetrics(
   };
 }
 
+function isBoxInsideRoom(
+  box: BoundingBox,
+  dimensions: RoomDimensions,
+  wallPad = WALL_MARGIN_M
+): boolean {
+  return (
+    box.minX >= wallPad &&
+    box.minY >= wallPad &&
+    box.maxX <= dimensions.widthM - wallPad &&
+    box.maxY <= dimensions.lengthM - wallPad
+  );
+}
+
+function isCandidateCollisionFree(
+  candidate: PlacedFurnitureItem,
+  others: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  minGap = 0.06,
+  wallPad = WALL_MARGIN_M
+): boolean {
+  const box = getBoundingBox(candidate);
+  if (!isBoxInsideRoom(box, dimensions, wallPad)) return false;
+  return others.every((other) => boxesGap(box, getBoundingBox(other)) >= minGap);
+}
+
+function minDistanceToDoors(
+  box: BoundingBox,
+  doors: RoomOpening[],
+  dimensions: RoomDimensions
+): number {
+  let minDist = Infinity;
+  for (const door of doors) {
+    const dc = getOpeningCenter(door, dimensions);
+    const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
+    const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
+    minDist = Math.min(minDist, Math.hypot(dc.x - nx, dc.y - ny));
+  }
+  return minDist;
+}
+
+function isTallBlockingWindow(
+  item: PlacedFurnitureItem,
+  box: BoundingBox,
+  windows: RoomOpening[],
+  dimensions: RoomDimensions
+): RoomOpening | null {
+  const isTall =
+    item.category === 'Storage' || item.shape === 'shelf' || item.shape === 'wardrobe';
+  if (!isTall) return null;
+  for (const win of windows) {
+    const winCenter = win.offsetM + win.widthM / 2;
+    const halfEffective = (win.widthM * WINDOW_SPAN_FACTOR) / 2;
+    const spanMin = winCenter - halfEffective;
+    const spanMax = winCenter + halfEffective;
+
+    const nearWall =
+      (win.wall === 'left' && box.minX < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'right' && dimensions.widthM - box.maxX < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'top' && box.minY < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'bottom' && dimensions.lengthM - box.maxY < WINDOW_PROXIMITY_M);
+    const overlapsSpan =
+      win.wall === 'left' || win.wall === 'right'
+        ? box.maxY > spanMin && box.minY < spanMax
+        : box.maxX > spanMin && box.minX < spanMax;
+    if (nearWall && overlapsSpan) return win;
+  }
+  return null;
+}
+
+function formatImpactLabel(
+  before: LayoutMetrics,
+  after: LayoutMetrics,
+  preferredCategory: AISuggestion['category'],
+  fallbackLabel?: string
+): string | null {
+  const dMove = after.movement - before.movement;
+  const dLight = after.light - before.light;
+  const dSpace = after.space - before.space;
+  const dTotal = after.total - before.total;
+
+  if (preferredCategory === 'movement' && dMove > 0) return `+${dMove} Movement`;
+  if (preferredCategory === 'light' && dLight > 0) return `+${dLight} Light`;
+  if (preferredCategory === 'space' && dSpace > 0) return `+${dSpace} Space`;
+
+  const best = [
+    { delta: dMove, label: `+${dMove} Movement` },
+    { delta: dLight, label: `+${dLight} Light` },
+    { delta: dSpace, label: `+${dSpace} Space` },
+    { delta: dTotal, label: `+${dTotal} Score` },
+  ].sort((a, b) => b.delta - a.delta)[0];
+
+  if (best.delta > 0) return best.label;
+  return fallbackLabel ?? null;
+}
+
+function findBestPlacementCandidate(
+  item: PlacedFurnitureItem,
+  items: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  movement: DesignMovement | undefined,
+  options: {
+    anchorPoints?: Array<{ x: number; y: number; rotation?: number }>;
+    candidateRotations?: number[];
+    requireDoorClearance?: boolean;
+    requireWindowClear?: boolean;
+    minScoreDelta?: number;
+    preferCategory: AISuggestion['category'];
+  }
+): {
+  x: number;
+  y: number;
+  rotation: number;
+  after: LayoutMetrics;
+  before: LayoutMetrics;
+} | null {
+  const others = items.filter((it) => it.id !== item.id);
+  const doors = openings.filter((o) => o.kind === 'door');
+  const windows = openings.filter((o) => o.kind === 'window');
+  const before = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
+
+  const rotations = Array.from(
+    new Set(
+      options.candidateRotations ?? [
+        item.rotation,
+        (item.rotation + 90) % 360,
+        (item.rotation + 270) % 360,
+        0,
+        90,
+      ]
+    )
+  ).map((r) => ((r % 360) + 360) % 360);
+
+  const pts: Array<{ x: number; y: number; rotation?: number }> = [...(options.anchorPoints ?? [])];
+  // Structured coarse room grid + radial ring around current placement
+  const radii = [0.45, 0.75, 1.05, 1.4, 1.8];
+  for (const r of radii) {
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      pts.push({ x: item.x + Math.cos(ang) * r, y: item.y + Math.sin(ang) * r });
+    }
+  }
+  const cols = [0.16, 0.34, 0.5, 0.66, 0.84];
+  const rows = [0.16, 0.35, 0.55, 0.78, 0.86];
+  for (const cx of cols) {
+    for (const cy of rows) {
+      pts.push({ x: dimensions.widthM * cx, y: dimensions.lengthM * cy });
+    }
+  }
+
+  let best: {
+    x: number;
+    y: number;
+    rotation: number;
+    after: LayoutMetrics;
+    scoreObj: number;
+  } | null = null;
+
+  for (const pt of pts) {
+    const ptRots = pt.rotation !== undefined ? [pt.rotation, ...rotations] : rotations;
+    for (const rot of ptRots) {
+      const probe: PlacedFurnitureItem = {
+        ...item,
+        x: Number(pt.x.toFixed(2)),
+        y: Number(pt.y.toFixed(2)),
+        rotation: rot,
+      };
+      const box = getBoundingBox(probe);
+      if (!isCandidateCollisionFree(probe, others, dimensions, 0.08, WALL_MARGIN_M + 0.02)) {
+        continue;
+      }
+      if (
+        options.requireDoorClearance &&
+        doors.length > 0 &&
+        minDistanceToDoors(box, doors, dimensions) < DOOR_CLEARANCE_M + 0.05
+      ) {
+        continue;
+      }
+      if (options.requireWindowClear && isTallBlockingWindow(probe, box, windows, dimensions)) {
+        continue;
+      }
+
+      const nextItems = items.map((it) => (it.id === item.id ? probe : it));
+      const after = computeLayoutMetrics(nextItems, dimensions, openings, movement?.metricBias);
+      if (after.movement < before.movement && options.preferCategory === 'movement') continue;
+      if (after.light < before.light && options.preferCategory === 'light') continue;
+
+      const dTotal = after.total - before.total;
+      const moveDist = Math.hypot(probe.x - item.x, probe.y - item.y);
+      const minDelta = options.minScoreDelta ?? 1;
+      if (dTotal < minDelta) continue;
+
+      // Prefer maximum overall score improvement, breaking ties by smaller move distance
+      const objective =
+        after.total * 10 +
+        (options.preferCategory === 'movement'
+          ? after.movement * 2
+          : options.preferCategory === 'light'
+          ? after.light * 2
+          : after.space * 2) -
+        moveDist * 1.4 -
+        (rot !== item.rotation ? 0.5 : 0);
+
+      if (!best || objective > best.scoreObj) {
+        best = { x: probe.x, y: probe.y, rotation: rot, after, scoreObj: objective };
+      }
+    }
+  }
+
+  return best ? { x: best.x, y: best.y, rotation: best.rotation, after: best.after, before } : null;
+}
+
+function validateProposedSuggestion(
+  sug: AISuggestion,
+  items: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  movement: DesignMovement | undefined,
+  options?: { allowZeroDelta?: boolean; fallbackLabel?: string }
+): AISuggestion | null {
+  const target = items.find((it) => it.id === sug.targetItemId);
+  if (!target) return null;
+  const others = items.filter((it) => it.id !== target.id);
+  const probe: PlacedFurnitureItem = {
+    ...target,
+    x: Number(sug.proposedX.toFixed(2)),
+    y: Number(sug.proposedY.toFixed(2)),
+    rotation: ((sug.proposedRotation % 360) + 360) % 360,
+  };
+  if (!isCandidateCollisionFree(probe, others, dimensions, 0.04, WALL_MARGIN_M)) return null;
+
+  const before = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
+  const after = computeLayoutMetrics(
+    items.map((it) => (it.id === target.id ? probe : it)),
+    dimensions,
+    openings,
+    movement?.metricBias
+  );
+
+  // Reject any suggestion that regresses the room's score or introduces crowding near doors
+  if (after.total < before.total || after.movement < before.movement - 1) return null;
+  if (!options?.allowZeroDelta && after.total <= before.total) return null;
+
+  const impactLabel = formatImpactLabel(before, after, sug.category, options?.fallbackLabel);
+  if (!impactLabel) return null;
+  return { ...sug, proposedX: probe.x, proposedY: probe.y, proposedRotation: probe.rotation, impactLabel };
+}
+
 export function generateAISuggestions(
   items: PlacedFurnitureItem[],
   dimensions: RoomDimensions,
   openings: RoomOpening[],
   movement?: DesignMovement
 ): AISuggestion[] {
+  if (items.length === 0) return [];
   const suggestions: AISuggestion[] = [];
-  if (movement) {
-    const styleSug = generateStyleSpecificSuggestion(items, dimensions, openings, movement);
-    if (styleSug) suggestions.push(styleSug);
-  }
+  const suggestedItemIds = new Set<string>();
   const doors = openings.filter((o) => o.kind === 'door');
   const windows = openings.filter((o) => o.kind === 'window');
+  const baseMetrics = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
 
-  // Check door swing clearance
-  for (const door of doors) {
-    const dc = getOpeningCenter(door, dimensions);
-    for (const item of items) {
-      const box = getBoundingBox(item);
-      const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
-      const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
-      const dist = Math.hypot(dc.x - nx, dc.y - ny);
-      if (dist < DOOR_SWING_RADIUS_M + 0.15) {
-        const pushY = door.wall === 'bottom' ? Math.max(0.6, item.y - 0.55) : Math.min(dimensions.lengthM - 0.6, item.y + 0.55);
+  // 1. Resolve true item-to-item overlaps or severe crowding
+  const boxes = items.map((item) => ({ item, box: getBoundingBox(item) }));
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const gap = boxesGap(a.box, b.box);
+      const isNightstandAndBed =
+        (a.item.name.toLowerCase().includes('nightstand') && b.item.shape === 'bed') ||
+        (b.item.name.toLowerCase().includes('nightstand') && a.item.shape === 'bed');
+      if (gap >= (isNightstandAndBed ? 0 : 0.06)) continue;
+
+      // Move the smaller/lighter piece rather than displacing the primary bed/sofa when overlapping
+      const aArea = a.item.widthM * a.item.depthM;
+      const bArea = b.item.widthM * b.item.depthM;
+      const mover = aArea <= bArea ? a.item : b.item;
+      const anchor = mover.id === a.item.id ? b.item : a.item;
+      if (suggestedItemIds.has(mover.id)) continue;
+
+      const best = findBestPlacementCandidate(mover, items, dimensions, openings, movement, {
+        requireDoorClearance: true,
+        minScoreDelta: 1,
+        preferCategory: 'movement',
+      });
+      if (best) {
+        const label = formatImpactLabel(best.before, best.after, 'movement', '+6 Movement')!;
         suggestions.push({
-          id: `sug-door-${item.id}`,
-          title: `Clear ${item.name} from door swing`,
-          description: `Move ${item.name} beyond the 85 cm entry swing arc to improve circulation.`,
-          targetItemId: item.id,
-          proposedX: Number(item.x.toFixed(2)),
-          proposedY: Number(pushY.toFixed(2)),
-          proposedRotation: item.rotation,
-          impactLabel: '+8 Movement',
+          id: `sug-overlap-${mover.id}`,
+          title: `Separate ${mover.name} from ${anchor.name}`,
+          description: `Eliminate overlap around ${anchor.name} to open a clean walkthrough clearance.`,
+          targetItemId: mover.id,
+          proposedX: best.x,
+          proposedY: best.y,
+          proposedRotation: best.rotation,
+          impactLabel: label,
           category: 'movement',
         });
+        suggestedItemIds.add(mover.id);
+      }
+    }
+  }
+
+  // 2. Door swing clearance across all 4 walls (only when a verified collision-free better spot exists)
+  if (doors.length > 0) {
+    for (const item of items) {
+      if (suggestedItemIds.has(item.id)) continue;
+      const box = getBoundingBox(item);
+      const dist = minDistanceToDoors(box, doors, dimensions);
+      if (dist < DOOR_SWING_RADIUS_M + 0.08) {
+        const anchorPoints: Array<{ x: number; y: number }> = [];
+        for (const door of doors) {
+          const dc = getOpeningCenter(door, dimensions);
+          const inset = DOOR_CLEARANCE_M + 0.35;
+          if (door.wall === 'bottom') {
+            anchorPoints.push({ x: item.x, y: dc.y - inset - box.effD / 2 });
+            anchorPoints.push({ x: dc.x < dimensions.widthM / 2 ? dc.x + 1.2 + box.effW / 2 : dc.x - 1.2 - box.effW / 2, y: item.y });
+          } else if (door.wall === 'top') {
+            anchorPoints.push({ x: item.x, y: inset + box.effD / 2 });
+            anchorPoints.push({ x: dc.x < dimensions.widthM / 2 ? dc.x + 1.2 + box.effW / 2 : dc.x - 1.2 - box.effW / 2, y: item.y });
+          } else if (door.wall === 'left') {
+            anchorPoints.push({ x: inset + box.effW / 2, y: item.y });
+            anchorPoints.push({ x: item.x, y: dc.y < dimensions.lengthM / 2 ? dc.y + 1.2 + box.effD / 2 : dc.y - 1.2 - box.effD / 2 });
+          } else {
+            anchorPoints.push({ x: dimensions.widthM - inset - box.effW / 2, y: item.y });
+            anchorPoints.push({ x: item.x, y: dc.y < dimensions.lengthM / 2 ? dc.y + 1.2 + box.effD / 2 : dc.y - 1.2 - box.effD / 2 });
+          }
+        }
+        const best = findBestPlacementCandidate(item, items, dimensions, openings, movement, {
+          anchorPoints,
+          requireDoorClearance: true,
+          minScoreDelta: 1,
+          preferCategory: 'movement',
+        });
+        if (best) {
+          const label = formatImpactLabel(best.before, best.after, 'movement', '+5 Movement')!;
+          suggestions.push({
+            id: `sug-door-${item.id}`,
+            title: `Clear ${item.name} from entry arc`,
+            description: `Reposition ${item.name} outside the 85 cm doorway swing while keeping neighboring pieces clear.`,
+            targetItemId: item.id,
+            proposedX: best.x,
+            proposedY: best.y,
+            proposedRotation: best.rotation,
+            impactLabel: label,
+            category: 'movement',
+          });
+          suggestedItemIds.add(item.id);
+          break;
+        }
+      }
+    }
+  }
+
+  // 3. Tall storage glazing blockage across all 4 walls
+  for (const item of items) {
+    if (suggestedItemIds.has(item.id)) continue;
+    const blockingWin = isTallBlockingWindow(item, getBoundingBox(item), windows, dimensions);
+    if (!blockingWin) continue;
+    const best = findBestPlacementCandidate(item, items, dimensions, openings, movement, {
+      requireDoorClearance: true,
+      requireWindowClear: true,
+      minScoreDelta: 1,
+      preferCategory: 'light',
+    });
+    if (best) {
+      const label = formatImpactLabel(best.before, best.after, 'light', '+6 Light')!;
+      suggestions.push({
+        id: `sug-light-${item.id}`,
+        title: `Shift ${item.name} off ${blockingWin.label ?? 'window'} wall`,
+        description: `Moving tall storage clear of glazing maximizes natural daylight across the room.`,
+        targetItemId: item.id,
+        proposedX: best.x,
+        proposedY: best.y,
+        proposedRotation: best.rotation,
+        impactLabel: label,
+        category: 'light',
+      });
+      suggestedItemIds.add(item.id);
+    }
+  }
+
+  // 4. Functional Interior Pairing: center Coffee Table cleanly in front of Sofa
+  const sofa = items.find((i) => i.shape === 'sofa');
+  const coffee = items.find((i) => i.shape === 'coffee-table');
+  if (sofa && coffee && !suggestedItemIds.has(coffee.id)) {
+    const sofaBox = getBoundingBox(sofa);
+    const rad = (sofa.rotation * Math.PI) / 180;
+    const forwardDist = sofaBox.effD / 2 + coffee.depthM / 2 + 0.42;
+    const targetX = sofa.x - Math.sin(rad) * forwardDist;
+    const targetY = sofa.y + Math.cos(rad) * forwardDist;
+    const distOff = Math.hypot(coffee.x - targetX, coffee.y - targetY);
+    if (distOff > 0.55) {
+      const pairSug = validateProposedSuggestion(
+        {
+          id: `sug-pair-coffee-${coffee.id}`,
+          title: `Align ${coffee.name} with ${sofa.name}`,
+          description: `Center the coffee table 42 cm in front of the sofa for natural reach and cleaner flow.`,
+          targetItemId: coffee.id,
+          proposedX: targetX,
+          proposedY: targetY,
+          proposedRotation: sofa.rotation % 180,
+          impactLabel: '+3 Flow',
+          category: 'space',
+        },
+        items,
+        dimensions,
+        openings,
+        movement,
+        { allowZeroDelta: true, fallbackLabel: '+Align' }
+      );
+      if (pairSug) {
+        suggestions.push(pairSug);
+        suggestedItemIds.add(coffee.id);
+      }
+    }
+  }
+
+  // 5. Verified Style-Specific Suggestion (symmetry / daylight plant / loft / calm alignment)
+  if (movement) {
+    const rawStyleSug = generateStyleSpecificSuggestion(items, dimensions, openings, movement);
+    if (rawStyleSug && !suggestedItemIds.has(rawStyleSug.targetItemId)) {
+      const verifiedStyle = validateProposedSuggestion(
+        rawStyleSug,
+        items,
+        dimensions,
+        openings,
+        movement,
+        { allowZeroDelta: true, fallbackLabel: rawStyleSug.impactLabel }
+      );
+      if (verifiedStyle) {
+        suggestions.push(verifiedStyle);
+        suggestedItemIds.add(verifiedStyle.targetItemId);
+      }
+    }
+  }
+
+  // 6. Perimeter wall margin check (only if score genuinely improves)
+  for (const item of items) {
+    if (suggestedItemIds.has(item.id)) continue;
+    const box = getBoundingBox(item);
+    if (!isBoxInsideRoom(box, dimensions, WALL_MARGIN_M)) {
+      const nx = Math.max(box.effW / 2 + 0.14, Math.min(dimensions.widthM - box.effW / 2 - 0.14, item.x));
+      const ny = Math.max(box.effD / 2 + 0.14, Math.min(dimensions.lengthM - box.effD / 2 - 0.14, item.y));
+      const marginSug = validateProposedSuggestion(
+        {
+          id: `sug-margin-${item.id}`,
+          title: `Give ${item.name} perimeter clearance`,
+          description: `Pull ${item.name} slightly inside walls so trim and doors operate freely.`,
+          targetItemId: item.id,
+          proposedX: nx,
+          proposedY: ny,
+          proposedRotation: item.rotation,
+          impactLabel: '+4 Space',
+          category: 'space',
+        },
+        items,
+        dimensions,
+        openings,
+        movement,
+        { allowZeroDelta: false }
+      );
+      if (marginSug) {
+        suggestions.push(marginSug);
+        suggestedItemIds.add(item.id);
         break;
       }
     }
   }
 
-  // Check tall storage near windows
-  for (const win of windows) {
-    for (const item of items) {
-      if (item.category !== 'Storage' && item.shape !== 'shelf') continue;
-      const box = getBoundingBox(item);
-      const nearLeft = win.wall === 'left' && box.minX < WINDOW_PROXIMITY_M;
-      const nearTop = win.wall === 'top' && box.minY < WINDOW_PROXIMITY_M;
-      if (nearLeft || nearTop) {
-        suggestions.push({
-          id: `sug-light-${item.id}`,
-          title: `Shift ${item.name} away from glazing`,
-          description: `Relocating tall storage off the ${win.label ?? 'window'} wall restores natural daylight.`,
-          targetItemId: item.id,
-          proposedX: Number(Math.min(dimensions.widthM - 0.5, item.x + 0.75).toFixed(2)),
-          proposedY: Number(Math.min(dimensions.lengthM - 0.5, item.y + 0.45).toFixed(2)),
-          proposedRotation: item.rotation,
-          impactLabel: '+10 Light',
-          category: 'light',
-        });
-      }
-    }
-  }
-
-  // Check chair angle for conversation
-  const chair = items.find((i) => i.shape === 'chair' && i.rotation % 15 === 0 && i.rotation === 0);
-  if (chair) {
-    suggestions.push({
-      id: `sug-angle-${chair.id}`,
-      title: `Angle ${chair.name} 30° inward`,
-      description: 'Angling accent seating creates a warmer conversational triangle.',
-      targetItemId: chair.id,
-      proposedX: chair.x,
-      proposedY: chair.y,
-      proposedRotation: 30,
-      impactLabel: '+3 Flow',
-      category: 'space',
-    });
-  }
-
-  // Check wall margin hugging
-  for (const item of items) {
-    const box = getBoundingBox(item);
-    if (
-      box.minX < WALL_MARGIN_M ||
-      box.minY < WALL_MARGIN_M ||
-      dimensions.widthM - box.maxX < WALL_MARGIN_M ||
-      dimensions.lengthM - box.maxY < WALL_MARGIN_M
-    ) {
-      const nx = Math.max(box.effW / 2 + 0.14, Math.min(dimensions.widthM - box.effW / 2 - 0.14, item.x));
-      const ny = Math.max(box.effD / 2 + 0.14, Math.min(dimensions.lengthM - box.effD / 2 - 0.14, item.y));
-      suggestions.push({
-        id: `sug-margin-${item.id}`,
-        title: `Give ${item.name} wall breathing room`,
-        description: 'Pull piece at least 14 cm off the wall perimeter to avoid shadow pinching.',
-        targetItemId: item.id,
-        proposedX: Number(nx.toFixed(2)),
-        proposedY: Number(ny.toFixed(2)),
-        proposedRotation: item.rotation,
-        impactLabel: '+6 Space',
-        category: 'space',
-      });
-      break;
+  // If organic style has a stiff 0° accent chair (only when score doesn't drop and organicAngleDeg > 0)
+  if (
+    suggestions.length < 2 &&
+    (movement?.spatialProfile.organicAngleDeg ?? 0) > 0 &&
+    baseMetrics.total < 96
+  ) {
+    const chair = items.find(
+      (i) => i.shape === 'chair' && i.rotation === 0 && !suggestedItemIds.has(i.id)
+    );
+    if (chair) {
+      const targetAngle = movement!.spatialProfile.organicAngleDeg;
+      const chairSug = validateProposedSuggestion(
+        {
+          id: `sug-angle-${chair.id}`,
+          title: `Angle ${chair.name} ${targetAngle}° inward`,
+          description: `Opening the accent chair toward the center softens circulation for ${movement!.name}.`,
+          targetItemId: chair.id,
+          proposedX: chair.x,
+          proposedY: chair.y,
+          proposedRotation: targetAngle,
+          impactLabel: `+${Math.max(1, targetAngle >= 15 ? 2 : 1)} Flow`,
+          category: 'space',
+        },
+        items,
+        dimensions,
+        openings,
+        movement,
+        { allowZeroDelta: true, fallbackLabel: `+${movement!.name}` }
+      );
+      if (chairSug) suggestions.push(chairSug);
     }
   }
 
@@ -330,27 +728,30 @@ export function reoptimizeItems(
       for (const win of windows) {
         if (win.wall === 'left' && next.x - box.effW / 2 < WINDOW_PROXIMITY_M + 0.1) {
           next.x = Math.min(maxX, WINDOW_PROXIMITY_M + box.effW / 2 + 0.2);
-        }
-        if (win.wall === 'top' && next.y - box.effD / 2 < WINDOW_PROXIMITY_M + 0.1) {
+        } else if (win.wall === 'right' && dimensions.widthM - (next.x + box.effW / 2) < WINDOW_PROXIMITY_M + 0.1) {
+          next.x = Math.max(minX, dimensions.widthM - WINDOW_PROXIMITY_M - box.effW / 2 - 0.2);
+        } else if (win.wall === 'top' && next.y - box.effD / 2 < WINDOW_PROXIMITY_M + 0.1) {
           next.y = Math.min(maxY, WINDOW_PROXIMITY_M + box.effD / 2 + 0.2);
+        } else if (win.wall === 'bottom' && dimensions.lengthM - (next.y + box.effD / 2) < WINDOW_PROXIMITY_M + 0.1) {
+          next.y = Math.max(minY, dimensions.lengthM - WINDOW_PROXIMITY_M - box.effD / 2 - 0.2);
         }
       }
     }
 
-    // Separate overlapping furniture pieces gently
+    // Separate overlapping furniture pieces gently using rotated effective bounds
     let attempts = 0;
     while (
-      attempts < 18 &&
-      adjusted.some(
-        (other) =>
-          Math.abs(next.x - other.x) < (next.widthM + other.widthM) / 2 + 0.14 &&
-          Math.abs(next.y - other.y) < (next.depthM + other.depthM) / 2 + 0.14
-      )
+      attempts < 24 &&
+      adjusted.some((other) => {
+        const otherBox = getBoundingBox(other);
+        const nextBox = getBoundingBox(next);
+        return boxesGap(nextBox, otherBox) < 0.12;
+      })
     ) {
       attempts++;
       const theta = attempts * 0.9;
-      next.x = Math.min(maxX, Math.max(minX, next.x + Math.cos(theta) * (0.32 + attempts * 0.12)));
-      next.y = Math.min(maxY, Math.max(minY, next.y + Math.sin(theta) * (0.32 + attempts * 0.12)));
+      next.x = Math.min(maxX, Math.max(minX, next.x + Math.cos(theta) * (0.3 + attempts * 0.12)));
+      next.y = Math.min(maxY, Math.max(minY, next.y + Math.sin(theta) * (0.3 + attempts * 0.12)));
     }
 
     adjusted.push({
