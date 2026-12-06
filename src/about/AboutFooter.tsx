@@ -30,7 +30,7 @@ export const AboutFooter: React.FC = () => {
       {/* Large wordmark bottom-left (sans + Caveat script word) */}
       <div className="mt-14 flex items-baseline gap-2 select-none">
         <span className="font-grotesk font-light text-4xl sm:text-6xl tracking-tight text-rf-ink">
-          RoomFit
+          LAYR
         </span>
         <span className="font-hand text-4xl sm:text-6xl text-rf-ink">
           Studio

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { RoomCanvas } from '../components/RoomCanvas';
 import { SAMPLE_PRESETS, buildPresetLayouts } from '../data/presets';
 import type { DesignMovement } from '../types/roomfit';
@@ -29,28 +29,18 @@ export const DioramaFallback: React.FC<{
   movement: DesignMovement;
   dollying?: boolean;
 }> = ({ movement, dollying = false }) => {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  return (
+return (
     <div
       className={`w-full h-full flex items-center justify-center transition-transform duration-700 ease-rf-in-out ${
         dollying ? 'scale-110 -rotate-6' : 'scale-100 rotate-0'
       }`}
     >
-      {!imgFailed ? (
-        <img
-          src="/backdrops/world.webp"
-          alt="RoomFit AI floating miniature room planet"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-contain pointer-events-none select-none"
-        />
-      ) : (
         <div className="relative w-[min(86vw,540px)] aspect-square flex items-center justify-center">
           {/* Procedural Abeto-palette island SVG fallback */}
           <svg
             viewBox="0 0 400 400"
             className="w-full h-full"
-            aria-label="RoomFit AI miniature room planet"
+            aria-label="LAYR miniature room planet"
           >
             <circle cx="200" cy="210" r="152" fill="var(--rf-sage)" stroke="var(--rf-ink)" strokeWidth="4" />
             <ellipse cx="200" cy="185" rx="146" ry="126" fill="var(--rf-leaf)" stroke="var(--rf-ink)" strokeWidth="4" />
@@ -72,10 +62,9 @@ export const DioramaFallback: React.FC<{
             />
           </div>
           <div className="absolute bottom-8 font-slab text-2xl sm:text-3xl tracking-widest text-rf-cream drop-shadow-[0_2px_0_var(--rf-ink)] select-none">
-            ROOM / FIT
+            LAYR
           </div>
         </div>
-      )}
     </div>
   );
 };

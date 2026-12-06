@@ -11,7 +11,7 @@ function submitFeedback(payload: {
 }) {
   // TODO: Replace with a real feedback endpoint when backend is added.
   if (payload.email && payload.message) {
-    const subject = encodeURIComponent(`RoomFit Note (${payload.roomType})`);
+    const subject = encodeURIComponent(`LAYR Note (${payload.roomType})`);
     const body = encodeURIComponent(
       `Name: ${payload.name || 'Anonymous'}\nRoom type: ${payload.roomType}\n\n${payload.message}`
     );

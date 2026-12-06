@@ -111,7 +111,7 @@ export const Rail: React.FC = () => {
             </span>
             {expanded && (
               <span className="font-display text-[15px] font-bold tracking-tight whitespace-nowrap text-app-line">
-                RoomFit
+                LAYR
               </span>
             )}
           </Link>
@@ -314,7 +314,7 @@ export const Rail: React.FC = () => {
           className={`flex items-center ${
             expanded ? 'gap-2 px-2.5' : 'justify-center px-1'
           } py-1.5 rounded-[8px] transition-colors hover:bg-rf-white/50 text-app-line`}
-          title="About RoomFit"
+          title="About LAYR"
         >
           <DashboardIcon name="about" size={16} />
           {expanded && <span className="font-mono text-[11px] truncate">About</span>}

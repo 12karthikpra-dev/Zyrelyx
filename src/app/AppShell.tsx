@@ -41,7 +41,7 @@ const MobileOverlayMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
     >
       <div className="flex items-center justify-between">
         <span className="font-slab text-[13px] font-bold uppercase tracking-[0.08em]">
-          RoomFit Studio
+          LAYR Studio
         </span>
         <Slab variant="secondary" size="sm" onClick={onClose}>
           Close ×

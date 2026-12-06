@@ -79,7 +79,7 @@ export const TeamBand: React.FC = () => {
           {groupImgOk ? (
             <img
               src={GROUP_PHOTO}
-              alt="RoomFit AI team group"
+              alt="LAYR team group"
               loading="lazy"
               onError={() => setGroupImgOk(false)}
               className="max-h-full object-contain"
