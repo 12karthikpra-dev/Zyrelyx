@@ -24,42 +24,6 @@ const GLYPHS: Record<string, string[]> = {
     '#g..#',
     '.###.',
   ],
-  M: [
-    '#...#',
-    '##.##',
-    '#g#g#',
-    '#.#.#',
-    '#...#',
-    '#...#',
-    '#...#',
-  ],
-  F: [
-    '#####',
-    '#g...',
-    '#....',
-    '####.',
-    '#g...',
-    '#....',
-    '#....',
-  ],
-  I: [
-    '.###.',
-    '..#..',
-    '..g..',
-    '..#..',
-    '..#..',
-    '..g..',
-    '.###.',
-  ],
-  T: [
-    '#####',
-    '..g..',
-    '..#..',
-    '..#..',
-    '..g..',
-    '..#..',
-    '..#..',
-  ],
 };
 
 function buildGlyphMesh(
@@ -118,10 +82,9 @@ export function createRoomFitTitleGroup(
     gradientMap: ramp,
   });
 
-  const cellSize = 0.14;
+  const cellSize = 0.18;
   const depth = cellSize * 0.92;
-  const letterSpacing = cellSize * 5.9;
-  const rowSpacing = cellSize * 8.2;
+  const letterSpacing = cellSize * 6.0;
 
   const root = new three.Group();
   const letterGroups: THREE.Group[] = [];
@@ -136,7 +99,7 @@ export function createRoomFitTitleGroup(
       const scaleJitter = 1 + ((colIdx % 3) - 1) * 0.015;
       lg.position.set(
         colIdx * letterSpacing - rowWidth / 2,
-        rowIdx === 0 ? rowSpacing * 0.55 : -rowSpacing * 0.45,
+        0,
         0
       );
       lg.rotation.z = tilt;

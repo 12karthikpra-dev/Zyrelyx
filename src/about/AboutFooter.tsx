@@ -22,18 +22,18 @@ export const AboutFooter: React.FC = () => {
         {/* Friendly quote */}
         <div className="col-span-2 md:col-span-6 md:text-right space-y-2">
           <p className="text-[12px] opacity-85 max-w-sm md:ml-auto leading-relaxed">
-            “A great room isn&apos;t filled—it&apos;s balanced.” Crafted to bring light, proportion, and twenty eras of design to every floor plan.
+            “A great room isn&apos;t filled—it&apos;s balanced.” Crafted to bring light, proportion, and seventeen eras of design to every floor plan.
           </p>
         </div>
       </div>
 
       {/* Large wordmark bottom-left (sans + Caveat script word) */}
-      <div className="mt-14 flex items-baseline gap-2 select-none">
+      <div className="mt-14 flex flex-wrap items-baseline gap-3 select-none">
         <span className="font-grotesk font-light text-4xl sm:text-6xl tracking-tight text-rf-ink">
           LAYR
         </span>
-        <span className="font-hand text-4xl sm:text-6xl text-rf-ink">
-          Studio
+        <span className="font-hand text-3xl sm:text-5xl text-rf-ink">
+          Imagine It. Arrange It. Live It
         </span>
       </div>
     </footer>

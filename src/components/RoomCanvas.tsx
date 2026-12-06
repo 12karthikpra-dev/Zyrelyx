@@ -34,7 +34,7 @@ interface RoomCanvasProps {
 const VIEW_W = 760;
 const VIEW_H = 520;
 const SQRT1_2 = Math.SQRT1_2;
-const ISO_Y_SCALE = 0.58;
+const ISO_Y_SCALE = 0.62;
 
 function shadeHex(hex: string, factor: number): string {
   const clean = hex.replace('#', '');
@@ -105,13 +105,20 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     moved: boolean;
   } | null>(null);
 
+  const wallH = Math.min(2.2, dimensions.heightM * 0.78);
+
   const pxPerM = useMemo(() => {
-    const maxSpan = Math.max(dimensions.widthM, dimensions.lengthM, 3.2);
-    return viewMode === '3d' ? Math.min(78, 330 / maxSpan) : Math.min(92, 390 / maxSpan);
-  }, [dimensions.widthM, dimensions.lengthM, viewMode]);
+    if (viewMode === '2d') {
+      const maxSpan = Math.max(dimensions.widthM, dimensions.lengthM, 3.2);
+      return Math.min(96, 400 / maxSpan);
+    }
+    const isoSpanW = (dimensions.widthM + dimensions.lengthM) * SQRT1_2;
+    const isoSpanH = isoSpanW * ISO_Y_SCALE + wallH * 0.92;
+    return Math.min(118, (VIEW_W - 56) / Math.max(3.2, isoSpanW), (VIEW_H - 40) / Math.max(3.2, isoSpanH));
+  }, [dimensions.widthM, dimensions.lengthM, viewMode, wallH]);
 
   const originX = VIEW_W / 2;
-  const originY = viewMode === '3d' ? 305 : VIEW_H / 2;
+  const originY = viewMode === '3d' ? VIEW_H / 2 + wallH * 0.42 * pxPerM : VIEW_H / 2;
 
   const project = useMemo(() => {
     const halfW = dimensions.widthM / 2;
@@ -204,7 +211,6 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
   ];
   const floorPoly = floorPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
-  const wallH = Math.min(2.6, dimensions.heightM * 0.85);
   const backLeftWall = [
     project(0, 0, 0),
     project(0, dimensions.lengthM, 0),
@@ -290,9 +296,9 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
           key={key}
           points={poly}
           fill={isGhost ? 'none' : fillColor}
-          fillOpacity={isGhost ? 0 : Math.min(0.88, fillOpacity + 0.58)}
+          fillOpacity={isGhost ? 0 : Math.min(0.97, fillOpacity + 0.72)}
           stroke={movement.palette.ink}
-          strokeWidth={isGhost ? 1.4 : 1.15}
+          strokeWidth={isGhost ? 1.4 : 1.35}
           strokeDasharray={isGhost ? '5 4' : undefined}
         />
       );
@@ -302,9 +308,9 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     const topPts = worldCorners.map((wc) => project(wc.x, wc.y, z1));
     const topPoly = topPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
-    // Solid architectural shading so front forms cleanly occlude rear edges
-    const sideOp = isGhost ? 0 : Math.min(0.95, 0.72 + fillOpacity * 0.5);
-    const topOp = isGhost ? 0 : Math.min(0.98, 0.8 + fillOpacity * 0.45);
+    // Rich opaque architectural shading so furniture finishes match exact photo colors clearly in 3D
+    const sideOp = isGhost ? 0 : Math.min(0.98, 0.9 + fillOpacity * 0.2);
+    const topOp = isGhost ? 0 : Math.min(0.99, 0.94 + fillOpacity * 0.15);
     const sideFaces: React.ReactNode[] = [];
     for (let i = 0; i < 4; i++) {
       const next = (i + 1) % 4;
@@ -432,8 +438,16 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     };
 
     const parts: React.ReactNode[] = [];
-    const fillOp = 0.24;
-    const pal = item.customColors ? { ...movement.palette, ...item.customColors } : movement.palette;
+    const fillOp = 0.86;
+    const pal = item.customColors
+      ? {
+          ...movement.palette,
+          primary: item.customColors.primary,
+          secondary: item.customColors.secondary,
+          accent: item.customColors.accent,
+          wood: item.customColors.wood,
+        }
+      : movement.palette;
     const vtag = (item.variantTag ?? '').toLowerCase();
 
     const drawCircleCylinder = (
@@ -445,9 +459,9 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
       z1: number,
       fillHex: string,
       subKey: string,
-      op = 0.45,
+      op = 0.94,
     ) => {
-      const segs = 12;
+      const segs = 18;
       const pts: Array<[number, number, number]> = [];
       for (let i = 0; i < segs; i++) {
         const a = (i * Math.PI * 2) / segs;
@@ -459,11 +473,24 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
           const a = (i * Math.PI * 2) / segs;
           lowPts.push([ox + Math.cos(a) * radW, oy + Math.sin(a) * radD, z0]);
         }
-        parts.push(drawPoly(lowPts, shadeHex(fillHex, 0.85), op, 1.0, `${subKey}-low`));
-        parts.push(drawSeg([ox - radW, oy, z0], [ox - radW, oy, z1], 1.1, `${subKey}-eL`, 0.8));
-        parts.push(drawSeg([ox + radW, oy, z0], [ox + radW, oy, z1], 1.1, `${subKey}-eR`, 0.8));
+        parts.push(drawPoly(lowPts, shadeHex(fillHex, 0.82), Math.max(0.9, op), 1.15, `${subKey}-low`));
+        for (let i = 0; i < segs; i++) {
+          const next = (i + 1) % segs;
+          const aMid = ((i + 0.5) * Math.PI * 2) / segs;
+          if (Math.cos(aMid) + Math.sin(aMid) > -0.15) {
+            parts.push(
+              drawPoly(
+                [lowPts[i], lowPts[next], pts[next], pts[i]],
+                shadeHex(fillHex, 0.86),
+                Math.max(0.92, op),
+                0.7,
+                `${subKey}-rim-${i}`,
+              ),
+            );
+          }
+        }
       }
-      parts.push(drawPoly(pts, fillHex, op + 0.12, 1.2, `${subKey}-top`));
+      parts.push(drawPoly(pts, fillHex, Math.max(0.95, op), 1.35, `${subKey}-top`));
     };
 
     if (item.shape === 'sofa') {
@@ -485,6 +512,20 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
             parts.push(renderPart(cx, cy, w * fx, -d * 0.34, w * 0.22, d * 0.11, h * 0.46, h * 0.96, rotDeg, shadeHex(color, 1.08), `${key}-bc-${i}`, false, fillOp + 0.1));
           });
           parts.push(renderPart(cx, cy, w * 0.3, d * 0.34, w * 0.28, d * 0.14, h * 0.48, h * 0.68, rotDeg - 12, pal.accent, `${key}-pillowC`, false, 0.36));
+        }
+      } else if (isCurved) {
+        // True crescent curved sofa silhouette (angled arc segments instead of straight box)
+        drawCircleCylinder(-w * 0.36, -d * 0.12, w * 0.14, d * 0.3, 0.06, h * 0.68, color, `${key}-crv-armL`, 0.96);
+        drawCircleCylinder(w * 0.36, -d * 0.12, w * 0.14, d * 0.3, 0.06, h * 0.68, color, `${key}-crv-armR`, 0.96);
+        [-0.3, -0.1, 0.1, 0.3].forEach((fx, i) => {
+          const arcY = (1 - Math.abs(fx) * 2.2) * d * 0.16;
+          const segAngle = fx * -26;
+          parts.push(renderPart(cx, cy, w * fx, arcY, w * 0.23, d * 0.62, 0.08, h * 0.48, rotDeg + segAngle, color, `${key}-crv-sc-${i}`, isGhost, 0.95));
+          parts.push(renderPart(cx, cy, w * fx * 1.04, arcY - d * 0.27, w * 0.24, d * 0.16, h * 0.24, h * 0.94, rotDeg + segAngle, shadeHex(color, 0.94), `${key}-crv-bc-${i}`, isGhost, 0.96));
+        });
+        if (!isGhost) {
+          parts.push(renderPart(cx, cy, -w * 0.22, 0.04, 0.3, 0.14, h * 0.48, h * 0.74, rotDeg - 18, pal.accent, `${key}-crv-pilL`, false, 0.95));
+          parts.push(renderPart(cx, cy, w * 0.22, 0.04, 0.3, 0.14, h * 0.48, h * 0.74, rotDeg + 18, pal.secondary, `${key}-crv-pilR`, false, 0.95));
         }
       } else {
         // 4 short wooden feet + lower plinth rail
@@ -624,85 +665,130 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
         parts.push(renderPart(cx, cy, px, -d * 0.25, w * 0.34, d * 0.15, h * 0.46, h * 0.57, rotDeg, pal.surface, `${key}-pil-${pi}`, isGhost, 0.68));
       });
     } else if (item.shape === 'nightstand') {
-      const legH = 0.14;
-      if (viewMode === '3d') {
-        [
-          [-w * 0.4, -d * 0.38],
-          [w * 0.4, -d * 0.38],
-          [w * 0.4, d * 0.38],
-          [-w * 0.4, d * 0.38],
-        ].forEach(([lx, ly], li) => {
-          parts.push(drawSeg([lx, ly, 0], [lx, ly, legH], 1.7, `nsleg-${li}`, 0.9, pal.wood));
-        });
-      }
-      parts.push(renderPart(cx, cy, 0, 0, w, d, legH, h - 0.04, rotDeg, color, `${key}-nsbody`, isGhost, 0.35));
-      parts.push(renderPart(cx, cy, 0, 0, w * 1.04, d * 1.04, h - 0.04, h, rotDeg, pal.wood, `${key}-nstop`, isGhost, 0.42));
-      if (!isGhost) {
-        parts.push(drawSeg([-w * 0.4, hd + 0.01, (legH + h) * 0.5], [w * 0.4, hd + 0.01, (legH + h) * 0.5], 1.1, 'ns-drw', 0.75));
-        parts.push(drawSeg([-w * 0.12, hd + 0.02, h * 0.74], [w * 0.12, hd + 0.02, h * 0.74], 2, 'ns-pull1', 0.9, pal.accent));
-        drawCircleCylinder(-w * 0.12, -d * 0.08, w * 0.2, d * 0.2, h, h + 0.22, pal.surface, `${key}-nslamp`, 0.55);
+      if (vtag === 'pedestal') {
+        drawCircleCylinder(0, 0, w * 0.42, d * 0.42, 0, h - 0.05, pal.primary, `${key}-nsped`, 0.95);
+        drawCircleCylinder(0, 0, w * 0.48, d * 0.48, h - 0.05, h, pal.wood, `${key}-nstop-round`, 0.96);
+        if (!isGhost) {
+          drawCircleCylinder(-w * 0.1, -d * 0.08, w * 0.19, d * 0.19, h, h + 0.22, pal.secondary, `${key}-nslamp`, 0.94);
+        }
+      } else {
+        const legH = 0.14;
+        if (viewMode === '3d') {
+          [
+            [-w * 0.4, -d * 0.38],
+            [w * 0.4, -d * 0.38],
+            [w * 0.4, d * 0.38],
+            [-w * 0.4, d * 0.38],
+          ].forEach(([lx, ly], li) => {
+            parts.push(drawSeg([lx, ly, 0], [lx, ly, legH], 1.7, `nsleg-${li}`, 0.9, pal.wood));
+          });
+        }
+        parts.push(renderPart(cx, cy, 0, 0, w, d, legH, h - 0.04, rotDeg, color, `${key}-nsbody`, isGhost, 0.94));
+        parts.push(renderPart(cx, cy, 0, 0, w * 1.04, d * 1.04, h - 0.04, h, rotDeg, pal.wood, `${key}-nstop`, isGhost, 0.96));
+        if (!isGhost) {
+          parts.push(drawSeg([-w * 0.4, hd + 0.01, (legH + h) * 0.5], [w * 0.4, hd + 0.01, (legH + h) * 0.5], 1.1, 'ns-drw', 0.8));
+          parts.push(drawSeg([-w * 0.12, hd + 0.02, h * 0.74], [w * 0.12, hd + 0.02, h * 0.74], 2, 'ns-pull1', 0.95, pal.accent));
+          drawCircleCylinder(-w * 0.12, -d * 0.08, w * 0.2, d * 0.2, h, h + 0.22, pal.surface, `${key}-nslamp`, 0.95);
+        }
       }
     } else if (item.shape === 'coffee-table') {
       const topZ0 = Math.max(0.1, h - 0.055);
       const isRound = vtag === 'round';
+      const isOval = vtag === 'oval' || vtag === 'pedestal-oval';
+      const isLiveEdge = vtag === 'live-edge';
       const isNested = vtag === 'nested';
       if (isRound) {
-        drawCircleCylinder(0, 0, w * 0.47, d * 0.47, 0.02, topZ0, pal.secondary, `${key}-drum`, 0.32);
-        drawCircleCylinder(0, 0, w * 0.5, d * 0.5, topZ0, h, pal.wood, `${key}-rtop`, 0.46);
-      } else {
-        if (isNested) {
-          drawCircleCylinder(-w * 0.24, 0.03, w * 0.18, d * 0.36, 0.02, topZ0 - 0.03, pal.secondary, `${key}-pouf1`, 0.52);
-          drawCircleCylinder(w * 0.24, 0.03, w * 0.18, d * 0.36, 0.02, topZ0 - 0.03, pal.secondary, `${key}-pouf2`, 0.52);
-          parts.push(renderPart(cx, cy, -w * 0.44, 0, w * 0.08, d * 0.9, 0.02, topZ0, rotDeg, pal.wood, `${key}-archL`, isGhost, 0.36));
-          parts.push(renderPart(cx, cy, w * 0.44, 0, w * 0.08, d * 0.9, 0.02, topZ0, rotDeg, pal.wood, `${key}-archR`, isGhost, 0.36));
-        } else {
-          parts.push(renderPart(cx, cy, 0, 0, w * 0.58, d * 0.56, 0.03, topZ0, rotDeg, pal.wood, `${key}-ped`, isGhost, 0.3));
+        drawCircleCylinder(0, 0, w * 0.43, d * 0.43, 0.02, topZ0, pal.secondary, `${key}-drum`, 0.94);
+        drawCircleCylinder(0, 0, w * 0.49, d * 0.49, topZ0, h, pal.primary, `${key}-rtop`, 0.96);
+      } else if (isOval) {
+        drawCircleCylinder(-w * 0.22, 0, w * 0.13, d * 0.34, 0.02, topZ0, pal.wood, `${key}-opillL`, 0.94);
+        drawCircleCylinder(w * 0.22, 0, w * 0.13, d * 0.34, 0.02, topZ0, pal.wood, `${key}-opillR`, 0.94);
+        drawCircleCylinder(0, 0, w * 0.49, d * 0.48, topZ0, h, pal.primary, `${key}-ovaltop`, 0.97);
+      } else if (isLiveEdge) {
+        if (viewMode === '3d') {
+          parts.push(drawSeg([-w * 0.35, -d * 0.32, 0], [-w * 0.35, d * 0.32, topZ0], 2.4, 'ulegL', 0.9, pal.accent));
+          parts.push(drawSeg([w * 0.35, -d * 0.32, 0], [w * 0.35, d * 0.32, topZ0], 2.4, 'ulegR', 0.9, pal.accent));
         }
-        parts.push(renderPart(cx, cy, 0, 0, w, d, topZ0, h, rotDeg, color, `${key}-ctop`, isGhost, 0.38));
+        const livePts: Array<[number, number, number]> = [
+          [-w * 0.48, -d * 0.36, h],
+          [-w * 0.16, -d * 0.46, h],
+          [w * 0.22, -d * 0.38, h],
+          [w * 0.49, -d * 0.28, h],
+          [w * 0.46, d * 0.34, h],
+          [w * 0.12, d * 0.46, h],
+          [-w * 0.24, d * 0.39, h],
+          [-w * 0.49, d * 0.26, h],
+        ];
+        parts.push(drawPoly(livePts, pal.wood, 0.96, 1.5, `${key}-live-slab`));
+      } else if (isNested) {
+        drawCircleCylinder(-w * 0.16, -d * 0.04, w * 0.34, d * 0.44, 0.03, h, pal.primary, `${key}-nest1`, 0.96);
+        drawCircleCylinder(w * 0.2, d * 0.1, w * 0.26, d * 0.34, 0.02, h - 0.08, pal.wood, `${key}-nest2`, 0.95);
+      } else {
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.58, d * 0.56, 0.03, topZ0, rotDeg, pal.wood, `${key}-ped`, isGhost, 0.92));
+        parts.push(renderPart(cx, cy, 0, 0, w, d, topZ0, h, rotDeg, color, `${key}-ctop`, isGhost, 0.96));
       }
       if (!isGhost) {
-        parts.push(renderPart(cx, cy, -w * 0.14, 0, w * 0.24, d * 0.32, h, h + 0.04, rotDeg, pal.surface, `${key}-book`, false, 0.55));
-        drawCircleCylinder(w * 0.18, 0.02, 0.09, 0.09, h, h + 0.06, pal.accent, `${key}-mug`, 0.48);
+        parts.push(renderPart(cx, cy, -w * 0.14, 0, w * 0.24, d * 0.32, h, h + 0.04, rotDeg, pal.surface, `${key}-book`, false, 0.95));
+        drawCircleCylinder(w * 0.18, 0.02, 0.09, 0.09, h, h + 0.06, pal.accent, `${key}-mug`, 0.95);
       }
     } else if (item.shape === 'dining-table') {
       const topZ0 = Math.max(0.14, h - 0.055);
-      const isRoundMarble = vtag === 'round-marble';
+      const isRoundMarble = vtag === 'round-marble' || vtag === 'round';
+      const isOvalDining = vtag === 'pedestal-oval' || vtag === 'oval';
+      const isTrestle = vtag === 'trestle';
       if (isRoundMarble) {
-        drawCircleCylinder(0, 0, w * 0.22, d * 0.22, 0.02, topZ0, pal.secondary, `${key}-fluted-drum`, 0.38);
-        drawCircleCylinder(0, 0, w * 0.44, d * 0.44, topZ0, h, pal.primary, `${key}-marble-top`, 0.54);
-        // 4 Dining chairs placed neatly around round table
+        drawCircleCylinder(0, 0, w * 0.22, d * 0.22, 0.02, topZ0, pal.secondary, `${key}-fluted-drum`, 0.94);
+        drawCircleCylinder(0, 0, w * 0.46, d * 0.46, topZ0, h, pal.primary, `${key}-marble-top`, 0.97);
         [0, 90, 180, 270].forEach((ang, ci) => {
           const rRad = (ang * Math.PI) / 180;
           const cxOff = Math.cos(rRad) * w * 0.42;
           const cyOff = Math.sin(rRad) * d * 0.42;
-          parts.push(renderPart(cx, cy, cxOff, cyOff, 0.38, 0.38, 0.05, h * 0.56, rotDeg + ang, pal.wood, `${key}-rchair-${ci}`, isGhost, 0.4));
+          parts.push(renderPart(cx, cy, cxOff, cyOff, 0.38, 0.38, 0.05, h * 0.56, rotDeg + ang, pal.accent, `${key}-rchair-${ci}`, isGhost, 0.92));
+        });
+      } else if (isOvalDining) {
+        drawCircleCylinder(-w * 0.23, 0, w * 0.11, d * 0.22, 0.02, topZ0, pal.wood, `${key}-odrumL`, 0.94);
+        drawCircleCylinder(w * 0.23, 0, w * 0.11, d * 0.22, 0.02, topZ0, pal.wood, `${key}-odrumR`, 0.94);
+        drawCircleCylinder(0, 0, w * 0.48, d * 0.36, topZ0, h, color, `${key}-oval-dtop`, 0.97);
+        [-0.25, 0.25].forEach((fx, ci) => {
+          parts.push(renderPart(cx, cy, w * fx, -d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-odcT-${ci}`, isGhost, 0.94));
+          parts.push(renderPart(cx, cy, w * fx, d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-odcB-${ci}`, isGhost, 0.94));
         });
       } else {
-        parts.push(renderPart(cx, cy, 0, 0, w * 0.84, d * 0.68, topZ0 - 0.05, topZ0, rotDeg, pal.wood, `${key}-dapron`, isGhost, 0.24));
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.84, d * 0.68, topZ0 - 0.05, topZ0, rotDeg, pal.wood, `${key}-dapron`, isGhost, 0.92));
         if (viewMode === '3d') {
-          [
-            [-w * 0.38, -d * 0.32],
-            [w * 0.38, -d * 0.32],
-            [w * 0.38, d * 0.32],
-            [-w * 0.38, d * 0.32],
-          ].forEach(([lx, ly], li) => {
-            parts.push(drawSeg([lx, ly, 0], [lx, ly, topZ0], 2, `dleg-${li}`, 0.9, pal.wood));
-          });
+          if (isTrestle) {
+            parts.push(drawSeg([-w * 0.32, -d * 0.26, 0], [-w * 0.32, d * 0.26, topZ0], 2.6, 'trL1', 0.92, pal.wood));
+            parts.push(drawSeg([-w * 0.32, d * 0.26, 0], [-w * 0.32, -d * 0.26, topZ0], 2.6, 'trL2', 0.92, pal.wood));
+            parts.push(drawSeg([w * 0.32, -d * 0.26, 0], [w * 0.32, d * 0.26, topZ0], 2.6, 'trR1', 0.92, pal.wood));
+            parts.push(drawSeg([w * 0.32, d * 0.26, 0], [w * 0.32, -d * 0.26, topZ0], 2.6, 'trR2', 0.92, pal.wood));
+            parts.push(drawSeg([-w * 0.32, 0, topZ0 * 0.45], [w * 0.32, 0, topZ0 * 0.45], 2.4, 'trCross', 0.9, pal.wood));
+          } else {
+            [
+              [-w * 0.38, -d * 0.32],
+              [w * 0.38, -d * 0.32],
+              [w * 0.38, d * 0.32],
+              [-w * 0.38, d * 0.32],
+            ].forEach(([lx, ly], li) => {
+              parts.push(drawSeg([lx, ly, 0], [lx, ly, topZ0], 2, `dleg-${li}`, 0.9, pal.wood));
+            });
+          }
         }
-        parts.push(renderPart(cx, cy, 0, 0, w * 0.92, d * 0.66, topZ0, h, rotDeg, color, `${key}-dtop`, isGhost, 0.42));
-        // 4 or 6 dining chairs neatly flanking table perimeter
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.92, d * 0.66, topZ0, h, rotDeg, color, `${key}-dtop`, isGhost, 0.96));
         [-0.28, 0.28].forEach((fx, ci) => {
-          parts.push(renderPart(cx, cy, w * fx, -d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-dcT-${ci}`, isGhost, 0.42));
-          parts.push(renderPart(cx, cy, w * fx, d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-dcB-${ci}`, isGhost, 0.42));
+          parts.push(renderPart(cx, cy, w * fx, -d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-dcT-${ci}`, isGhost, 0.94));
+          parts.push(renderPart(cx, cy, w * fx, d * 0.4, 0.4, 0.34, 0.04, h * 0.62, rotDeg, pal.secondary, `${key}-dcB-${ci}`, isGhost, 0.94));
         });
         if (!isGhost) {
-          drawCircleCylinder(0, 0, 0.14, 0.14, h, h + 0.06, pal.accent, `${key}-centerpiece`, 0.46);
+          drawCircleCylinder(0, 0, 0.14, 0.14, h, h + 0.06, pal.accent, `${key}-centerpiece`, 0.95);
         }
       }
     } else if (item.shape === 'vanity') {
       const topZ0 = Math.max(0.12, h - 0.05);
-      // Vanity console & drawers + side cabinet
-      parts.push(renderPart(cx, cy, 0, -d * 0.08, w, d * 0.68, h * 0.56, topZ0, rotDeg, color, `${key}-vdresser`, isGhost, 0.32));
+      const isLChest = vtag === 'l-chest';
+      parts.push(renderPart(cx, cy, isLChest ? -w * 0.14 : 0, -d * 0.08, isLChest ? w * 0.72 : w, d * 0.68, h * 0.56, topZ0, rotDeg, color, `${key}-vdresser`, isGhost, 0.95));
+      if (isLChest) {
+        parts.push(renderPart(cx, cy, w * 0.34, -d * 0.08, w * 0.32, d * 0.74, 0.04, h + 0.08, rotDeg, pal.wood, `${key}-vlchest`, isGhost, 0.96));
+      }
       if (viewMode === '3d') {
         [
           [-w * 0.44, -d * 0.36],
@@ -710,15 +796,14 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
           [w * 0.44, d * 0.18],
           [-w * 0.44, d * 0.18],
         ].forEach(([lx, ly], li) => {
-          parts.push(drawSeg([lx, ly, 0], [lx, ly, h * 0.56], 1.7, `vleg-${li}`, 0.9, pal.accent));
+          parts.push(drawSeg([lx, ly, 0], [lx, ly, h * 0.56], 1.7, `vleg-${li}`, 0.92, pal.accent));
         });
       }
-      parts.push(renderPart(cx, cy, 0, -d * 0.08, w * 1.02, d * 0.72, topZ0, h, rotDeg, pal.wood, `${key}-vtop`, isGhost, 0.42));
-      // Upright Vanity Mirror (Ring halo / Arch / Wide)
-      const mirH = h + 0.52;
+      parts.push(renderPart(cx, cy, 0, -d * 0.08, w * 1.02, d * 0.72, topZ0, h, rotDeg, pal.wood, `${key}-vtop`, isGhost, 0.96));
+      const mirH = h + 0.56;
       if (vtag === 'ring-mirror') {
         const mirC = p3(0, -d * 0.34, (h + mirH) * 0.5);
-        const rMir = Math.max(10, Math.min(w * 0.22, 0.28) * pxPerM);
+        const rMir = Math.max(12, Math.min(w * 0.24, 0.3) * pxPerM);
         parts.push(
           <circle
             key={`${key}-vmirror`}
@@ -726,17 +811,28 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
             cy={mirC.y}
             r={rMir}
             fill={isGhost ? 'none' : pal.surface}
-            fillOpacity={0.68}
+            fillOpacity={0.86}
             stroke={pal.accent}
-            strokeWidth="2.4"
+            strokeWidth="2.8"
           />,
         );
+      } else if (vtag === 'arch-mirror') {
+        const archPts: Array<[number, number, number]> = [
+          [-w * 0.24, -d * 0.33, h + 0.02],
+          [w * 0.24, -d * 0.33, h + 0.02],
+          [w * 0.24, -d * 0.33, mirH - 0.18],
+          [w * 0.14, -d * 0.33, mirH - 0.04],
+          [0, -d * 0.33, mirH],
+          [-w * 0.14, -d * 0.33, mirH - 0.04],
+          [-w * 0.24, -d * 0.33, mirH - 0.18],
+        ];
+        parts.push(drawPoly(archPts, pal.surface, 0.86, 2.2, `${key}-vmarch`, pal.accent));
       } else {
-        parts.push(renderPart(cx, cy, 0, -d * 0.34, w * 0.52, 0.04, h + 0.02, mirH, rotDeg, pal.accent, `${key}-vmframe`, isGhost, 0.38));
-        parts.push(renderPart(cx, cy, 0, -d * 0.32, w * 0.44, 0.02, h + 0.06, mirH - 0.04, rotDeg, pal.surface, `${key}-vmglass`, isGhost, 0.65));
+        const mirW = vtag === 'wide-mirror' ? w * 0.78 : w * 0.54;
+        parts.push(renderPart(cx, cy, isLChest ? -w * 0.14 : 0, -d * 0.34, mirW, 0.04, h + 0.02, mirH, rotDeg, pal.accent, `${key}-vmframe`, isGhost, 0.92));
+        parts.push(renderPart(cx, cy, isLChest ? -w * 0.14 : 0, -d * 0.32, mirW * 0.88, 0.02, h + 0.06, mirH - 0.04, rotDeg, pal.surface, `${key}-vmglass`, isGhost, 0.9));
       }
-      // Tucked Vanity Pouf / Boucle Stool in front
-      drawCircleCylinder(0, d * 0.34, 0.21, 0.21, 0.02, h * 0.58, pal.secondary, `${key}-vsbench`, 0.55);
+      drawCircleCylinder(0, d * 0.34, 0.21, 0.21, 0.02, h * 0.58, pal.secondary, `${key}-vsbench`, 0.95);
     } else if (item.shape === 'kitchen') {
       // Kitchen island / counter unit with Shaker cabinets, countertop, inset sink + 4-burner stove + stools
       const cabTopZ = h - 0.06;
@@ -766,22 +862,38 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
       const topZ0 = Math.max(0.1, h - 0.055);
       const apronZ0 = Math.max(0.08, topZ0 - 0.055);
       if (item.shape === 'desk') {
-        parts.push(renderPart(cx, cy, w * 0.3, 0, w * 0.31, d * 0.86, 0.04, apronZ0, rotDeg, pal.wood, `${key}-ped`, isGhost, 0.26));
-        if (!isGhost && viewMode === '3d') {
-          [0.24, 0.46, 0.68].forEach((frac, di) => {
-            const dz = 0.06 + (apronZ0 - 0.08) * frac;
-            parts.push(drawSeg([w * 0.17, d * 0.435, dz], [w * 0.43, d * 0.435, dz], 0.9, `drw-${di}`, 0.65));
-            parts.push(drawSeg([w * 0.26, d * 0.44, dz - 0.04], [w * 0.34, d * 0.44, dz - 0.04], 1.4, `pull-${di}`, 0.8));
-          });
-        }
-        if (viewMode === '3d') {
-          [
-            [-w * 0.44, -d * 0.39],
-            [-w * 0.44, d * 0.39],
-          ].forEach(([lx, ly], li) => {
-            parts.push(drawSeg([lx, ly, 0], [lx, ly, apronZ0], 1.7, `dleg-${li}`, 0.9));
-          });
-          parts.push(drawSeg([-w * 0.44, -d * 0.39, 0.18], [-w * 0.44, d * 0.39, 0.18], 1.1, 'dbrace', 0.65));
+        if (vtag === 'floating') {
+          parts.push(renderPart(cx, cy, 0, 0, w * 0.94, d * 0.85, topZ0 - 0.14, topZ0, rotDeg, pal.wood, `${key}-dfloatdrawer`, isGhost, 0.94));
+        } else if (vtag === 'hairpin') {
+          if (viewMode === '3d') {
+            [
+              [-w * 0.44, -d * 0.38],
+              [w * 0.44, -d * 0.38],
+              [w * 0.44, d * 0.38],
+              [-w * 0.44, d * 0.38],
+            ].forEach(([lx, ly], li) => {
+              parts.push(drawSeg([lx * 0.85, ly * 0.85, 0], [lx, ly, topZ0], 1.5, `hlegA-${li}`, 0.95, pal.accent));
+              parts.push(drawSeg([lx * 0.95, ly * 0.95, 0], [lx, ly, topZ0], 1.5, `hlegB-${li}`, 0.95, pal.accent));
+            });
+          }
+        } else {
+          parts.push(renderPart(cx, cy, w * 0.3, 0, w * 0.31, d * 0.86, 0.04, apronZ0, rotDeg, pal.wood, `${key}-ped`, isGhost, 0.94));
+          if (!isGhost && viewMode === '3d') {
+            [0.24, 0.46, 0.68].forEach((frac, di) => {
+              const dz = 0.06 + (apronZ0 - 0.08) * frac;
+              parts.push(drawSeg([w * 0.17, d * 0.435, dz], [w * 0.43, d * 0.435, dz], 0.9, `drw-${di}`, 0.75));
+              parts.push(drawSeg([w * 0.26, d * 0.44, dz - 0.04], [w * 0.34, d * 0.44, dz - 0.04], 1.4, `pull-${di}`, 0.85, pal.accent));
+            });
+          }
+          if (viewMode === '3d') {
+            [
+              [-w * 0.44, -d * 0.39],
+              [-w * 0.44, d * 0.39],
+            ].forEach(([lx, ly], li) => {
+              parts.push(drawSeg([lx, ly, 0], [lx, ly, apronZ0], 1.7, `dleg-${li}`, 0.9, pal.wood));
+            });
+            parts.push(drawSeg([-w * 0.44, -d * 0.39, 0.18], [-w * 0.44, d * 0.39, 0.18], 1.1, 'dbrace', 0.7, pal.wood));
+          }
         }
       } else {
         parts.push(renderPart(cx, cy, 0, 0, w * 0.86, d * 0.82, apronZ0, topZ0, rotDeg, pal.wood, `${key}-apron`, isGhost, 0.22));
@@ -872,17 +984,20 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
       }
     } else if (item.shape === 'wardrobe') {
       if (vtag === 'open-closet') {
-        parts.push(renderPart(cx, cy, -w * 0.22, 0, w * 0.52, d * 0.96, 0.04, h * 0.56, rotDeg, pal.wood, `${key}-wchest`, isGhost, 0.35));
-        parts.push(renderPart(cx, cy, w * 0.26, 0, w * 0.46, d * 0.92, 0.04, h, rotDeg, color, `${key}-wrailbox`, isGhost, 0.2));
+        parts.push(renderPart(cx, cy, -w * 0.22, 0, w * 0.52, d * 0.96, 0.04, h * 0.56, rotDeg, pal.wood, `${key}-wchest`, isGhost, 0.94));
+        parts.push(renderPart(cx, cy, w * 0.26, 0, w * 0.46, d * 0.92, 0.04, h, rotDeg, color, `${key}-wrailbox`, isGhost, 0.92));
         if (!isGhost && viewMode === '3d') {
-          parts.push(drawSeg([w * 0.04, 0, h * 0.88], [w * 0.46, 0, h * 0.88], 2.2, 'wrod', 0.9, pal.accent));
+          parts.push(drawSeg([w * 0.04, 0, h * 0.88], [w * 0.46, 0, h * 0.88], 2.2, 'wrod', 0.95, pal.accent));
+          [0.12, 0.24, 0.36].forEach((gx, gi) => {
+            parts.push(renderPart(cx, cy, w * gx, 0, w * 0.07, d * 0.55, h * 0.32, h * 0.84, rotDeg, gi % 2 === 0 ? pal.secondary : pal.accent, `${key}-gar-${gi}`, false, 0.92));
+          });
         }
       } else {
-        parts.push(renderPart(cx, cy, 0, 0, w * 0.98, d * 0.96, 0, 0.08, rotDeg, pal.wood, `${key}-wbase`, isGhost, 0.3));
-        parts.push(renderPart(cx, cy, 0, 0, w, d, 0.08, h - 0.06, rotDeg, color, `${key}-wbody`, isGhost, 0.24));
-        parts.push(renderPart(cx, cy, 0, 0, w * 1.03, d * 1.04, h - 0.06, h, rotDeg, pal.wood, `${key}-wcrown`, isGhost, 0.34));
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.98, d * 0.96, 0, 0.08, rotDeg, pal.wood, `${key}-wbase`, isGhost, 0.94));
+        parts.push(renderPart(cx, cy, 0, 0, w, d, 0.08, h - 0.06, rotDeg, color, `${key}-wbody`, isGhost, 0.95));
+        parts.push(renderPart(cx, cy, 0, 0, w * 1.03, d * 1.04, h - 0.06, h, rotDeg, pal.wood, `${key}-wcrown`, isGhost, 0.96));
         if (!isGhost) {
-          parts.push(drawSeg([0, hd + 0.005, 0.1], [0, hd + 0.005, h - 0.08], 1.3, 'wseam', 0.85));
+          parts.push(drawSeg([0, hd + 0.005, 0.1], [0, hd + 0.005, h - 0.08], 1.4, 'wseam', 0.9));
           if (viewMode === '3d') {
             [-1, 1].forEach((side) => {
               const px0 = side < 0 ? -w * 0.42 : w * 0.08;
@@ -895,30 +1010,32 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
                     [px1, hd + 0.005, h - 0.18],
                     [px0, hd + 0.005, h - 0.18],
                   ],
-                  vtag === 'cane' ? pal.secondary : 'none',
-                  vtag === 'cane' ? 0.38 : 0,
-                  0.85,
+                  vtag === 'cane' || vtag === 'mosaic' || vtag === 'carved' ? pal.secondary : 'none',
+                  vtag === 'cane' || vtag === 'mosaic' || vtag === 'carved' ? 0.72 : 0,
+                  1.0,
                   `wpan-${side}`,
                 ),
               );
-              parts.push(drawSeg([side * w * 0.05, hd + 0.015, h * 0.42], [side * w * 0.05, hd + 0.015, h * 0.58], 2, `whan-${side}`, 0.9, pal.accent));
+              if (vtag === 'mosaic') {
+                parts.push(drawSeg([px0, hd + 0.01, 0.25], [px1, hd + 0.01, h * 0.55], 1.1, `wm1-${side}`, 0.75, pal.accent));
+                parts.push(drawSeg([px0, hd + 0.01, h * 0.55], [px1, hd + 0.01, 0.25], 1.1, `wm2-${side}`, 0.75, pal.accent));
+              }
+              parts.push(drawSeg([side * w * 0.05, hd + 0.015, h * 0.42], [side * w * 0.05, hd + 0.015, h * 0.58], 2.2, `whan-${side}`, 0.95, pal.accent));
             });
           }
         }
       }
     } else if (item.shape === 'shelf') {
-      // Open tiered bookcase with visible shelves & book spines
-      parts.push(renderPart(cx, cy, 0, -hd * 0.85, w, d * 0.15, 0, h, rotDeg, movement.palette.wood, `${key}-shback`, isGhost, 0.24));
-      parts.push(renderPart(cx, cy, -w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, movement.palette.wood, `${key}-shL`, isGhost, 0.28));
-      parts.push(renderPart(cx, cy, w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, movement.palette.wood, `${key}-shR`, isGhost, 0.28));
+      parts.push(renderPart(cx, cy, 0, -hd * 0.85, w, d * 0.15, 0, h, rotDeg, pal.wood, `${key}-shback`, isGhost, 0.94));
+      parts.push(renderPart(cx, cy, -w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, pal.wood, `${key}-shL`, isGhost, 0.94));
+      parts.push(renderPart(cx, cy, w * 0.46, 0, w * 0.08, d, 0, h, rotDeg, pal.wood, `${key}-shR`, isGhost, 0.94));
       [0.04, 0.34, 0.65, 0.96].forEach((frac, si) => {
         const z = h * frac;
-        parts.push(renderPart(cx, cy, 0, 0, w * 0.92, d * 0.94, z, z + 0.045, rotDeg, color, `${key}-tier-${si}`, isGhost, 0.32));
+        parts.push(renderPart(cx, cy, 0, 0, w * 0.92, d * 0.94, z, z + 0.045, rotDeg, color, `${key}-tier-${si}`, isGhost, 0.95));
       });
       if (!isGhost && viewMode === '3d') {
-        // Stacked book blocks on middle tiers
-        parts.push(renderPart(cx, cy, -w * 0.22, d * 0.05, w * 0.18, d * 0.55, h * 0.385, h * 0.59, rotDeg, movement.palette.accent, `${key}-bk1`, false, 0.48));
-        parts.push(renderPart(cx, cy, w * 0.18, d * 0.05, w * 0.22, d * 0.55, h * 0.695, h * 0.9, rotDeg, movement.palette.secondary, `${key}-bk2`, false, 0.45));
+        parts.push(renderPart(cx, cy, -w * 0.22, d * 0.05, w * 0.18, d * 0.55, h * 0.385, h * 0.59, rotDeg, pal.accent, `${key}-bk1`, false, 0.94));
+        parts.push(renderPart(cx, cy, w * 0.18, d * 0.05, w * 0.22, d * 0.55, h * 0.695, h * 0.9, rotDeg, pal.secondary, `${key}-bk2`, false, 0.94));
       }
     } else if (item.shape === 'plant') {
       const potZ = h * 0.38;
@@ -1145,8 +1262,14 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
         </pattern>
       </defs>
 
-      {/* Backdrop tint subtly reflects selected style */}
-      <rect width={VIEW_W} height={VIEW_H} fill={movement.palette.bg} fillOpacity="0.42" pointerEvents="none" />
+      {/* Backdrop tint subtly reflects selected style and boosts 3D shell visibility */}
+      <rect
+        width={VIEW_W}
+        height={VIEW_H}
+        fill={viewMode === '3d' ? '#EDE8DA' : movement.palette.bg}
+        fillOpacity={viewMode === '3d' ? '0.68' : '0.45'}
+        pointerEvents="none"
+      />
 
       {/* Walls (3D only) */}
       {viewMode === '3d' && (
@@ -1302,11 +1425,42 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
       )}
 
       {/* Floor */}
+      {viewMode === '3d' && (
+        <g pointerEvents="none">
+          {/* 3D Architectural Base Plinth Skirt for crystal-clear depth separation */}
+          <polygon
+            points={[
+              project(0, dimensions.lengthM, 0),
+              project(dimensions.widthM, dimensions.lengthM, 0),
+              project(dimensions.widthM, dimensions.lengthM, -0.16),
+              project(0, dimensions.lengthM, -0.16),
+            ]
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(' ')}
+            fill={shadeHex(movement.palette.wood, 0.72)}
+            stroke={movement.palette.ink}
+            strokeWidth="1.2"
+          />
+          <polygon
+            points={[
+              project(dimensions.widthM, 0, 0),
+              project(dimensions.widthM, dimensions.lengthM, 0),
+              project(dimensions.widthM, dimensions.lengthM, -0.16),
+              project(dimensions.widthM, 0, -0.16),
+            ]
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(' ')}
+            fill={shadeHex(movement.palette.wood, 0.58)}
+            stroke={movement.palette.ink}
+            strokeWidth="1.2"
+          />
+        </g>
+      )}
       <polygon
         points={floorPoly}
         fill={floorFill}
         stroke={movement.palette.ink}
-        strokeWidth={viewMode === '2d' ? '2.4' : '1.4'}
+        strokeWidth={viewMode === '2d' ? '2.4' : '1.6'}
         onClick={() => onSelect && onSelect(null)}
       />
 
@@ -1638,7 +1792,7 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
                   strokeWidth="1.5"
                   strokeDasharray="3 2"
                 />
-                <circle
+                  <circle
                   cx={handlePos.x}
                   cy={handlePos.y}
                   r="8"
@@ -1660,6 +1814,29 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
                     });
                   }}
                 />
+                {/* Crisp finish color + shape callout for the selected piece */}
+                <g transform={`translate(${Math.min(VIEW_W - 140, Math.max(16, handlePos.x + 14)).toFixed(1)}, ${(handlePos.y - 11).toFixed(1)})`} pointerEvents="none">
+                  <rect
+                    width={Math.min(180, selectedItem.name.length * 6.8 + 28)}
+                    height={20}
+                    rx={4}
+                    fill="#1E2422"
+                    fillOpacity="0.92"
+                    stroke="#FFFFFF"
+                    strokeWidth="0.9"
+                  />
+                  <circle
+                    cx={10}
+                    cy={10}
+                    r={4.2}
+                    fill={getItemColor(selectedItem, movement)}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.8"
+                  />
+                  <text x={19} y={13.5} fontSize="10" fontFamily="JetBrains Mono, monospace" fontWeight="600" fill="#FFFFFF">
+                    {selectedItem.name.slice(0, 22)}
+                  </text>
+                </g>
               </>
             );
           })()}

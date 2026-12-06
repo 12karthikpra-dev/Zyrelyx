@@ -16,5 +16,5 @@ export const DEFAULT_OVERLAYS: OverlaySettings = {
   doorSwing: false,
   clearance: false,
   daylight: false,
-  dimensions: true,
+  dimensions: false,
 };

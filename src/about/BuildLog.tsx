@@ -12,7 +12,7 @@ const LOG_ENTRIES = [
   {
     id: 'movements',
     badge: '3D',
-    title: '20 design movements',
+    title: '17 design movements',
     meta: 'World & finishes · v1.0',
     thumb: '/backdrops/art-deco.webp',
   },

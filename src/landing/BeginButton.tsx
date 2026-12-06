@@ -32,8 +32,12 @@ export const BeginButton: React.FC<BeginButtonProps> = ({
         Try a sample room
       </button>
 
+      <p className="font-display text-sm sm:text-base font-bold tracking-wide text-rf-ink">
+        Imagine It. Arrange It. Live It
+      </p>
+
       <p className="font-mono text-[11px] text-rf-ink/85 max-w-xs">
-        Upload a floor plan. Try 20 design styles. Stays in your browser.
+        Upload a floor plan. Try 17 design styles. Stays in your browser.
       </p>
     </div>
   );

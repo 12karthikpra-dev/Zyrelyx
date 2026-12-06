@@ -63,14 +63,14 @@ export const MovementList: React.FC = () => {
     <section id="movements" aria-labelledby="movements-list-heading" className="py-12 sm:py-16">
       <div className="flex items-center justify-between mb-6">
         <h2 id="movements-list-heading" className="font-sans text-[11px] uppercase tracking-[0.06em] text-rf-ink opacity-75">
-          TWENTY DESIGN MOVEMENTS
+          SEVENTEEN DESIGN MOVEMENTS
         </h2>
         <button
           type="button"
           onClick={() => setShowAll((s) => !s)}
           className="px-3.5 py-1.5 rounded-full border border-rf-ink text-[11px] font-mono uppercase text-rf-ink hover:bg-rf-sun transition-colors min-h-[36px]"
         >
-          {showAll ? 'Show 10' : 'Show all 20'}
+          {showAll ? 'Show 10' : `Show all ${DESIGN_MOVEMENTS.length}`}
         </button>
       </div>
 
@@ -125,7 +125,7 @@ export const MovementList: React.FC = () => {
                 }`}
               >
                 <span className="font-sans text-[17px] sm:text-[1.4vw] text-rf-ink font-normal">
-                  {m.name} living room, 4.8 × 3.9 m
+                  {m.name} living room
                 </span>
 
                 <div className="sm:w-1/2 flex items-center justify-between gap-4">

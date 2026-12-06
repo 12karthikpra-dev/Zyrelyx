@@ -185,7 +185,7 @@ export const Export: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-rf-ink pb-2.5 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="px-2 py-0.5 rounded-[4px] border-[1.5px] border-rf-ink bg-rf-sun font-slab text-[11px] font-bold text-rf-ink">
-              RF-01
+              LAYR-01
             </span>
             <span className="font-mono text-[11px] text-app-muted">SCALE 1:50</span>
             <h2 className="font-display text-[20px] font-bold text-app-line">

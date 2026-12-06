@@ -14,7 +14,7 @@ const FEATURES: Array<{
   {
     icon: 'bubble',
     title: 'FIND THE STYLE',
-    body: 'Switch across twenty historical and modern design movements. Floors, walls, rugs, and furniture palettes shift together.',
+    body: 'Switch across seventeen historical and modern design movements. Floors, walls, rugs, and furniture palettes shift together.',
   },
   {
     icon: 'heart',

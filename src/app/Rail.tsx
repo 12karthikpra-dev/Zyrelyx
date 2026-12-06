@@ -107,7 +107,7 @@ export const Rail: React.FC = () => {
                 color: 'var(--rf-ink)',
               }}
             >
-              RF
+              LY
             </span>
             {expanded && (
               <span className="font-display text-[15px] font-bold tracking-tight whitespace-nowrap text-app-line">

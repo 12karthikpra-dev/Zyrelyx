@@ -598,6 +598,15 @@ export const Review: React.FC = () => {
                 const cls = mapDetectedToClass(it);
                 const meta = CLASS_META[cls];
                 const isSelected = it.id === selectedBoxId;
+                const vtag = (it.variantTag ?? '').toLowerCase();
+                const isRound = vtag === 'round' || vtag === 'round-marble' || vtag === 'pedestal';
+                const isOval = vtag === 'oval' || vtag === 'pedestal-oval' || vtag === 'nested';
+                const fillHex = it.customColors?.primary ?? meta.colorVar;
+                const accentHex = it.customColors?.accent ?? meta.colorVar;
+                const woodHex = it.customColors?.wood ?? 'var(--rf-ink)';
+                const hw = it.widthM / 2;
+                const hd = it.depthM / 2;
+
                 return (
                   <g
                     key={it.id}
@@ -606,28 +615,85 @@ export const Review: React.FC = () => {
                     className="cursor-pointer"
                     opacity={it.included ? 1 : 0.35}
                   >
-                    <rect
-                      x={-it.widthM / 2}
-                      y={-it.depthM / 2}
-                      width={it.widthM}
-                      height={it.depthM}
-                      rx={0.05}
-                      fill={`color-mix(in srgb, ${meta.colorVar} 28%, var(--rf-white))`}
-                      stroke={isSelected ? 'var(--rf-sun-edge)' : meta.colorVar}
-                      strokeWidth={isSelected ? 0.09 : 0.055}
-                      strokeDasharray={meta.lineStyle === 'dashed' ? '0.14 0.08' : undefined}
-                    />
-                    <text
-                      x={0}
-                      y={0.055}
-                      textAnchor="middle"
-                      fontSize={it.widthM < 1.1 ? 0.14 : 0.16}
-                      fontWeight="700"
-                      fontFamily="var(--rf-font-mono)"
-                      fill="var(--rf-ink)"
-                    >
-                      {it.widthM >= 1.2 ? `${meta.tag} · ${it.name}` : meta.tag}
-                    </text>
+                    {isRound || isOval ? (
+                      <ellipse
+                        cx={0}
+                        cy={0}
+                        rx={hw}
+                        ry={hd}
+                        fill={fillHex}
+                        fillOpacity={it.customColors ? 0.88 : 0.36}
+                        stroke={isSelected ? 'var(--rf-sun-edge)' : woodHex}
+                        strokeWidth={isSelected ? 0.09 : 0.055}
+                      />
+                    ) : (
+                      <rect
+                        x={-hw}
+                        y={-hd}
+                        width={it.widthM}
+                        height={it.depthM}
+                        rx={cls === 'sofa' && vtag === 'curved' ? hd * 0.55 : 0.05}
+                        fill={fillHex}
+                        fillOpacity={it.customColors ? 0.86 : 0.34}
+                        stroke={isSelected ? 'var(--rf-sun-edge)' : woodHex}
+                        strokeWidth={isSelected ? 0.09 : 0.055}
+                        strokeDasharray={meta.lineStyle === 'dashed' ? '0.14 0.08' : undefined}
+                      />
+                    )}
+
+                    {/* Architectural silhouette inner cues matching real piece */}
+                    {cls === 'sofa' && (
+                      <>
+                        <rect x={-hw * 0.94} y={-hd * 0.9} width={it.widthM * 0.94} height={it.depthM * 0.24} rx={0.03} fill={accentHex} fillOpacity={0.35} />
+                        <rect x={-hw * 0.96} y={-hd * 0.65} width={it.widthM * 0.13} height={it.depthM * 0.78} rx={0.02} fill={woodHex} fillOpacity={0.28} />
+                        <rect x={hw * 0.7} y={-hd * 0.65} width={it.widthM * 0.13} height={it.depthM * 0.78} rx={0.02} fill={woodHex} fillOpacity={0.28} />
+                      </>
+                    )}
+                    {cls === 'bed' && (
+                      <>
+                        <rect x={-hw * 0.95} y={-hd * 0.94} width={it.widthM * 0.95} height={it.depthM * 0.1} fill={woodHex} fillOpacity={0.78} />
+                        <rect x={-hw * 0.78} y={-hd * 0.76} width={it.widthM * 0.34} height={it.depthM * 0.18} rx={0.03} fill="#FFFFFF" fillOpacity={0.92} stroke={woodHex} strokeWidth={0.02} />
+                        <rect x={hw * 0.1} y={-hd * 0.76} width={it.widthM * 0.34} height={it.depthM * 0.18} rx={0.03} fill="#FFFFFF" fillOpacity={0.92} stroke={woodHex} strokeWidth={0.02} />
+                      </>
+                    )}
+                    {it.catalogId === 'kitchen-island' && (
+                      <>
+                        <rect x={-hw * 0.65} y={-hd * 0.55} width={it.widthM * 0.25} height={it.depthM * 0.5} rx={0.02} fill="#FFFFFF" fillOpacity={0.75} stroke={woodHex} strokeWidth={0.02} />
+                        <rect x={hw * 0.15} y={-hd * 0.55} width={it.widthM * 0.28} height={it.depthM * 0.55} rx={0.02} fill="#1E2422" fillOpacity={0.75} />
+                      </>
+                    )}
+
+                    {/* High-contrast pill label */}
+                    {(() => {
+                      const label = it.widthM >= 1.2 ? it.name.slice(0, 13) : meta.tag;
+                      const pillW = Math.max(0.46, Math.min(Math.max(it.widthM * 0.92, 1.05), label.length * 0.088 + 0.16));
+                      return (
+                        <>
+                          <rect
+                            x={-pillW / 2}
+                            y={-0.11}
+                            width={pillW}
+                            height={0.22}
+                            rx={0.04}
+                            fill="#FFFFFF"
+                            fillOpacity={0.92}
+                            stroke="var(--rf-ink)"
+                            strokeWidth={0.02}
+                          />
+                          <text
+                            x={0}
+                            y={0.04}
+                            textAnchor="middle"
+                            fontSize={it.widthM < 1.1 ? 0.105 : 0.12}
+                            fontWeight="700"
+                            fontFamily="var(--rf-font-mono)"
+                            fill="var(--rf-ink)"
+                          >
+                            {label}
+                          </text>
+                        </>
+                      );
+                    })()}
                   </g>
                 );
               })}

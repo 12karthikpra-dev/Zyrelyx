@@ -16,7 +16,7 @@ function submitFeedback(payload: {
       `Name: ${payload.name || 'Anonymous'}\nRoom type: ${payload.roomType}\n\n${payload.message}`
     );
     const a = document.createElement('a');
-    a.href = `mailto:hello@roomfit.local?subject=${subject}&body=${body}`;
+    a.href = `mailto:hello@layr.studio?subject=${subject}&body=${body}`;
     a.click();
   }
 }

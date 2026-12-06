@@ -34,20 +34,43 @@ function renderMiniFurnitureSvg(
   const cy = (originY + item.y) * scale;
   const w = Math.max(6, item.widthM * scale);
   const d = Math.max(6, item.depthM * scale);
+  const itemFill = item.customColors?.primary ?? fill;
+  const itemStroke = item.customColors?.wood ?? stroke;
+  const vtag = (item.variantTag ?? '').toLowerCase();
+  const isRoundOrOval =
+    vtag === 'round' ||
+    vtag === 'round-marble' ||
+    vtag === 'oval' ||
+    vtag === 'pedestal-oval' ||
+    vtag === 'pedestal' ||
+    vtag === 'nested';
 
   return (
     <g key={item.id} transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(${item.rotation})`}>
-      <rect
-        x={(-w / 2).toFixed(1)}
-        y={(-d / 2).toFixed(1)}
-        width={w.toFixed(1)}
-        height={d.toFixed(1)}
-        rx={item.shape === 'plant' || item.shape === 'coffee-table' ? 4 : 2}
-        fill={fill}
-        fillOpacity={0.78}
-        stroke={stroke}
-        strokeWidth={1.1}
-      />
+      {isRoundOrOval || item.shape === 'plant' ? (
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={(w / 2).toFixed(1)}
+          ry={(d / 2).toFixed(1)}
+          fill={itemFill}
+          fillOpacity={0.92}
+          stroke={itemStroke}
+          strokeWidth={1.15}
+        />
+      ) : (
+        <rect
+          x={(-w / 2).toFixed(1)}
+          y={(-d / 2).toFixed(1)}
+          width={w.toFixed(1)}
+          height={d.toFixed(1)}
+          rx={vtag === 'curved' ? Math.max(4, d * 0.35) : 2}
+          fill={itemFill}
+          fillOpacity={0.92}
+          stroke={itemStroke}
+          strokeWidth={1.15}
+        />
+      )}
       {item.shape === 'sofa' && (
         <rect
           x={(-w / 2).toFixed(1)}
