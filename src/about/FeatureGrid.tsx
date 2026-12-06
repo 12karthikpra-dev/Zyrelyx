@@ -32,7 +32,7 @@ export const FeatureGrid: React.FC = () => {
   return (
     <section aria-labelledby="features-heading" className="py-12 sm:py-20">
       <h2 id="features-heading" className="sr-only">
-        How RoomFit Works
+        How LAYR Works
       </h2>
       <div className="lg:pl-[33%]">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-12 lg:gap-x-20 gap-y-12 sm:gap-y-16 max-w-4xl">

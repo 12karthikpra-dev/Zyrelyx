@@ -80,7 +80,7 @@ export const TopBar: React.FC<{ onOpenMobileMenu: () => void }> = ({ onOpenMobil
 
         {inProjectsHome ? (
           <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-app-line font-semibold">
-            RoomFit Studio
+            LAYR Studio
           </span>
         ) : editingName ? (
           <input

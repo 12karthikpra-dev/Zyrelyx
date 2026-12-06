@@ -37,7 +37,7 @@ export const Preloader: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         onDone();
       }}
       className="fixed inset-0 z-50 bg-rf-bg flex flex-col items-center justify-center cursor-pointer"
-      aria-label="Loading RoomFit AI"
+      aria-label="Loading LAYR"
     >
       <svg
         width="76"
@@ -87,7 +87,7 @@ export const Preloader: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         </path>
       </svg>
       <span className="mt-3 font-mono text-xs tracking-widest uppercase text-rf-muted">
-        ROOMFIT AI
+        LAYR
       </span>
     </div>
   );

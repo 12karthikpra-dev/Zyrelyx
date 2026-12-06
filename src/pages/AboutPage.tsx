@@ -133,7 +133,7 @@ const AboutPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
         }}
       >
         <Link to="/" className="font-hand text-2xl text-rf-ink hover:opacity-80">
-          RoomFit
+          LAYR
         </Link>
 
         <nav className="hidden md:flex items-center gap-6 font-sans text-[11px] uppercase tracking-[0.05em] text-rf-ink">
@@ -160,7 +160,7 @@ const AboutPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
           aria-label="About navigation menu"
         >
           <div className="flex items-center justify-between">
-            <span className="font-hand text-2xl">RoomFit</span>
+            <span className="font-hand text-2xl">LAYR</span>
             <Slab variant="secondary" size="sm" onClick={() => setMenuOpen(false)}>
               Close
             </Slab>
@@ -230,7 +230,7 @@ const AboutPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
           >
             WE ARE FOUR PEOPLE
             <br />
-            BUILDING ROOMFIT.
+            BUILDING LAYR.
           </h1>
           <p className="rf-hero-rise font-sans text-[12px] sm:text-[13px] leading-relaxed text-rf-ink opacity-80 lg:w-1/4">
             We wanted a room planner that respects both design history and everyday movement. Everything runs locally in your browser, with simulated floor-plan detection and live ergonomic geometry.

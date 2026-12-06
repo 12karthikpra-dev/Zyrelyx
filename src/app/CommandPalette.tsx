@@ -83,7 +83,7 @@ export const CommandPalette: React.FC = () => {
       open={commandOpen}
       onClose={() => setCommandOpen(false)}
       title="Command Palette"
-      subtitle="Jump anywhere in RoomFit Studio"
+      subtitle="Jump anywhere in LAYR Studio"
       maxWidthClass="max-w-[520px]"
     >
       <div className="flex flex-col gap-3">

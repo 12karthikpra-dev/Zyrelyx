@@ -3,6 +3,9 @@ import { WORLD_PALETTE } from './toon';
 
 // 5x7 glyph grids: '#' = full block, 'g' = grooved (recessed 40% depth for maze-like look)
 const GLYPHS: Record<string, string[]> = {
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
   R: [
     '####.',
     '#g..#',
@@ -123,10 +126,7 @@ export function createRoomFitTitleGroup(
   const root = new three.Group();
   const letterGroups: THREE.Group[] = [];
 
-  const rows = [
-    ['R', 'O', 'O', 'M'],
-    ['F', 'I', 'T'],
-  ];
+  const rows = [['L', 'A', 'Y', 'R']];
 
   rows.forEach((letters, rowIdx) => {
     const rowWidth = (letters.length - 1) * letterSpacing;

@@ -122,7 +122,7 @@ export const LandingPage: React.FC = () => {
     <div className="relative w-full overflow-x-hidden">
       {/* Full-viewport 3D Diorama Hero */}
       <section
-        aria-label="RoomFit 3D World"
+        aria-label="LAYR 3D World"
         className="relative z-10 w-full h-[100dvh] overflow-hidden select-none transition-colors duration-700"
         style={{ backgroundColor: mintTint ? 'var(--rf-sea-light)' : 'var(--rf-sea)' }}
       >
@@ -143,6 +143,11 @@ export const LandingPage: React.FC = () => {
               />
             </Suspense>
           )}
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-0 top-[5vh] z-20 px-4 text-center text-rf-ink">
+          <h1 className="sr-only">LAYR</h1>
+          <p className="font-display text-xl font-bold sm:text-3xl">Imagine It. Arrange It. Live It.</p>
         </div>
 
         {/* Bottom-centre (~10vh up): BEGIN Slab */}
@@ -223,7 +228,7 @@ export const LandingPage: React.FC = () => {
 
       <noscript>
         <div className="fixed inset-0 z-50 bg-rf-sea flex items-center justify-center p-6 text-center font-mono text-sm text-rf-ink">
-          RoomFit AI requires JavaScript to run the interactive 3D room planner in your browser.
+          LAYR requires JavaScript to run the interactive 3D room planner in your browser.
         </div>
       </noscript>
     </div>

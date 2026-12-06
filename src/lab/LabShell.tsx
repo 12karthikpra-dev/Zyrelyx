@@ -59,7 +59,7 @@ const LabInnerShell: React.FC = () => {
             LB
           </span>
           <span className="font-display text-[17px] font-bold text-lab-text">
-            RoomFit Model Lab
+            LAYR Model Lab
           </span>
         </div>
 
