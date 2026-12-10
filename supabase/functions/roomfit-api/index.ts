@@ -930,15 +930,17 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // 5b. Kaggle & Hugging Face Datasets & Trained Reference Models
+    // 5b. Kaggle & Hugging Face Datasets & Trained ControlNet Reference Models
     if (req.method === "GET" && (path === "/api/kaggle/models" || path === "/api/hf/models")) {
       const [{ data: dsRows }, { data: runRows }] = await Promise.all([
         supabase.from("datasets").select("*").or("id.like.kaggle-%,id.like.hf-%").order("updated_at", { ascending: false }),
-        supabase.from("training_runs").select("*").order("created_at", { ascending: false }).limit(15),
+        supabase.from("training_runs").select("*").order("created_at", { ascending: false }).limit(20),
       ]);
       const priorsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-5datasets/kaggle_floorplan_priors.json");
       const stylePub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
       const hfPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-ellljoy-interior-design/hf_interior_dynamics.json");
+      const cnPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-victorzarzu-prompt-edit/hf_prompt_editing_controlnet.json");
+      const houzzPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-houzz-captions/kaggle_houzz_priors.json");
       return jsonResponse({
         datasets: dsRows ?? [],
         training_runs: runRows ?? [],
@@ -946,6 +948,9 @@ Deno.serve(async (req: Request) => {
           floorplan_priors_url: priorsPub.data.publicUrl,
           style_classifier_url: stylePub.data.publicUrl,
           hf_dynamics_url: hfPub.data.publicUrl,
+          prompt_editing_controlnet_url: cnPub.data.publicUrl,
+          houzz_priors_url: houzzPub.data.publicUrl,
+          controlnet_models: ["BertChristiaens/controlnet-seg-room", "kujiale-ai/controlnet-layout"],
         },
       });
     }
@@ -1015,9 +1020,13 @@ Deno.serve(async (req: Request) => {
       if (rawVec.length < 8) return errorResponse("Provide feature_vector from uploaded room image.", 400);
       const clsPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-interior-design-styles/kaggle_style_classifier.json");
       const hfPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-ellljoy-interior-design/hf_interior_dynamics.json");
-      const [clsRes, hfRes] = await Promise.all([
+      const cnPub = supabase.storage.from("roomfit-models").getPublicUrl("hf-victorzarzu-prompt-edit/hf_prompt_editing_controlnet.json");
+      const houzzPub = supabase.storage.from("roomfit-models").getPublicUrl("kaggle-houzz-captions/kaggle_houzz_priors.json");
+      const [clsRes, hfRes, cnRes, houzzRes] = await Promise.all([
         fetch(clsPub.data.publicUrl),
         fetch(hfPub.data.publicUrl).catch(() => null),
+        fetch(cnPub.data.publicUrl).catch(() => null),
+        fetch(houzzPub.data.publicUrl).catch(() => null),
       ]);
       if (!clsRes.ok) return errorResponse("Trained style classifier weights not found yet.", 404);
       const model = (await clsRes.json()) as {
@@ -1034,36 +1043,63 @@ Deno.serve(async (req: Request) => {
             dynamics?: Record<string, { furniture?: Record<string, number>; condition_stats?: Record<string, number> }>;
           })
         : null;
+      const cnModel = cnRes && cnRes.ok
+        ? ((await cnRes.json()) as {
+            feature_mean?: number[];
+            feature_std?: number[];
+            linear_weights?: Record<string, number[]>;
+            linear_bias?: Record<string, number>;
+          })
+        : null;
+      const houzzModel = houzzRes && houzzRes.ok
+        ? ((await houzzRes.json()) as {
+            feature_mean?: number[];
+            feature_std?: number[];
+            linear_weights?: Record<string, number[]>;
+            linear_bias?: Record<string, number>;
+          })
+        : null;
 
       const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] ?? 0), 0);
       const norm = (a: number[]) => Math.sqrt(dot(a, a)) || 1;
+      const computeSoftmaxProbs = (m: {
+        feature_mean?: number[];
+        feature_std?: number[];
+        linear_weights?: Record<string, number[]>;
+        linear_bias?: Record<string, number>;
+      } | null): Record<string, number> => {
+        const out: Record<string, number> = {};
+        if (!m?.linear_weights || !m?.linear_bias || !m.feature_mean || !m.feature_std) return out;
+        const zRaw = rawVec.map((v, i) => (v - (m.feature_mean?.[i] ?? 0)) / Math.max(1e-4, m.feature_std?.[i] ?? 1));
+        const zn = norm(zRaw);
+        const z = zRaw.map((v) => v / zn);
+        const keys = Object.keys(m.linear_weights);
+        const logits = keys.map((c) => dot(z, m.linear_weights![c]) + (m.linear_bias![c] ?? 0));
+        const maxL = logits.length ? Math.max(...logits) : 0;
+        const exps = logits.map((l) => Math.exp(l - maxL));
+        const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+        keys.forEach((c, idx) => {
+          out[c] = exps[idx] / sumE;
+        });
+        return out;
+      };
 
       const vec = model.feature_mean && model.feature_std
         ? rawVec.map((v, i) => (v - (model.feature_mean?.[i] ?? 0)) / Math.max(1e-4, model.feature_std?.[i] ?? 1))
         : rawVec;
       const vn = norm(vec);
 
-      // Optional HF Softmax probability calibration across styles learned from ellljoy/interior-design
-      const hfProbs: Record<string, number> = {};
-      if (hfModel?.linear_weights && hfModel?.linear_bias && hfModel.feature_mean && hfModel.feature_std) {
-        const zRaw = rawVec.map((v, i) => (v - (hfModel.feature_mean?.[i] ?? 0)) / Math.max(1e-4, hfModel.feature_std?.[i] ?? 1));
-        const zn = norm(zRaw);
-        const z = zRaw.map((v) => v / zn);
-        const hfClasses = Object.keys(hfModel.linear_weights);
-        const logits = hfClasses.map((c) => dot(z, hfModel.linear_weights![c]) + (hfModel.linear_bias![c] ?? 0));
-        const maxL = logits.length ? Math.max(...logits) : 0;
-        const exps = logits.map((l) => Math.exp(l - maxL));
-        const sumE = exps.reduce((a, b) => a + b, 0) || 1;
-        hfClasses.forEach((c, idx) => {
-          hfProbs[c] = exps[idx] / sumE;
-        });
-      }
+      const hfProbs = computeSoftmaxProbs(hfModel);
+      const cnProbs = computeSoftmaxProbs(cnModel);
+      const houzzProbs = computeSoftmaxProbs(houzzModel);
 
       const scored = model.centroids
         .map((c) => {
           const centSim = (dot(vec, c.centroid) / (vn * norm(c.centroid)) + 1) / 2;
-          const hfProb = hfProbs[c.style_id];
-          const combined = hfProb !== undefined ? 0.65 * centSim + 0.35 * hfProb : centSim;
+          const hfP = hfProbs[c.style_id] ?? centSim;
+          const cnP = cnProbs[c.style_id] ?? centSim;
+          const hzP = houzzProbs[c.style_id] ?? centSim;
+          const combined = 0.45 * centSim + 0.25 * hfP + 0.18 * cnP + 0.12 * hzP;
           return {
             style_id: c.style_id,
             style_name: c.style_name,
@@ -1078,8 +1114,76 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         top_match: scored[0],
         top_3: scored.slice(0, 3),
-        hf_calibrated: Boolean(hfModel),
+        hf_calibrated: Boolean(hfModel || cnModel),
+        controlnet_calibrated: Boolean(cnModel && houzzModel),
+        controlnet_backbones: ["BertChristiaens/controlnet-seg-room", "kujiale-ai/controlnet-layout"],
         dynamics: dyn ?? null,
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/ai/prompt-edit") {
+      const body = await req.json();
+      const prompt = String(body.prompt || "").trim();
+      if (!prompt) return errorResponse("Provide an editing prompt.", 400);
+      const q = prompt.toLowerCase();
+
+      const action =
+        /^(remove|delete|clear|hide)\b/.test(q)
+          ? "remove"
+          : /^(replace|swap|switch)\b/.test(q)
+          ? "replace"
+          : /^(add|place|put|insert)\b/.test(q)
+          ? "add"
+          : /^(move|shift|center|reposition)\b/.test(q)
+          ? "move"
+          : "style_shift";
+
+      const catalogMap: Array<{ re: RegExp; catalogId: string; label: string; removeKeyword: string }> = [
+        { re: /\b(sofa|couch|sectional)\b/i, catalogId: "sofa-3", label: "3-Seat Sofa", removeKeyword: "sofa" },
+        { re: /\b(bed|queen bed|king bed|daybed)\b/i, catalogId: "queen-bed", label: "Queen Bed", removeKeyword: "bed" },
+        { re: /\b(coffee table|cocktail table|center table)\b/i, catalogId: "coffee-table", label: "Coffee Table", removeKeyword: "coffee" },
+        { re: /\b(dining table|dining set)\b/i, catalogId: "dining-table", label: "Dining Table Set", removeKeyword: "dining" },
+        { re: /\b(study|desk|workstation)\b/i, catalogId: "oak-desk", label: "Study Table / Desk", removeKeyword: "desk" },
+        { re: /\b(vanity|dressing table|mirror)\b/i, catalogId: "vanity-table", label: "Vanity & Mirror", removeKeyword: "vanity" },
+        { re: /\b(nightstand|bedside|side table)\b/i, catalogId: "side-table", label: "Bedside Nightstand", removeKeyword: "nightstand" },
+        { re: /\b(wardrobe|closet|armoire)\b/i, catalogId: "wardrobe", label: "Wardrobe", removeKeyword: "wardrobe" },
+        { re: /\b(bookshelf|bookcase|shelf)\b/i, catalogId: "bookshelf", label: "Bookshelf", removeKeyword: "bookshelf" },
+        { re: /\b(kitchen|island|counter)\b/i, catalogId: "kitchen-island", label: "Kitchen Counter / Island", removeKeyword: "kitchen" },
+        { re: /\b(lamp|lighting|light)\b/i, catalogId: "floor-lamp", label: "Floor Lamp", removeKeyword: "lamp" },
+        { re: /\b(plant|greenery|fern)\b/i, catalogId: "floor-plant", label: "Floor Plant", removeKeyword: "plant" },
+        { re: /\b(armchair|lounge chair|chair)\b/i, catalogId: "lounge-chair", label: "Lounge Chair", removeKeyword: "chair" },
+      ];
+
+      const matchedObj = catalogMap.find((c) => c.re.test(q)) || null;
+      const relation = /\b(next to|beside|alongside)\b/.test(q)
+        ? "next_to"
+        : /\b(in front of)\b/.test(q)
+        ? "in_front_of"
+        : /\b(corner|nook)\b/.test(q)
+        ? "corner"
+        : /\b(window)\b/.test(q)
+        ? "near_window"
+        : "auto";
+      const anchor = catalogMap.find((c) => c.catalogId !== matchedObj?.catalogId && c.re.test(q))?.removeKeyword || null;
+      const styleId = inferMovementIdFromPrompt(prompt);
+
+      return jsonResponse({
+        prompt,
+        action,
+        target_catalog_id: matchedObj?.catalogId ?? null,
+        target_label: matchedObj?.label ?? null,
+        remove_keyword: matchedObj?.removeKeyword ?? null,
+        anchor_keyword: anchor,
+        relation,
+        recommended_movement_id: styleId,
+        controlnet_conditioning: {
+          seg_model: "BertChristiaens/controlnet-seg-room",
+          layout_model: "kujiale-ai/controlnet-layout",
+          prompt_dataset: "victorzarzu/interior-design-prompt-editing-dataset-train",
+          caption_dataset: "joox1113/interior-room-images-captions-houzz",
+          preserve_walls: true,
+          preserve_floors: true,
+        },
       });
     }
 

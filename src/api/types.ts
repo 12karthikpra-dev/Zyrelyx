@@ -164,6 +164,29 @@ export interface KaggleModelsResponse {
   models: {
     floorplan_priors_url: string;
     style_classifier_url: string;
+    hf_dynamics_url?: string;
+    prompt_editing_controlnet_url?: string;
+    houzz_priors_url?: string;
+    controlnet_models?: string[];
+  };
+}
+
+export interface PromptEditResponse {
+  prompt: string;
+  action: 'add' | 'replace' | 'remove' | 'move' | 'style_shift';
+  target_catalog_id: string | null;
+  target_label: string | null;
+  remove_keyword: string | null;
+  anchor_keyword: string | null;
+  relation: 'next_to' | 'in_front_of' | 'corner' | 'near_window' | 'auto';
+  recommended_movement_id: string;
+  controlnet_conditioning: {
+    seg_model: string;
+    layout_model: string;
+    prompt_dataset: string;
+    caption_dataset: string;
+    preserve_walls: boolean;
+    preserve_floors: boolean;
   };
 }
 

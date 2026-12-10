@@ -135,10 +135,15 @@ export const LabOverview: React.FC = () => {
         <section className="rf-lab-card p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] uppercase text-lab-muted">
-              Trained Kaggle Datasets ({kaggleModels.datasets.length})
+              Trained Datasets &amp; ControlNet Backbones ({kaggleModels.datasets.length})
             </span>
             <Pill tone="lab" variant="good">Synced to Supabase</Pill>
           </div>
+          {kaggleModels.models?.controlnet_models && (
+            <p className="font-mono text-[11px] text-lab-muted">
+              Active ControlNets: {kaggleModels.models.controlnet_models.join(' · ')}
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {kaggleModels.datasets.map((d) => (
               <div key={d.id} className="p-3 rounded-[6px] border border-lab-line bg-rf-white/5">

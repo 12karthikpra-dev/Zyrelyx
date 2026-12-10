@@ -10,6 +10,7 @@ import type {
   InferResponse,
   KaggleModelsResponse,
   PrepareDatasetResponse,
+  PromptEditResponse,
   TrainingRun,
 } from './types';
 
@@ -240,6 +241,8 @@ export const apiClient = {
     top_match?: { style_id: string; style_name: string; similarity: number };
     top_3?: Array<{ style_id: string; style_name: string; similarity: number }>;
     hf_calibrated?: boolean;
+    controlnet_calibrated?: boolean;
+    controlnet_backbones?: string[];
     dynamics?: {
       prompts?: string[];
       furniture?: Record<string, number>;
@@ -250,6 +253,17 @@ export const apiClient = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ feature_vector }),
+      signal,
+    }),
+
+  interpretPromptEdit: (
+    prompt: string,
+    signal?: AbortSignal
+  ): Promise<PromptEditResponse> =>
+    requestJson('/api/ai/prompt-edit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
       signal,
     }),
 };

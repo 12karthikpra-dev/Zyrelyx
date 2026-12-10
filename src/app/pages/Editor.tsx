@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { projectToBackendRecord } from '../../api/adapters';
+import { apiClient } from '../../api/client';
 import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
@@ -838,12 +839,69 @@ export const Editor: React.FC = () => {
                   {selectedMovement.aiDirectives}
                 </p>
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!editorStylePrompt.trim()) return;
-                    const match = applyDesignRequirement(editorStylePrompt);
-                    pushToast({ title: `AI matched: ${match.movement.name}`, tone: 'good' });
+                    const rawPrompt = editorStylePrompt.trim();
+                    if (!rawPrompt) return;
                     setEditorStylePrompt('');
+                    const parsed = await apiClient.interpretPromptEdit(rawPrompt).catch(() => null);
+                    if (
+                      parsed &&
+                      (parsed.action === 'add' || parsed.action === 'replace') &&
+                      parsed.target_catalog_id
+                    ) {
+                      const anchor = parsed.anchor_keyword
+                        ? state.editorItems.find((it) =>
+                            it.name.toLowerCase().includes(parsed.anchor_keyword!),
+                          )
+                        : undefined;
+                      const tx = anchor
+                        ? Number(
+                            Math.min(
+                              state.dimensions.widthM - 0.55,
+                              Math.max(0.55, anchor.x + anchor.widthM / 2 + 0.45),
+                            ).toFixed(2),
+                          )
+                        : undefined;
+                      const ty = anchor
+                        ? Number(
+                            Math.min(
+                              state.dimensions.lengthM - 0.55,
+                              Math.max(
+                                0.55,
+                                parsed.relation === 'in_front_of'
+                                  ? anchor.y + anchor.depthM / 2 + 0.55
+                                  : anchor.y,
+                              ),
+                            ).toFixed(2),
+                          )
+                        : undefined;
+                      if (parsed.action === 'replace' && parsed.remove_keyword) {
+                        const prevMatch = state.editorItems.find((it) =>
+                          it.name.toLowerCase().includes(parsed.remove_keyword!),
+                        );
+                        if (prevMatch) deleteEditorItem(prevMatch.id);
+                      }
+                      const addedId = addFurnitureToEditor(parsed.target_catalog_id, tx, ty);
+                      if (addedId) setSelectedId(addedId);
+                      pushToast({
+                        title: `ControlNet Edit: Added ${parsed.target_label || parsed.target_catalog_id}`,
+                        tone: 'good',
+                      });
+                      return;
+                    }
+                    if (parsed && parsed.action === 'remove' && parsed.remove_keyword) {
+                      const target = state.editorItems.find((it) =>
+                        it.name.toLowerCase().includes(parsed.remove_keyword!),
+                      );
+                      if (target) {
+                        deleteEditorItem(target.id);
+                        pushToast({ title: `ControlNet Edit: Removed ${target.name}`, tone: 'good' });
+                        return;
+                      }
+                    }
+                    const match = applyDesignRequirement(rawPrompt);
+                    pushToast({ title: `AI matched: ${match.movement.name}`, tone: 'good' });
                   }}
                   className="flex items-center gap-1"
                 >
@@ -851,8 +909,8 @@ export const Editor: React.FC = () => {
                     type="text"
                     value={editorStylePrompt}
                     onChange={(e) => setEditorStylePrompt(e.target.value)}
-                    placeholder="Type vibe / materials…"
-                    aria-label="Apply style from requirements"
+                    placeholder="Add lamp next to sofa or style…"
+                    aria-label="Apply style or ControlNet prompt edit"
                     className="flex-1 min-w-0 px-2 py-1 rounded-[4px] border border-rf-ink/45 bg-rf-white font-mono text-[10px] text-app-line outline-none"
                   />
                   <Slab variant="secondary" size="sm" type="submit">

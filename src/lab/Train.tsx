@@ -70,6 +70,8 @@ export const TrainLaunch: React.FC = () => {
               value={baseModel}
               onChange={(e) => setBaseModel(e.target.value)}
             >
+              <option value="BertChristiaens/controlnet-seg-room">BertChristiaens/controlnet-seg-room (Seg Room ControlNet)</option>
+              <option value="kujiale-ai/controlnet-layout">kujiale-ai/controlnet-layout (7-ch Layout ControlNet)</option>
               <option value="yolo11n.pt">yolo11n.pt (nano)</option>
               <option value="yolo11s.pt">yolo11s.pt (small)</option>
               <option value="yolo11m.pt">yolo11m.pt (medium)</option>
