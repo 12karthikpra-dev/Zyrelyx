@@ -16,7 +16,6 @@ import type {
 } from '../types/roomfit';
 import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import { computeLayoutMetrics } from '../utils/scoring';
-import { adaptItemsToStyleGrammar } from '../utils/styleIntelligence';
 import type {
   BackendLayoutResponseItem,
   BackendProjectRecord,
@@ -158,7 +157,7 @@ export function fromBackendLayout(
     };
   });
 
-  const items = movement ? adaptItemsToStyleGrammar(rawItems, dims, openings, movement) : rawItems;
+  const items = rawItems;
 
   // Compute local metrics so status badge and thresholds remain consistent
   const metrics = computeLayoutMetrics(items, dims, openings, movementBias ?? movement?.metricBias);

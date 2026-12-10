@@ -301,24 +301,68 @@ function inferMovementIdFromPrompt(prompt?: string, movementId?: string): string
   if (movementId && STYLE_PROFILES[movementId]) return movementId;
   const q = (prompt || "").toLowerCase();
   if (!q) return movementId || "scandinavian";
-  if (/academia|scholar|moody|book|paneling|library/.test(q)) return "dark-academia";
-  if (/cottage|quilt|lace|ceramic|rural|pastoral/.test(q)) return "cottagecore";
-  if (/shabby|distressed|faded floral|slipcover|pastel/.test(q)) return "shabby-chic";
-  if (/japandi|zen|tatami|japanese|stone/.test(q)) return "japandi";
-  if (/minimal|uncluttered|strip|bare|simple form/.test(q)) return "minimalist";
-  if (/scandi|nordic|pale wood|airy/.test(q)) return "scandinavian";
-  if (/mid.?century|1950|1960|walnut|teak|tapered/.test(q)) return "mid-century-modern";
-  if (/industrial|brick|concrete|dark metal|loft/.test(q)) return "industrial";
-  if (/rustic|farmhouse|timber|lived.?in|earthy/.test(q)) return "rustic-farmhouse";
-  if (/mediterranean|coastal|terracotta|clay|plaster|linen/.test(q)) return "mediterranean";
-  if (/boho|bohemian|free.?spirited|craft|layer/.test(q)) return "bohemian";
-  if (/art.?deco|glamour|metallic|glossy|gold/.test(q)) return "art-deco";
-  if (/traditional|symmetr|molding|plush/.test(q)) return "traditional";
-  if (/eclectic|mix.*era|collected/.test(q)) return "eclectic";
-  if (/transitional|bridge/.test(q)) return "transitional";
-  if (/contemporary|statement light|trend/.test(q)) return "contemporary";
-  if (/modern/.test(q)) return "modern";
+  if (/\b(academia|scholar|moody|book|books|paneling|library)\b/.test(q)) return "dark-academia";
+  if (/\b(cottage|quilt|lace|ceramic|rural|pastoral)\b/.test(q)) return "cottagecore";
+  if (/\b(shabby|distressed|floral|slipcover|pastel)\b/.test(q)) return "shabby-chic";
+  if (/\b(japandi|zen|tatami|japanese|stone)\b/.test(q)) return "japandi";
+  if (/\b(minimal|minimalist|uncluttered|bare|simple form)\b/.test(q)) return "minimalist";
+  if (/\b(scandi|scandinavian|nordic|pale wood|airy)\b/.test(q)) return "scandinavian";
+  if (/\b(mid.?century|1950|1960|walnut|teak|tapered)\b/.test(q)) return "mid-century-modern";
+  if (/\b(industrial|brick|concrete|dark metal|loft)\b/.test(q)) return "industrial";
+  if (/\b(rustic|farmhouse|timber|lived.?in|earthy)\b/.test(q)) return "rustic-farmhouse";
+  if (/\b(mediterranean|coastal|terracotta|clay|plaster|linen)\b/.test(q)) return "mediterranean";
+  if (/\b(boho|bohemian|free.?spirited|craft|macrame)\b/.test(q)) return "bohemian";
+  if (/\b(art.?deco|glamour|metallic|glossy|gold)\b/.test(q)) return "art-deco";
+  if (/\b(traditional|symmetrical|molding|plush)\b/.test(q)) return "traditional";
+  if (/\b(eclectic|collected)\b/.test(q)) return "eclectic";
+  if (/\b(transitional|bridge)\b/.test(q)) return "transitional";
+  if (/\b(contemporary|statement light)\b/.test(q)) return "contemporary";
+  if (/\b(modern)\b/.test(q)) return "modern";
   return movementId || "scandinavian";
+}
+
+function solverBox(it: Record<string, unknown>) {
+  const rad = (Number(it.rotation ?? 0) * Math.PI) / 180;
+  const w = Number(it.widthCm ?? 80) / 100;
+  const d = Number(it.depthCm ?? 80) / 100;
+  const effW = w * Math.abs(Math.cos(rad)) + d * Math.abs(Math.sin(rad));
+  const effD = w * Math.abs(Math.sin(rad)) + d * Math.abs(Math.cos(rad));
+  const x = Number(it.x ?? 1);
+  const y = Number(it.y ?? 1);
+  return {
+    minX: x - effW / 2,
+    maxX: x + effW / 2,
+    minY: y - effD / 2,
+    maxY: y + effD / 2,
+    effW,
+    effD,
+  };
+}
+
+function solverGap(a: ReturnType<typeof solverBox>, b: ReturnType<typeof solverBox>): number {
+  const dx = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+  const dy = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+  if (dx === 0 && dy === 0) return -1;
+  return Math.hypot(dx, dy);
+}
+
+function openingCenter(op: Record<string, unknown>, roomW: number, roomL: number) {
+  const wall = String(op.wall || "top");
+  const isVert = wall === "left" || wall === "right";
+  const span = isVert ? roomL : roomW;
+  const offsetRatio = Number(op.offsetRatio ?? 0.25);
+  const opW = Number(op.widthM ?? 0.9);
+  const center = Math.min(span, Math.max(0, offsetRatio * span + opW / 2));
+  if (wall === "top") return { x: center, y: 0 };
+  if (wall === "bottom") return { x: center, y: roomL };
+  if (wall === "left") return { x: 0, y: center };
+  return { x: roomW, y: center };
+}
+
+function faceAngle(fx: number, fy: number, tx: number, ty: number, ortho: boolean): number {
+  const deg = ((Math.atan2(-(tx - fx), ty - fy) * 180) / Math.PI + 360) % 360;
+  const step = ortho ? 90 : 15;
+  return ((Math.round(deg / step) * step) % 360 + 360) % 360;
 }
 
 function generateLayouts(
@@ -335,151 +379,272 @@ function generateLayouts(
   const activeStyleId = inferMovementIdFromPrompt(requirementPrompt, movementId);
   const styleProf = STYLE_PROFILES[activeStyleId] ?? STYLE_PROFILES.scandinavian;
   const effectiveBias = movementBias ?? styleProf.bias;
+  const ortho = Boolean(styleProf.declutter || styleProf.symmetryMode === "strict");
+  const pad = Math.max(0.11, Math.min(0.16, styleProf.wallMarginM));
+
+  const doors = openings.filter((o) => o.type === "door");
+  const windows = openings.filter((o) => o.type === "window");
+  const primaryDoor = doors[0] ? openingCenter(doors[0], roomW, roomL) : null;
+  const primaryWin = windows[0] ? openingCenter(windows[0], roomW, roomL) : null;
+
+  const isTallItem = (it: Record<string, unknown>, v: string) =>
+    v === "shelf" || v === "wardrobe" || String(it.category || "") === "Storage";
+
+  const roleOf = (it: Record<string, unknown>): [number, string] => {
+    const v = variantForItem(it);
+    const n = String(it.name || "").toLowerCase();
+    if (v === "bed") return [0, "bed"];
+    if (v === "sofa") return [1, "sofa"];
+    if (v === "kitchen") return [2, "kitchen"];
+    if (v === "dining-table" || (v === "table" && /dining/.test(n))) return [3, "dining-table"];
+    if (v === "coffee-table" || v === "table" || /coffee|center table/.test(n)) return [4, "coffee-table"];
+    if (v === "nightstand" || /nightstand|side table|bedside/.test(n)) return [5, "nightstand"];
+    if (v === "shelf" || v === "wardrobe" || String(it.category || "") === "Storage") return [6, "tall-storage"];
+    if (v === "desk" || v === "vanity" || /desk|study|vanity/.test(n)) return [7, "desk"];
+    if (v === "chair") return [9, "chair"];
+    return [10, "accent"];
+  };
+
+  const wallCandidates = (wM: number, dM: number, avoidWin: boolean) => {
+    const walls: Array<{ wall: string; rot: number }> = [
+      { wall: "left", rot: 270 },
+      { wall: "bottom", rot: 180 },
+      { wall: "right", rot: 90 },
+      { wall: "top", rot: 0 },
+    ];
+    const cands: Array<{ x: number; y: number; rot: number; bonus: number }> = [];
+    for (const { wall, rot } of walls) {
+      const isVert = wall === "left" || wall === "right";
+      const span = isVert ? roomL : roomW;
+      const fixed =
+        wall === "top" ? pad + dM / 2 : wall === "bottom" ? roomL - pad - dM / 2 : wall === "left" ? pad + dM / 2 : roomW - pad - dM / 2;
+      const minA = pad + wM / 2;
+      const maxA = Math.max(minA, span - pad - wM / 2);
+      const hasDoor = doors.some((o) => o.wall === wall);
+      const hasWin = windows.some((o) => o.wall === wall);
+      const wBonus = (hasDoor ? -4 : 6) + (avoidWin && hasWin ? -12 : 4);
+      for (let i = 0; i <= 6; i++) {
+        const along = minA + ((maxA - minA) * i) / 6;
+        cands.push({
+          x: Number((isVert ? fixed : along).toFixed(2)),
+          y: Number((isVert ? along : fixed).toFixed(2)),
+          rot,
+          bonus: wBonus - Math.abs(along - span * 0.5) * 0.5,
+        });
+      }
+    }
+    return cands;
+  };
 
   const profiles = [
-    { id: "open-flow", name: "Open flow", description: "Unobstructed central walkway from entry to window." },
-    { id: "cozy-corner", name: "Cozy corner", description: "Anchored corner seating with dedicated reading nook." },
-    { id: "daylight-first", name: "Daylight first", description: "Seating oriented toward windows for maximum natural light." },
-    { id: "social-hub", name: "Social hub", description: "Balanced face-to-face seating around a central table." },
+    { id: "open-flow", name: "Open flow", description: "Anchors main seating along a clean solid wall to preserve a wide entry-to-window walkway." },
+    { id: "cozy-corner", name: "Zoned nook", description: "Tucks primary seating into a sheltered corner with storage aligned flush on solid walls." },
+    { id: "daylight-first", name: "Daylight first", description: "Orients seating and workspace toward natural glazing while keeping tall storage clear of windows." },
+    { id: "social-hub", name: "Social hub", description: "Centers face-to-face seating around a shared focal table with calm perimeter movement." },
   ];
 
-  return profiles.map((p, pIdx) => {
+  return profiles.map((p) => {
+    const ordered = [...included]
+      .map((it) => ({ it: { ...it }, meta: roleOf(it) }))
+      .sort((a, b) => a.meta[0] - b.meta[0]);
     const placed: Array<Record<string, unknown>> = [];
-    const perVariantCount: Record<string, number> = {};
 
-    const collides = (x: number, y: number, wCm: number, dCm: number) => {
-      const hw = wCm / 200 + 0.14;
-      const hd = dCm / 200 + 0.14;
-      return placed.some((other) => {
-        const ohw = Number(other.widthCm ?? 80) / 200 + 0.14;
-        const ohd = Number(other.depthCm ?? 80) / 200 + 0.14;
-        return Math.abs(x - Number(other.x)) < hw + ohw && Math.abs(y - Number(other.y)) < hd + ohd;
+    for (const { it, meta } of ordered) {
+      const role = meta[1];
+      const wM = Number(it.widthCm ?? 80) / 100;
+      const dM = Number(it.depthCm ?? 80) / 100;
+      const isTall = isTallItem(it, String(it.variant || ""));
+      const cands: Array<{ x: number; y: number; rot: number; bonus: number }> = [];
+
+      const placedHero = placed.find((x) => variantForItem(x) === "sofa" || variantForItem(x) === "bed");
+      const placedCoffee = placed.find((x) => {
+        const rv = variantForItem(x);
+        return rv === "coffee-table" || rv === "table";
       });
-    };
 
-    for (let idx = 0; idx < included.length; idx++) {
-      const it = included[idx];
-      const variant = variantForItem(it);
-      const count = perVariantCount[variant] ?? 0;
-      perVariantCount[variant] = count + 1;
-      const wCm = Number(it.widthCm ?? 80);
-      const dCm = Number(it.depthCm ?? 80);
-      const marginX = Math.min(roomW * 0.35, Math.max(styleProf.wallMarginM + 0.25, wCm / 200 + styleProf.wallMarginM));
-      const marginY = Math.min(roomL * 0.35, Math.max(styleProf.wallMarginM + 0.25, dCm / 200 + styleProf.wallMarginM));
-
-      let px = Number(it.x ?? roomW * 0.5);
-      let py = Number(it.y ?? roomL * 0.5);
-      let rot = Number(it.rotation ?? 0);
-
-      if (p.id === "open-flow") {
-        if (variant === "sofa" || variant === "bed") {
-          px = roomW * 0.62 - count * 0.9;
-          py = roomL * 0.34 + count * 0.85;
-          rot = 0;
-        } else if (variant === "table" || variant === "desk") {
-          px = roomW * 0.58 - count * 1.1;
-          py = roomL * 0.64;
-          rot = 0;
-        } else if (variant === "chair") {
-          px = roomW * (0.24 + (count % 3) * 0.24);
-          py = roomL * (0.48 + Math.floor(count / 3) * 0.24);
-          rot = count % 2 === 0 ? 315 : 45;
+      if (role === "sofa" || role === "bed") {
+        const aPad = Math.max(pad, 0.16);
+        if (p.id === "daylight-first" && windows[0] && primaryWin) {
+          const ww = String(windows[0].wall || "top");
+          const faceWin = ww === "top" ? 180 : ww === "bottom" ? 0 : ww === "left" ? 90 : 270;
+          cands.push({
+            x: Number(Math.max(aPad + wM / 2, Math.min(roomW - aPad - wM / 2, primaryWin.x || roomW * 0.5)).toFixed(2)),
+            y: Number((ww === "top" ? roomL * 0.62 : roomL * 0.38).toFixed(2)),
+            rot: faceWin,
+            bonus: 20,
+          });
+        } else if (p.id === "cozy-corner") {
+          const dc = primaryDoor ?? { x: 0.9, y: roomL };
+          const rightSide = dc.x < roomW * 0.5;
+          const topSide = dc.y > roomL * 0.5;
+          cands.push({
+            x: Number((rightSide ? roomW - aPad - wM / 2 - 0.22 : aPad + wM / 2 + 0.22).toFixed(2)),
+            y: Number((topSide ? aPad + dM / 2 + 0.08 : roomL - aPad - dM / 2 - 0.08).toFixed(2)),
+            rot: topSide ? 0 : 180,
+            bonus: 20,
+          });
+        } else if (p.id === "social-hub") {
+          const onTop = doors[0]?.wall !== "top";
+          cands.push({
+            x: Number((roomW * 0.5).toFixed(2)),
+            y: Number((onTop ? roomL * 0.28 : roomL * 0.72).toFixed(2)),
+            rot: onTop ? 0 : 180,
+            bonus: 20,
+          });
         } else {
-          px = roomW - marginX;
-          py = marginY + count * 1.15;
-          rot = 90;
+          const rightFree = (primaryDoor?.x ?? 0.9) < roomW * 0.5;
+          cands.push({
+            x: Number((rightFree ? roomW * 0.6 : roomW * 0.4).toFixed(2)),
+            y: Number((doors[0]?.wall === "top" ? roomL - aPad - dM / 2 : aPad + dM / 2 + 0.14).toFixed(2)),
+            rot: doors[0]?.wall === "top" ? 180 : 0,
+            bonus: 20,
+          });
         }
-      } else if (p.id === "cozy-corner") {
-        if (variant === "sofa" || variant === "bed") {
-          px = roomW * 0.32 + count * 0.9;
-          py = roomL * 0.32 + count * 0.9;
-          rot = 0;
-        } else if (variant === "table" || variant === "desk") {
-          px = roomW * 0.34 + count * 1.1;
-          py = roomL * 0.62;
-          rot = 0;
-        } else if (variant === "chair") {
-          px = roomW * (0.68 - (count % 2) * 0.25);
-          py = roomL * (0.40 + Math.floor(count / 2) * 0.28);
-          rot = 225;
-        } else {
-          px = roomW - marginX;
-          py = roomL * 0.75 - count * 1.05;
-          rot = 90;
-        }
-      } else if (p.id === "daylight-first") {
-        if (variant === "sofa" || variant === "bed") {
-          px = roomW * 0.52;
-          py = roomL * 0.64 - count * 1.05;
-          rot = 180;
-        } else if (variant === "table" || variant === "desk") {
-          px = roomW * 0.25 + count * 1.1;
-          py = roomL * 0.34;
-          rot = 0;
-        } else if (variant === "chair") {
-          px = roomW * (0.22 + (count % 3) * 0.26);
-          py = roomL * (0.68 - Math.floor(count / 3) * 0.24);
-          rot = 0;
-        } else {
-          px = roomW - marginX;
-          py = roomL - marginY - count * 1.05;
-          rot = 90;
+        cands.push(...wallCandidates(wM, dM, role === "bed"));
+      } else if (role === "tall-storage" || role === "kitchen" || role === "desk") {
+        cands.push(...wallCandidates(wM, dM, role === "tall-storage"));
+      } else if (role === "coffee-table" && placedHero) {
+        const sRad = (Number(placedHero.rotation ?? 0) * Math.PI) / 180;
+        const fx = -Math.sin(sRad);
+        const fy = Math.cos(sRad);
+        const lx = Math.cos(sRad);
+        const ly = Math.sin(sRad);
+        const sBox = solverBox(placedHero);
+        const baseD = Math.abs(fy) > Math.abs(fx) ? sBox.effD / 2 + dM / 2 + 0.44 : sBox.effW / 2 + dM / 2 + 0.44;
+        for (const dOff of [0, 0.08, -0.06, 0.16]) {
+          for (const lat of [0, -0.22, 0.22]) {
+            cands.push({
+              x: Number((Number(placedHero.x) + fx * (baseD + dOff) + lx * lat).toFixed(2)),
+              y: Number((Number(placedHero.y) + fy * (baseD + dOff) + ly * lat).toFixed(2)),
+              rot: Number(placedHero.rotation ?? 0) % 180,
+              bonus: 26 - Math.abs(lat) * 8,
+            });
+          }
         }
       } else {
-        const angle = (idx / Math.max(1, included.length)) * Math.PI * 2;
-        px = roomW * 0.5 + Math.cos(angle) * (roomW * 0.26);
-        py = roomL * 0.5 + Math.sin(angle) * (roomL * 0.26);
-        rot = (pIdx * 45 + count * 45) % 360;
-      }
-
-      // Style semantics modulation
-      if (styleProf.symmetryMode === "strict") {
-        if (variant === "sofa" || variant === "bed" || variant === "table") {
-          px = roomW * 0.5;
-          rot = 0;
-        } else if (variant === "chair") {
-          const side = count % 2 === 0 ? -1 : 1;
-          px = roomW * 0.5 + side * Math.min(roomW * 0.28, 1.3);
-          rot = side < 0 ? 45 : 315;
+        const fX = placedCoffee ? Number(placedCoffee.x) : placedHero ? Number(placedHero.x) : roomW * 0.5;
+        const fY = placedCoffee ? Number(placedCoffee.y) : placedHero ? Number(placedHero.y) + 0.9 : roomL * 0.5;
+        if (placedHero && role === "chair") {
+          const sRad = (Number(placedHero.rotation ?? 0) * Math.PI) / 180;
+          const fx = -Math.sin(sRad);
+          const fy = Math.cos(sRad);
+          const rx = Math.cos(sRad);
+          const ry = Math.sin(sRad);
+          const sW = Number(placedHero.widthCm ?? 200) / 100;
+          const wingS = sW * 0.5 + wM * 0.5 + 0.42;
+          for (const off of [
+            { dx: -rx * wingS + fx * 0.65, dy: -ry * wingS + fy * 0.65, b: 20 },
+            { dx: rx * wingS + fx * 0.65, dy: ry * wingS + fy * 0.65, b: 20 },
+            { dx: fx * 1.45, dy: fy * 1.45, b: 17 },
+          ]) {
+            const cx = Number(placedHero.x) + off.dx;
+            const cy = Number(placedHero.y) + off.dy;
+            cands.push({
+              x: Number(cx.toFixed(2)),
+              y: Number(cy.toFixed(2)),
+              rot: faceAngle(cx, cy, fX, fY, ortho),
+              bonus: off.b,
+            });
+          }
         }
-      } else if (styleProf.organicAngle > 0 && variant === "chair") {
-        rot = ((count % 2 === 0 ? styleProf.organicAngle : 360 - styleProf.organicAngle) + 360) % 360;
-      } else if (styleProf.declutter) {
-        rot = Math.round(rot / 90) * 90;
+        for (const r of [1.0, 1.35, 1.75]) {
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2;
+            const cx = Number((fX + Math.cos(a) * r).toFixed(2));
+            const cy = Number((fY + Math.sin(a) * r).toFixed(2));
+            cands.push({
+              x: cx,
+              y: cy,
+              rot: role === "chair" ? faceAngle(cx, cy, fX, fY, ortho) : 0,
+              bonus: 6,
+            });
+          }
+        }
       }
 
-      if (styleProf.loftOpenCenter && (variant === "shelf" || variant === "wardrobe" || variant === "desk")) {
-        px = idx % 2 === 0 ? roomW - marginX : marginX;
-        rot = 90;
-      }
-      if (styleProf.studyCorner && (variant === "shelf" || variant === "desk")) {
-        px = roomW * 0.8;
-        py = variant === "shelf" ? roomL * 0.28 : roomL * 0.62;
-      }
-
-      px = Math.max(marginX, Math.min(roomW - marginX, px));
-      py = Math.max(marginY, Math.min(roomL - marginY, py));
-
-      let attempt = 0;
-      while (collides(px, py, wCm, dCm) && attempt < 24) {
-        attempt++;
-        const theta = attempt * 0.9;
-        const radius = 0.35 + attempt * 0.14;
-        px = Math.max(marginX, Math.min(roomW - marginX, px + Math.cos(theta) * radius));
-        py = Math.max(marginY, Math.min(roomL - marginY, py + Math.sin(theta) * radius));
+      // Coarse room grid fallback
+      for (const gx of [0.18, 0.36, 0.52, 0.68, 0.84]) {
+        for (const gy of [0.18, 0.36, 0.54, 0.72, 0.84]) {
+          for (const r of [0, 90, 180, 270]) {
+            cands.push({ x: Number((roomW * gx).toFixed(2)), y: Number((roomL * gy).toFixed(2)), rot: r, bonus: -8 });
+          }
+        }
       }
 
+      let picked: Record<string, unknown> | null = null;
+      for (const minGap of [0.24, 0.16, 0.06, -0.02]) {
+        let bestCand: Record<string, unknown> | null = null;
+        let bestObj = -Infinity;
+        for (const cand of cands) {
+          const probe = {
+            ...it,
+            x: cand.x,
+            y: cand.y,
+            rotation: ((cand.rot % 360) + 360) % 360,
+          };
+          const box = solverBox(probe);
+          if (box.minX < pad || box.minY < pad || box.maxX > roomW - pad || box.maxY > roomL - pad) continue;
+          if (placed.some((o) => solverGap(box, solverBox(o)) < minGap)) continue;
+
+          let doorDist = Infinity;
+          for (const d of doors) {
+            const dc = openingCenter(d, roomW, roomL);
+            const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
+            const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
+            doorDist = Math.min(doorDist, Math.hypot(dc.x - nx, dc.y - ny));
+          }
+          if (doorDist < 1.04 && minGap > 0.06) continue;
+
+          const winBlocked = isTall && windows.some((w) => {
+            const wc = openingCenter(w, roomW, roomL);
+            const ww = Number(w.widthM ?? 1.8) * 0.6;
+            const wall = String(w.wall || "top");
+            const near =
+              (wall === "left" && box.minX < 0.65) ||
+              (wall === "right" && roomW - box.maxX < 0.65) ||
+              (wall === "top" && box.minY < 0.65) ||
+              (wall === "bottom" && roomL - box.maxY < 0.65);
+            const span = wall === "left" || wall === "right"
+              ? Math.abs(cand.y - wc.y) < ww
+              : Math.abs(cand.x - wc.x) < ww;
+            return near && span;
+          });
+          if (winBlocked && minGap > 0.06) continue;
+
+          const sc = scoreLayout([...placed, probe], dimensions, openings, effectiveBias);
+          const wallDist = Math.min(box.minX, roomW - box.maxX, box.minY, roomL - box.maxY);
+          const wallBonus = (role === "tall-storage" || role === "desk")
+            ? (wallDist < 0.25 ? 24 : -wallDist * 40)
+            : 0;
+          const obj = sc.movement * 1.4 + sc.light * 1.1 + sc.space * 1.0 + cand.bonus + wallBonus;
+          if (obj > bestObj) {
+            bestObj = obj;
+            bestCand = probe;
+          }
+        }
+        if (bestCand) {
+          picked = bestCand;
+          break;
+        }
+      }
+
+      const finalPick = picked ?? {
+        ...it,
+        x: Number(Math.max(pad + wM / 2, Math.min(roomW - pad - wM / 2, Number(it.x ?? roomW * 0.5))).toFixed(2)),
+        y: Number(Math.max(pad + dM / 2, Math.min(roomL - pad - dM / 2, Number(it.y ?? roomL * 0.5))).toFixed(2)),
+        rotation: Number(it.rotation ?? 0),
+      };
       placed.push({
-        id: it.id,
-        name: it.name,
-        category: it.category || "Seating",
-        widthCm: wCm,
-        depthCm: dCm,
-        x: Number(px.toFixed(2)),
-        y: Number(py.toFixed(2)),
-        rotation: ((rot % 360) + 360) % 360,
-        icon: it.icon || "chair",
-        variant,
+        id: finalPick.id,
+        name: finalPick.name,
+        category: finalPick.category || "Seating",
+        widthCm: Number(finalPick.widthCm ?? 80),
+        depthCm: Number(finalPick.depthCm ?? 80),
+        x: Number(finalPick.x),
+        y: Number(finalPick.y),
+        rotation: ((Number(finalPick.rotation ?? 0) % 360) + 360) % 360,
+        icon: finalPick.icon || "chair",
+        variant: variantForItem(finalPick),
       });
     }
 
@@ -491,7 +656,7 @@ function generateLayouts(
       items: placed,
       metrics: scoreLayout(placed, dimensions, openings, effectiveBias),
     };
-  });
+  }).sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement);
 }
 
 Deno.serve(async (req: Request) => {

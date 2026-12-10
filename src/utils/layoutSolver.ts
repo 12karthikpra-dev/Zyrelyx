@@ -1,0 +1,807 @@
+import type {
+  DesignMovement,
+  LayoutOption,
+  PlacedFurnitureItem,
+  RoomDimensions,
+  RoomOpening,
+} from '../types/roomfit';
+import { DOOR_CLEARANCE_M, ITEM_PROXIMITY_GAP_M, WALL_MARGIN_M, WINDOW_PROXIMITY_M, WINDOW_SPAN_FACTOR } from './constants';
+import { computeLayoutMetrics, getBoundingBox, getOpeningCenter, type BoundingBox } from './scoring';
+
+type ItemRole =
+  | 'hero-sofa'
+  | 'hero-bed'
+  | 'kitchen'
+  | 'dining-table'
+  | 'coffee-table'
+  | 'nightstand'
+  | 'tall-storage'
+  | 'desk-vanity'
+  | 'dining-chair'
+  | 'lounge-chair'
+  | 'accent';
+
+type WallSide = 'top' | 'bottom' | 'left' | 'right';
+
+export interface StrategyDescriptor {
+  id: 'open-flow' | 'cozy-corner' | 'daylight-first' | 'social-hub';
+  name: string;
+  strategy: string;
+  description: string;
+}
+
+export const LAYOUT_STRATEGIES: StrategyDescriptor[] = [
+  {
+    id: 'open-flow',
+    name: 'Open flow',
+    strategy: 'Unobstructed circulation',
+    description: 'Anchors main seating along a clean solid wall to preserve a wide entry-to-window walkway.',
+  },
+  {
+    id: 'cozy-corner',
+    name: 'Zoned nook',
+    strategy: 'Intimate conversation',
+    description: 'Tucks primary seating into a sheltered corner with storage aligned flush on solid walls.',
+  },
+  {
+    id: 'daylight-first',
+    name: 'Daylight first',
+    strategy: 'Window-aligned orientation',
+    description: 'Orients seating and workspace toward natural glazing while keeping tall storage clear of windows.',
+  },
+  {
+    id: 'social-hub',
+    name: 'Social hub',
+    strategy: 'Balanced gathering',
+    description: 'Centers face-to-face seating around a shared focal table with calm perimeter movement.',
+  },
+];
+
+function snapAngle(deg: number, step = 15): number {
+  return ((Math.round(deg / step) * step) % 360 + 360) % 360;
+}
+
+function clampCoord(v: number, halfSpan: number, roomSpan: number, pad: number): number {
+  const min = Math.min(roomSpan * 0.5, halfSpan + pad);
+  const max = Math.max(min, roomSpan - halfSpan - pad);
+  return Number(Math.min(max, Math.max(min, v)).toFixed(2));
+}
+
+function boxesGap(a: BoundingBox, b: BoundingBox): number {
+  const dx = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+  const dy = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+  if (dx === 0 && dy === 0) return -Math.min(Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX), Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+  return Math.hypot(dx, dy);
+}
+
+function facePointAngle(fromX: number, fromY: number, targetX: number, targetY: number, orthogonal = false): number {
+  const rad = Math.atan2(-(targetX - fromX), targetY - fromY);
+  const rawDeg = ((rad * 180) / Math.PI + 360) % 360;
+  return snapAngle(rawDeg, orthogonal ? 90 : 15);
+}
+
+function doorMinDist(box: BoundingBox, doors: RoomOpening[], dimensions: RoomDimensions): number {
+  let minDist = Infinity;
+  for (const door of doors) {
+    const dc = getOpeningCenter(door, dimensions);
+    const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
+    const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
+    minDist = Math.min(minDist, Math.hypot(dc.x - nx, dc.y - ny));
+  }
+  return minDist;
+}
+
+function blocksWindow(
+  box: BoundingBox,
+  windows: RoomOpening[],
+  dimensions: RoomDimensions,
+  tallOnly: boolean,
+  isTall: boolean,
+): boolean {
+  if (tallOnly && !isTall) return false;
+  for (const win of windows) {
+    const winCenter = win.offsetM + win.widthM / 2;
+    const halfSpan = (win.widthM * WINDOW_SPAN_FACTOR) / 2;
+    const spanMin = winCenter - halfSpan;
+    const spanMax = winCenter + halfSpan;
+    const nearWall =
+      (win.wall === 'left' && box.minX < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'right' && dimensions.widthM - box.maxX < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'top' && box.minY < WINDOW_PROXIMITY_M) ||
+      (win.wall === 'bottom' && dimensions.lengthM - box.maxY < WINDOW_PROXIMITY_M);
+    const overlapsSpan =
+      win.wall === 'left' || win.wall === 'right'
+        ? box.maxY > spanMin && box.minY < spanMax
+        : box.maxX > spanMin && box.minX < spanMax;
+    if (nearWall && overlapsSpan) return true;
+  }
+  return false;
+}
+
+function distanceToNearestWall(box: BoundingBox, dims: RoomDimensions): number {
+  return Math.min(box.minX, dims.widthM - box.maxX, box.minY, dims.lengthM - box.maxY);
+}
+
+function classifyRole(item: PlacedFurnitureItem, hasDiningTable: boolean): ItemRole {
+  const n = item.name.toLowerCase();
+  if (item.shape === 'sofa') return 'hero-sofa';
+  if (item.shape === 'bed') return 'hero-bed';
+  if (item.shape === 'kitchen') return 'kitchen';
+  if (item.shape === 'dining-table' || (item.shape === 'table' && /dining/.test(n))) return 'dining-table';
+  if (item.shape === 'coffee-table' || /coffee|center table/.test(n)) return 'coffee-table';
+  if (item.shape === 'nightstand' || /nightstand|side table|bedside/.test(n)) return 'nightstand';
+  if (item.shape === 'shelf' || item.shape === 'wardrobe' || item.category === 'Storage') return 'tall-storage';
+  if (item.shape === 'desk' || item.shape === 'vanity' || /desk|study|vanity/.test(n)) return 'desk-vanity';
+  if (item.shape === 'chair') {
+    if (hasDiningTable && (/dining/.test(n) || item.catalogId === 'dining-chair')) return 'dining-chair';
+    return 'lounge-chair';
+  }
+  if (item.shape === 'table') return 'coffee-table';
+  return 'accent';
+}
+
+const ROLE_ORDER: Record<ItemRole, number> = {
+  'hero-bed': 0,
+  'hero-sofa': 1,
+  kitchen: 2,
+  'dining-table': 3,
+  'coffee-table': 4,
+  nightstand: 5,
+  'tall-storage': 6,
+  'desk-vanity': 7,
+  'dining-chair': 8,
+  'lounge-chair': 9,
+  accent: 10,
+};
+
+interface CandidatePose {
+  x: number;
+  y: number;
+  rotation: number;
+  wallHugging?: boolean;
+  priorityBonus?: number;
+}
+
+function wallAlignedCandidates(
+  item: PlacedFurnitureItem,
+  dims: RoomDimensions,
+  walls: WallSide[],
+  pad: number,
+  openings: RoomOpening[],
+  avoidWindows: boolean,
+): CandidatePose[] {
+  const out: CandidatePose[] = [];
+  const wallRot: Record<WallSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
+
+  for (const wall of walls) {
+    const rot = wallRot[wall];
+    const isVert = wall === 'left' || wall === 'right';
+    const wallSpan = isVert ? dims.lengthM : dims.widthM;
+    const itemHalfAlong = item.widthM / 2;
+    const itemHalfOut = item.depthM / 2;
+    const wallOpenings = openings.filter((o) => o.wall === wall);
+
+    // Base penalty if this wall hosts windows (when placing tall storage) or doors
+    const hasDoor = wallOpenings.some((o) => o.kind === 'door');
+    const hasWin = wallOpenings.some((o) => o.kind === 'window');
+    const wallCleanBonus = (hasDoor ? -4 : 6) + (avoidWindows && hasWin ? -12 : 4);
+
+    const fixedCoord =
+      wall === 'top'
+        ? pad + itemHalfOut
+        : wall === 'bottom'
+        ? dims.lengthM - pad - itemHalfOut
+        : wall === 'left'
+        ? pad + itemHalfOut
+        : dims.widthM - pad - itemHalfOut;
+
+    const minAlong = pad + itemHalfAlong;
+    const maxAlong = Math.max(minAlong, wallSpan - pad - itemHalfAlong);
+    const steps = 6;
+    const sweepTargets = new Set<number>([wallSpan * 0.5, minAlong, maxAlong]);
+    for (let i = 0; i <= steps; i++) {
+      sweepTargets.add(minAlong + ((maxAlong - minAlong) * i) / steps);
+    }
+
+    for (const rawAlong of sweepTargets) {
+      const along = Math.min(maxAlong, Math.max(minAlong, rawAlong));
+      const x = isVert ? fixedCoord : along;
+      const y = isVert ? along : fixedCoord;
+      out.push({
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        rotation: rot,
+        wallHugging: true,
+        priorityBonus: wallCleanBonus - Math.abs(along - wallSpan * 0.5) * 0.6,
+      });
+    }
+  }
+  return out;
+}
+
+function buildHeroCandidates(
+  item: PlacedFurnitureItem,
+  strategyId: StrategyDescriptor['id'],
+  dims: RoomDimensions,
+  openings: RoomOpening[],
+  pad: number,
+): CandidatePose[] {
+  const { widthM: w, lengthM: l } = dims;
+  const doors = openings.filter((o) => o.kind === 'door');
+  const windows = openings.filter((o) => o.kind === 'window');
+  const primaryDoor = doors[0];
+  const primaryWin = windows[0];
+  const poses: CandidatePose[] = [];
+
+  const isBed = item.shape === 'bed';
+  const anchorPad = Math.max(pad, isBed ? 0.14 : 0.18);
+
+  // Clean wall-hugging anchors across all 4 walls
+  const allWallPoses = wallAlignedCandidates(item, dims, ['top', 'left', 'right', 'bottom'], anchorPad, openings, isBed);
+
+  if (strategyId === 'daylight-first' && primaryWin) {
+    const wc = getOpeningCenter(primaryWin, dims);
+    const faceWinRot =
+      primaryWin.wall === 'top'
+        ? 180
+        : primaryWin.wall === 'bottom'
+        ? 0
+        : primaryWin.wall === 'left'
+        ? 90
+        : 270;
+
+    // Facing window across central zone or perpendicular on clean adjacent wall
+    if (primaryWin.wall === 'top' || primaryWin.wall === 'bottom') {
+      poses.push({
+        x: clampCoord(wc.x, item.widthM / 2, w, anchorPad),
+        y: clampCoord(primaryWin.wall === 'top' ? l * 0.62 : l * 0.38, item.depthM / 2, l, anchorPad),
+        rotation: faceWinRot,
+        priorityBonus: 18,
+      });
+      // Perpendicular sofa/bed on right or left wall enjoying sidelight
+      poses.push({
+        x: clampCoord(w - item.depthM / 2 - anchorPad, item.depthM / 2, w, anchorPad),
+        y: clampCoord(l * 0.5, item.widthM / 2, l, anchorPad),
+        rotation: 90,
+        wallHugging: true,
+        priorityBonus: 15,
+      });
+      poses.push({
+        x: clampCoord(item.depthM / 2 + anchorPad, item.depthM / 2, w, anchorPad),
+        y: clampCoord(l * 0.5, item.widthM / 2, l, anchorPad),
+        rotation: 270,
+        wallHugging: true,
+        priorityBonus: 15,
+      });
+    } else {
+      poses.push({
+        x: clampCoord(primaryWin.wall === 'left' ? w * 0.62 : w * 0.38, item.depthM / 2, w, anchorPad),
+        y: clampCoord(wc.y, item.widthM / 2, l, anchorPad),
+        rotation: faceWinRot,
+        priorityBonus: 18,
+      });
+    }
+  } else if (strategyId === 'cozy-corner') {
+    // Sheltered corner farthest from entry door
+    const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
+    const farXRight = dc.x < w * 0.5;
+    const farYBottom = dc.y < l * 0.5;
+    const cornerWalls: WallSide[] = [farYBottom ? 'bottom' : 'top', farXRight ? 'right' : 'left'];
+    for (const cw of cornerWalls) {
+      const isVert = cw === 'left' || cw === 'right';
+      const fixed =
+        cw === 'top'
+          ? anchorPad + item.depthM / 2 + 0.08
+          : cw === 'bottom'
+          ? l - anchorPad - item.depthM / 2 - 0.08
+          : cw === 'left'
+          ? anchorPad + item.depthM / 2 + 0.08
+          : w - anchorPad - item.depthM / 2 - 0.08;
+      const along = isVert
+        ? farYBottom
+          ? l - anchorPad - item.widthM / 2 - 0.25
+          : anchorPad + item.widthM / 2 + 0.25
+        : farXRight
+        ? w - anchorPad - item.widthM / 2 - 0.25
+        : anchorPad + item.widthM / 2 + 0.25;
+      const rotMap: Record<WallSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
+      poses.push({
+        x: isVert ? fixed : along,
+        y: isVert ? along : fixed,
+        rotation: rotMap[cw],
+        wallHugging: true,
+        priorityBonus: 18,
+      });
+    }
+  } else if (strategyId === 'social-hub') {
+    // Centered symmetric anchor along main wall or floating facing center
+    const preferredWall: WallSide =
+      primaryDoor?.wall === 'bottom'
+        ? 'top'
+        : primaryDoor?.wall === 'top'
+        ? 'bottom'
+        : primaryDoor?.wall === 'left'
+        ? 'right'
+        : 'left';
+    const rotMap: Record<WallSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
+    if (preferredWall === 'top' || preferredWall === 'bottom') {
+      poses.push({
+        x: Number((w * 0.5).toFixed(2)),
+        y: clampCoord(preferredWall === 'top' ? l * 0.28 : l * 0.72, item.depthM / 2, l, anchorPad),
+        rotation: rotMap[preferredWall],
+        priorityBonus: 18,
+      });
+    } else {
+      poses.push({
+        x: clampCoord(preferredWall === 'left' ? w * 0.28 : w * 0.72, item.depthM / 2, w, anchorPad),
+        y: Number((l * 0.5).toFixed(2)),
+        rotation: rotMap[preferredWall],
+        priorityBonus: 18,
+      });
+    }
+  } else {
+    // 'open-flow': anchor opposite door keeping entry corridor completely clear
+    const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
+    const rightHalfFree = dc.x < w * 0.5;
+    poses.push({
+      x: clampCoord(rightHalfFree ? w * 0.62 : w * 0.38, item.widthM / 2, w, anchorPad),
+      y: clampCoord(primaryDoor?.wall === 'top' ? l - anchorPad - item.depthM / 2 : anchorPad + item.depthM / 2 + 0.14, item.depthM / 2, l, anchorPad),
+      rotation: primaryDoor?.wall === 'top' ? 180 : 0,
+      wallHugging: true,
+      priorityBonus: 18,
+    });
+    poses.push({
+      x: clampCoord(rightHalfFree ? w - anchorPad - item.depthM / 2 : anchorPad + item.depthM / 2, item.depthM / 2, w, anchorPad),
+      y: clampCoord(l * 0.48, item.widthM / 2, l, anchorPad),
+      rotation: rightHalfFree ? 90 : 270,
+      wallHugging: true,
+      priorityBonus: 15,
+    });
+  }
+
+  return [...poses, ...allWallPoses];
+}
+
+function buildRoleCandidates(
+  item: PlacedFurnitureItem,
+  role: ItemRole,
+  placed: PlacedFurnitureItem[],
+  strategyId: StrategyDescriptor['id'],
+  dims: RoomDimensions,
+  openings: RoomOpening[],
+  movement: DesignMovement | undefined,
+): CandidatePose[] {
+  const { widthM: w, lengthM: l } = dims;
+  const pad = Math.max(0.12, movement?.spatialProfile.wallMarginM ?? 0.14);
+  const ortho = Boolean(movement?.spatialProfile.declutterBias || movement?.spatialProfile.symmetryMode === 'strict');
+  const doors = openings.filter((o) => o.kind === 'door');
+  const windows = openings.filter((o) => o.kind === 'window');
+
+  const placedSofa = placed.find((p) => p.shape === 'sofa');
+  const placedBed = placed.find((p) => p.shape === 'bed');
+  const placedCoffee = placed.find((p) => p.shape === 'coffee-table' || (p.shape === 'table' && !/dining/.test(p.name.toLowerCase())));
+  const placedDining = placed.find((p) => p.shape === 'dining-table' || (p.shape === 'table' && /dining/.test(p.name.toLowerCase())));
+
+  if (role === 'hero-sofa' || role === 'hero-bed') {
+    return buildHeroCandidates(item, strategyId, dims, openings, pad);
+  }
+
+  if (role === 'tall-storage' || role === 'kitchen') {
+    // Tall storage strictly prefers solid walls (top/bottom/left/right) without windows
+    return wallAlignedCandidates(item, dims, ['left', 'bottom', 'right', 'top'], pad, openings, true);
+  }
+
+  if (role === 'desk-vanity') {
+    const winWall = windows[0]?.wall;
+    const orderedWalls: WallSide[] = winWall
+      ? [winWall, ...(['top', 'right', 'bottom', 'left'] as WallSide[]).filter((wl) => wl !== winWall)]
+      : ['top', 'right', 'left', 'bottom'];
+    return wallAlignedCandidates(item, dims, orderedWalls, pad + 0.04, openings, false);
+  }
+
+  if (role === 'coffee-table' && placedSofa) {
+    const rad = (placedSofa.rotation * Math.PI) / 180;
+    const fx = -Math.sin(rad);
+    const fy = Math.cos(rad);
+    const lx = Math.cos(rad);
+    const ly = Math.sin(rad);
+    const sofaBox = getBoundingBox(placedSofa);
+    const baseDist = Math.abs(fy) > Math.abs(fx)
+      ? sofaBox.effD / 2 + item.depthM / 2 + 0.44
+      : sofaBox.effW / 2 + item.depthM / 2 + 0.44;
+    const rot = placedSofa.rotation % 180;
+    const candidates: CandidatePose[] = [];
+    for (const dOff of [0, 0.08, -0.06, 0.16]) {
+      for (const latOff of [0, -0.22, 0.22]) {
+        const dist = baseDist + dOff;
+        candidates.push({
+          x: Number((placedSofa.x + fx * dist + lx * latOff).toFixed(2)),
+          y: Number((placedSofa.y + fy * dist + ly * latOff).toFixed(2)),
+          rotation: rot,
+          priorityBonus: 26 - Math.abs(latOff) * 8 - Math.abs(dOff) * 6,
+        });
+      }
+    }
+    return candidates;
+  }
+
+  if (role === 'nightstand' && placedBed) {
+    const rad = (placedBed.rotation * Math.PI) / 180;
+    const fx = -Math.sin(rad);
+    const fy = Math.cos(rad);
+    const rx = Math.cos(rad);
+    const ry = Math.sin(rad);
+    const sideOffset = placedBed.widthM / 2 + item.widthM / 2 + 0.14;
+    const headBackOffset = -placedBed.depthM * 0.34;
+    return [
+      {
+        x: Number((placedBed.x + rx * sideOffset + fx * headBackOffset).toFixed(2)),
+        y: Number((placedBed.y + ry * sideOffset + fy * headBackOffset).toFixed(2)),
+        rotation: placedBed.rotation,
+        wallHugging: true,
+        priorityBonus: 24,
+      },
+      {
+        x: Number((placedBed.x - rx * sideOffset + fx * headBackOffset).toFixed(2)),
+        y: Number((placedBed.y - ry * sideOffset + fy * headBackOffset).toFixed(2)),
+        rotation: placedBed.rotation,
+        wallHugging: true,
+        priorityBonus: 24,
+      },
+    ];
+  }
+
+  if (role === 'dining-table') {
+    return [
+      { x: Number((w * 0.5).toFixed(2)), y: Number((l * 0.52).toFixed(2)), rotation: 0, priorityBonus: 16 },
+      { x: Number((w * 0.65).toFixed(2)), y: Number((l * 0.62).toFixed(2)), rotation: 0, priorityBonus: 14 },
+      { x: Number((w * 0.35).toFixed(2)), y: Number((l * 0.42).toFixed(2)), rotation: 0, priorityBonus: 14 },
+      { x: Number((w * 0.5).toFixed(2)), y: Number((l * 0.52).toFixed(2)), rotation: 90, priorityBonus: 12 },
+    ];
+  }
+
+  if (role === 'dining-chair' && placedDining) {
+    const dBox = getBoundingBox(placedDining);
+    const gap = 0.18;
+    const cx = placedDining.x;
+    const cy = placedDining.y;
+    const offsets = [
+      { x: cx - 0.45, y: cy - dBox.effD / 2 - item.depthM / 2 - gap, rot: 0 },
+      { x: cx + 0.45, y: cy - dBox.effD / 2 - item.depthM / 2 - gap, rot: 0 },
+      { x: cx - 0.45, y: cy + dBox.effD / 2 + item.depthM / 2 + gap, rot: 180 },
+      { x: cx + 0.45, y: cy + dBox.effD / 2 + item.depthM / 2 + gap, rot: 180 },
+      { x: cx - dBox.effW / 2 - item.depthM / 2 - gap, y: cy, rot: 270 },
+      { x: cx + dBox.effW / 2 + item.depthM / 2 + gap, y: cy, rot: 90 },
+    ];
+    return offsets.map((o) => ({ x: Number(o.x.toFixed(2)), y: Number(o.y.toFixed(2)), rotation: o.rot, priorityBonus: 22 }));
+  }
+
+  // Lounge / accent seating around conversation focal point (coffee table or sofa front)
+  const focalX =
+    placedCoffee?.x ??
+    (placedSofa ? placedSofa.x - Math.sin((placedSofa.rotation * Math.PI) / 180) * 1.15 : w * 0.5);
+  const focalY =
+    placedCoffee?.y ??
+    (placedSofa ? placedSofa.y + Math.cos((placedSofa.rotation * Math.PI) / 180) * 1.15 : l * 0.5);
+
+  const candidates: CandidatePose[] = [];
+  if (placedSofa) {
+    const rad = (placedSofa.rotation * Math.PI) / 180;
+    const fx = -Math.sin(rad);
+    const fy = Math.cos(rad);
+    const rx = Math.cos(rad);
+    const ry = Math.sin(rad);
+    const wingSide = placedSofa.widthM * 0.5 + item.widthM * 0.5 + 0.42;
+    const wingForward = 0.72;
+    const oppositeDist = placedCoffee
+      ? (placedCoffee.depthM / 2 + item.depthM / 2 + 0.55)
+      : 1.55;
+
+    const ringOffsets =
+      strategyId === 'social-hub'
+        ? [
+            { dx: rx * wingSide + fx * wingForward, dy: ry * wingSide + fy * wingForward, b: 20 },
+            { dx: -rx * wingSide + fx * wingForward, dy: -ry * wingSide + fy * wingForward, b: 20 },
+            { dx: fx * oppositeDist - rx * 0.45, dy: fy * oppositeDist - ry * 0.45, b: 19 },
+            { dx: fx * oppositeDist + rx * 0.45, dy: fy * oppositeDist + ry * 0.45, b: 19 },
+          ]
+        : [
+            { dx: -rx * wingSide + fx * wingForward, dy: -ry * wingSide + fy * wingForward, b: 19 },
+            { dx: rx * wingSide + fx * wingForward, dy: ry * wingSide + fy * wingForward, b: 19 },
+            { dx: fx * oppositeDist, dy: fy * oppositeDist, b: 16 },
+            { dx: -rx * (wingSide + 0.25) + fx * 0.2, dy: -ry * (wingSide + 0.25) + fy * 0.2, b: 14 },
+            { dx: rx * (wingSide + 0.25) + fx * 0.2, dy: ry * (wingSide + 0.25) + fy * 0.2, b: 14 },
+          ];
+
+    for (const off of ringOffsets) {
+      const cx = (placedCoffee ? focalX : placedSofa.x) + off.dx - (placedCoffee ? fx * 0.4 : 0);
+      const cy = (placedCoffee ? focalY : placedSofa.y) + off.dy - (placedCoffee ? fy * 0.4 : 0);
+      candidates.push({
+        x: Number(cx.toFixed(2)),
+        y: Number(cy.toFixed(2)),
+        rotation: facePointAngle(cx, cy, focalX, focalY, ortho),
+        priorityBonus: off.b,
+      });
+    }
+  }
+
+  // Fallback structured room grid + corner nooks pointing inward toward room center
+  for (const r of [1.0, 1.35, 1.75]) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const cx = Number((focalX + Math.cos(a) * r).toFixed(2));
+      const cy = Number((focalY + Math.sin(a) * r).toFixed(2));
+      candidates.push({
+        x: cx,
+        y: cy,
+        rotation: role === 'accent' ? 0 : facePointAngle(cx, cy, focalX, focalY, ortho),
+        priorityBonus: role === 'accent' ? 6 : 8,
+      });
+    }
+  }
+
+  // Dedicated window/corner pockets for accents (plants/lamps) and cozy reading chairs
+  const dc = doors[0] ? getOpeningCenter(doors[0], dims) : null;
+  const wc = windows[0] ? getOpeningCenter(windows[0], dims) : null;
+  if (role === 'accent') {
+    if (wc && item.shape === 'plant') {
+      const wOff = windows[0].wall === 'top' || windows[0].wall === 'bottom'
+        ? [wc.x - windows[0].widthM * 0.45 - 0.25, wc.x + windows[0].widthM * 0.45 + 0.25]
+        : [wc.y - windows[0].widthM * 0.45 - 0.25, wc.y + windows[0].widthM * 0.45 + 0.25];
+      for (const pos of wOff) {
+        const px = windows[0].wall === 'left' ? pad + 0.25 : windows[0].wall === 'right' ? w - pad - 0.25 : pos;
+        const py = windows[0].wall === 'top' ? pad + 0.25 : windows[0].wall === 'bottom' ? l - pad - 0.25 : pos;
+        candidates.unshift({ x: Number(px.toFixed(2)), y: Number(py.toFixed(2)), rotation: 0, priorityBonus: 20 });
+      }
+    }
+    if (placedSofa && item.shape === 'lamp') {
+      const rad = (placedSofa.rotation * Math.PI) / 180;
+      const rx = Math.cos(rad);
+      const ry = Math.sin(rad);
+      const span = placedSofa.widthM / 2 + item.widthM / 2 + 0.16;
+      candidates.unshift(
+        { x: Number((placedSofa.x + rx * span).toFixed(2)), y: Number((placedSofa.y + ry * span).toFixed(2)), rotation: 0, priorityBonus: 22 },
+        { x: Number((placedSofa.x - rx * span).toFixed(2)), y: Number((placedSofa.y - ry * span).toFixed(2)), rotation: 0, priorityBonus: 22 },
+      );
+    }
+    const corners = [
+      { x: pad + item.widthM / 2 + 0.08, y: pad + item.depthM / 2 + 0.08 },
+      { x: w - pad - item.widthM / 2 - 0.08, y: pad + item.depthM / 2 + 0.08 },
+      { x: pad + item.widthM / 2 + 0.08, y: l - pad - item.depthM / 2 - 0.08 },
+      { x: w - pad - item.widthM / 2 - 0.08, y: l - pad - item.depthM / 2 - 0.08 },
+    ];
+    for (const c of corners) {
+      const farDoor = dc ? Math.hypot(c.x - dc.x, c.y - dc.y) > DOOR_CLEARANCE_M + 0.25 : true;
+      candidates.push({
+        x: Number(c.x.toFixed(2)),
+        y: Number(c.y.toFixed(2)),
+        rotation: 0,
+        priorityBonus: farDoor ? 16 : 4,
+      });
+    }
+  }
+
+  return candidates;
+}
+
+function addCoarseGridFallback(
+  role: ItemRole,
+  dims: RoomDimensions,
+  movement: DesignMovement | undefined,
+): CandidatePose[] {
+  const out: CandidatePose[] = [];
+  const ortho = Boolean(movement?.spatialProfile.declutterBias || movement?.spatialProfile.symmetryMode === 'strict');
+  const rots = role === 'tall-storage' || role === 'desk-vanity' ? [0, 90, 180, 270] : [0, 90, 180, 270, 30, 330];
+  for (const fx of [0.16, 0.34, 0.5, 0.66, 0.84]) {
+    for (const fy of [0.16, 0.35, 0.52, 0.7, 0.84]) {
+      const cx = Number((dims.widthM * fx).toFixed(2));
+      const cy = Number((dims.lengthM * fy).toFixed(2));
+      for (const r of rots) {
+        out.push({
+          x: cx,
+          y: cy,
+          rotation: role === 'lounge-chair' ? facePointAngle(cx, cy, dims.widthM * 0.5, dims.lengthM * 0.5, ortho) : r,
+          priorityBonus: -8,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function chooseBestCandidate(
+  item: PlacedFurnitureItem,
+  role: ItemRole,
+  placed: PlacedFurnitureItem[],
+  candidates: CandidatePose[],
+  dims: RoomDimensions,
+  openings: RoomOpening[],
+  movement: DesignMovement | undefined,
+  strategyId: StrategyDescriptor['id'],
+): PlacedFurnitureItem {
+  const doors = openings.filter((o) => o.kind === 'door');
+  const windows = openings.filter((o) => o.kind === 'window');
+  const isTall = role === 'tall-storage' || item.shape === 'shelf' || item.shape === 'wardrobe';
+  const pad = Math.max(WALL_MARGIN_M + 0.02, Math.min(0.16, movement?.spatialProfile.wallMarginM ?? 0.12));
+
+  // Primary door-to-window walkway corridor so major pieces avoid cutting main path
+  const primaryDoor = doors[0] ? getOpeningCenter(doors[0], dims) : null;
+  const primaryWin = windows[0] ? getOpeningCenter(windows[0], dims) : null;
+
+  for (const minGap of [0.24, ITEM_PROXIMITY_GAP_M + 0.01, 0.06, -0.02]) {
+    let bestProbe: PlacedFurnitureItem | null = null;
+    let bestScore = -Infinity;
+
+    for (const cand of candidates) {
+      const probe: PlacedFurnitureItem = {
+        ...item,
+        x: cand.x,
+        y: cand.y,
+        rotation: ((cand.rotation % 360) + 360) % 360,
+      };
+      const box = getBoundingBox(probe);
+      if (
+        box.minX < pad ||
+        box.minY < pad ||
+        box.maxX > dims.widthM - pad ||
+        box.maxY > dims.lengthM - pad
+      ) {
+        continue;
+      }
+
+      // Check separation against all placed items
+      const effectiveMinGap = role === 'nightstand' ? Math.min(minGap, 0.05) : minGap;
+      let collisionFail = false;
+      for (const other of placed) {
+        if (boxesGap(box, getBoundingBox(other)) < effectiveMinGap) {
+          collisionFail = true;
+          break;
+        }
+      }
+      if (collisionFail) continue;
+
+      const doorDist = doors.length > 0 ? doorMinDist(box, doors, dims) : Infinity;
+      if (doorDist < DOOR_CLEARANCE_M + 0.04 && minGap > 0.06) continue;
+
+      const blocksWin = blocksWindow(box, windows, dims, false, isTall);
+      if (isTall && blocksWin && minGap > 0.06) continue;
+
+      const tempItems = [...placed, probe];
+      const metrics = computeLayoutMetrics(tempItems, dims, openings, movement?.metricBias);
+
+      let archBonus = cand.priorityBonus ?? 0;
+      const wallDist = distanceToNearestWall(box, dims);
+
+      // Tall storage & desks MUST hug walls, never float mid-room
+      if (role === 'tall-storage' || role === 'desk-vanity') {
+        archBonus += wallDist < 0.25 ? 24 : -wallDist * 40;
+      }
+
+      // Open-flow penalizes items sitting directly along the door->window sightline
+      if (strategyId === 'open-flow' && primaryDoor && primaryWin && role !== 'coffee-table') {
+        const vx = primaryWin.x - primaryDoor.x;
+        const vy = primaryWin.y - primaryDoor.y;
+        const vLen = Math.hypot(vx, vy) || 1;
+        const cross = Math.abs((probe.x - primaryDoor.x) * vy - (probe.y - primaryDoor.y) * vx) / vLen;
+        if (cross < 0.45) archBonus -= 10;
+      }
+
+      const objScore =
+        metrics.movement * 1.4 +
+        metrics.light * 1.1 +
+        metrics.space * 1.0 +
+        archBonus -
+        (doorDist < DOOR_CLEARANCE_M ? 35 : 0) -
+        (isTall && blocksWin ? 40 : 0);
+
+      if (objScore > bestScore) {
+        bestScore = objScore;
+        bestProbe = probe;
+      }
+    }
+
+    if (bestProbe) return bestProbe;
+  }
+
+  return {
+    ...item,
+    x: clampCoord(item.x, item.widthM / 2, dims.widthM, pad),
+    y: clampCoord(item.y, item.depthM / 2, dims.lengthM, pad),
+  };
+}
+
+function solveStrategy(
+  baseItems: PlacedFurnitureItem[],
+  strategy: StrategyDescriptor,
+  dims: RoomDimensions,
+  openings: RoomOpening[],
+  movementBias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement,
+): LayoutOption {
+  const hasDiningTable = baseItems.some(
+    (i) => i.shape === 'dining-table' || (i.shape === 'table' && /dining/.test(i.name.toLowerCase())),
+  );
+
+  const ordered = [...baseItems]
+    .map((item) => ({ item: { ...item }, role: classifyRole(item, hasDiningTable) }))
+    .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
+
+  const placed: PlacedFurnitureItem[] = [];
+  for (const { item, role } of ordered) {
+    const roleCands = buildRoleCandidates(item, role, placed, strategy.id, dims, openings, movement);
+    const allCands = [...roleCands, ...addCoarseGridFallback(role, dims, movement)];
+    const chosen = chooseBestCandidate(item, role, placed, allCands, dims, openings, movement, strategy.id);
+    placed.push(chosen);
+  }
+
+  // Keep original item array ordering stable while updating solved coordinates
+  const byId = new Map(placed.map((p) => [p.id, p]));
+  let finalItems = baseItems.map((b) => byId.get(b.id) ?? b);
+
+  // Single coordinate-descent polish pass to eliminate any remaining sub-optimal placements
+  for (let idx = 0; idx < finalItems.length; idx++) {
+    const cur = finalItems[idx];
+    const role = classifyRole(cur, hasDiningTable);
+    if (role === 'coffee-table' || role === 'nightstand') continue;
+    const others = finalItems.filter((it) => it.id !== cur.id);
+    const cands = [
+      { x: cur.x, y: cur.y, rotation: cur.rotation, priorityBonus: 2 },
+      ...buildRoleCandidates(cur, role, others, strategy.id, dims, openings, movement),
+    ];
+    const improved = chooseBestCandidate(cur, role, others, cands, dims, openings, movement, strategy.id);
+    const curMetrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias);
+    const nextList = finalItems.map((it) => (it.id === cur.id ? improved : it));
+    const nextMetrics = computeLayoutMetrics(nextList, dims, openings, movementBias ?? movement?.metricBias);
+    if (nextMetrics.total > curMetrics.total || (nextMetrics.total === curMetrics.total && nextMetrics.movement > curMetrics.movement)) {
+      finalItems = nextList;
+    }
+  }
+
+  const metrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias);
+  return {
+    id: strategy.id,
+    name: strategy.name,
+    strategy: strategy.strategy,
+    description: strategy.description,
+    items: finalItems,
+    metrics,
+  };
+}
+
+/**
+ * Generates 4 ergonomically scored, opening-aware architectural layout concepts
+ * for any detected furniture list and room geometry.
+ */
+export function generateArchitecturalLayouts(
+  baseItems: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  movementBias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement,
+): LayoutOption[] {
+  return LAYOUT_STRATEGIES.map((strategy) =>
+    solveStrategy(baseItems, strategy, dimensions, openings, movementBias, movement),
+  ).sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement);
+}
+
+/**
+ * Re-optimizes an existing arrangement cleanly while preserving overall room flow
+ * and fixing any overlapping, door-blocking, window-blocking, or mid-room floating storage items.
+ */
+export function solveAutoArrangeLayout(
+  items: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  movement?: DesignMovement,
+  preferredLayoutId?: string | null,
+): PlacedFurnitureItem[] {
+  if (items.length === 0) return [];
+  const strategy =
+    LAYOUT_STRATEGIES.find((s) => s.id === preferredLayoutId) ?? LAYOUT_STRATEGIES[0];
+  const solved = solveStrategy(items, strategy, dimensions, openings, movement?.metricBias, movement);
+  const currentMetrics = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
+  if (solved.metrics.total >= currentMetrics.total || currentMetrics.movement < 85) {
+    return solved.items;
+  }
+  return items;
+}

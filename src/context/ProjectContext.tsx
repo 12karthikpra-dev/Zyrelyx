@@ -36,8 +36,8 @@ import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import {
   computeLayoutMetrics,
   generateAISuggestions,
-  reoptimizeItems,
 } from '../utils/scoring';
+import { solveAutoArrangeLayout } from '../utils/layoutSolver';
 import {
   interpretStyleRequirement,
   type RequirementMatchResult,
@@ -1137,7 +1137,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const movement = getMovementById(movementId);
       setState((prev) => {
         const adaptedLayouts = prev.layouts.map((l) => {
-          const styledItems = reoptimizeItems(l.items, prev.dimensions, prev.openings, movement);
+          const styledItems = solveAutoArrangeLayout(l.items, prev.dimensions, prev.openings, movement, l.id);
           return {
             ...l,
             items: styledItems,
@@ -1149,7 +1149,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             ),
           };
         });
-        const adaptedEditor = reoptimizeItems(prev.editorItems, prev.dimensions, prev.openings, movement);
+        const adaptedEditor = solveAutoArrangeLayout(
+          prev.editorItems,
+          prev.dimensions,
+          prev.openings,
+          movement,
+          prev.selectedLayoutId
+        );
         return {
           ...prev,
           selectedMovementId: movement.id,
@@ -1454,7 +1460,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => {
       pushHistory(prev.editorItems);
       const movement = getMovementById(prev.selectedMovementId);
-      const nextItems = reoptimizeItems(prev.editorItems, prev.dimensions, prev.openings, movement);
+      const nextItems = solveAutoArrangeLayout(
+        prev.editorItems,
+        prev.dimensions,
+        prev.openings,
+        movement,
+        prev.selectedLayoutId
+      );
       return {
         ...prev,
         editorItems: nextItems,
