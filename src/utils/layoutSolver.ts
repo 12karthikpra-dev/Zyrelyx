@@ -181,10 +181,10 @@ function wallAlignedCandidates(
     const itemHalfOut = item.depthM / 2;
     const wallOpenings = openings.filter((o) => o.wall === wall);
 
-    // Base penalty if this wall hosts windows (when placing tall storage) or doors
+    // Small base bonus per clean wall edge; exact window overlap is tested per-slot via blocksWindow
     const hasDoor = wallOpenings.some((o) => o.kind === 'door');
-    const hasWin = wallOpenings.some((o) => o.kind === 'window');
-    const wallCleanBonus = (hasDoor ? -4 : 6) + (avoidWindows && hasWin ? -12 : 4);
+    const isBackWall = wall === 'top' || wall === 'left';
+    const wallCleanBonus = (hasDoor ? -2 : 4) + (avoidWindows && isBackWall ? 6 : 0);
 
     const fixedCoord =
       wall === 'top'
@@ -295,33 +295,33 @@ function buildHeroCandidates(
       priorityBonus: 24,
     });
   } else if (strategyId === 'social-hub') {
-    // Opposite/alternate focal wall with symmetric conversational centering
+    // Centered symmetric conversation hub facing across central coffee table
     const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
-    const rightFree = dc.x < w * 0.5;
-    const altWall: WallSide = primaryWin?.wall === 'left' ? 'right' : 'left';
-    const useLeft = altWall === 'left';
+    const topWallClear = dc.y > l * 0.5;
     poses.push({
-      x: clampCoord(useLeft ? anchorPad + item.depthM / 2 + 0.25 : w - anchorPad - item.depthM / 2 - 0.25, item.depthM / 2, w, anchorPad),
-      y: clampCoord(l * 0.44, item.widthM / 2, l, anchorPad),
-      rotation: useLeft ? 270 : 90,
-      priorityBonus: 36,
-    });
-    poses.push({
-      x: Number((w * (rightFree ? 0.5 : 0.5)).toFixed(2)),
-      y: clampCoord(l * 0.28, item.depthM / 2, l, anchorPad),
-      rotation: 0,
-      priorityBonus: 32,
-    });
-  } else {
-    // 'open-flow': anchor opposite door keeping entry corridor completely clear
-    const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
-    const rightHalfFree = dc.x < w * 0.5;
-    poses.push({
-      x: clampCoord(rightHalfFree ? w * 0.62 : w * 0.38, item.widthM / 2, w, anchorPad),
-      y: clampCoord(primaryDoor?.wall === 'top' ? l - anchorPad - item.depthM / 2 : anchorPad + item.depthM / 2 + 0.14, item.depthM / 2, l, anchorPad),
-      rotation: primaryDoor?.wall === 'top' ? 180 : 0,
+      x: Number((w * 0.5).toFixed(2)),
+      y: clampCoord(topWallClear ? l * 0.25 : l * 0.75, item.depthM / 2, l, anchorPad),
+      rotation: topWallClear ? 0 : 180,
       wallHugging: true,
       priorityBonus: 38,
+    });
+  } else {
+    // 'open-flow': anchor along clean side wall keeping entry-to-window walkway wide open
+    const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
+    const anchorLeft = dc.x < w * 0.5;
+    poses.push({
+      x: clampCoord(anchorLeft ? anchorPad + item.depthM / 2 + 0.08 : w - anchorPad - item.depthM / 2 - 0.08, item.depthM / 2, w, anchorPad),
+      y: clampCoord(dc.y > l * 0.5 ? l * 0.36 : l * 0.64, item.widthM / 2, l, anchorPad),
+      rotation: anchorLeft ? 270 : 90,
+      wallHugging: true,
+      priorityBonus: 38,
+    });
+    poses.push({
+      x: clampCoord(dc.x < w * 0.5 ? w * 0.62 : w * 0.38, item.widthM / 2, w, anchorPad),
+      y: clampCoord(anchorPad + item.depthM / 2 + 0.14, item.depthM / 2, l, anchorPad),
+      rotation: 0,
+      wallHugging: true,
+      priorityBonus: 24,
     });
   }
 
@@ -643,8 +643,8 @@ function chooseBestCandidate(
         archBonus += wallDist < 0.25 ? 24 : -wallDist * 40;
       }
       if (role === 'tall-storage') {
-        const inForegroundCorner = probe.x > dims.widthM * 0.58 && probe.y > dims.lengthM * 0.52;
-        archBonus += inForegroundCorner ? -22 : 8;
+        const inForegroundCorner = probe.x > dims.widthM * 0.54 && probe.y > dims.lengthM * 0.45;
+        archBonus += inForegroundCorner ? -32 : 10;
       }
 
       // Open-flow penalizes items sitting directly along the door->window sightline
