@@ -471,25 +471,31 @@ function generateLayouts(
             x: Number(Math.max(aPad + wM / 2, Math.min(roomW - aPad - wM / 2, primaryWin.x || roomW * 0.5)).toFixed(2)),
             y: Number((ww === "top" ? roomL * 0.62 : roomL * 0.38).toFixed(2)),
             rot: faceWin,
-            bonus: 20,
+            bonus: 38,
           });
         } else if (p.id === "cozy-corner") {
           const dc = primaryDoor ?? { x: 0.9, y: roomL };
-          const rightSide = dc.x < roomW * 0.5;
-          const topSide = dc.y > roomL * 0.5;
+          const rightWallSide = dc.x < roomW * 0.5;
+          const farBot = dc.y < roomL * 0.5;
           cands.push({
-            x: Number((rightSide ? roomW - aPad - wM / 2 - 0.22 : aPad + wM / 2 + 0.22).toFixed(2)),
-            y: Number((topSide ? aPad + dM / 2 + 0.08 : roomL - aPad - dM / 2 - 0.08).toFixed(2)),
-            rot: topSide ? 0 : 180,
-            bonus: 20,
+            x: Number((rightWallSide ? roomW - aPad - dM / 2 - 0.08 : aPad + dM / 2 + 0.08).toFixed(2)),
+            y: Number((farBot ? roomL - aPad - wM / 2 - 0.25 : aPad + wM / 2 + 0.35).toFixed(2)),
+            rot: rightWallSide ? 90 : 270,
+            bonus: 38,
           });
         } else if (p.id === "social-hub") {
-          const onTop = doors[0]?.wall !== "top";
+          const useLeft = String(windows[0]?.wall || "") !== "left";
+          cands.push({
+            x: Number((useLeft ? aPad + dM / 2 + 0.22 : roomW - aPad - dM / 2 - 0.22).toFixed(2)),
+            y: Number((roomL * 0.44).toFixed(2)),
+            rot: useLeft ? 270 : 90,
+            bonus: 36,
+          });
           cands.push({
             x: Number((roomW * 0.5).toFixed(2)),
-            y: Number((onTop ? roomL * 0.28 : roomL * 0.72).toFixed(2)),
-            rot: onTop ? 0 : 180,
-            bonus: 20,
+            y: Number((roomL * 0.28).toFixed(2)),
+            rot: 0,
+            bonus: 32,
           });
         } else {
           const rightFree = (primaryDoor?.x ?? 0.9) < roomW * 0.5;
@@ -497,7 +503,7 @@ function generateLayouts(
             x: Number((rightFree ? roomW * 0.6 : roomW * 0.4).toFixed(2)),
             y: Number((doors[0]?.wall === "top" ? roomL - aPad - dM / 2 : aPad + dM / 2 + 0.14).toFixed(2)),
             rot: doors[0]?.wall === "top" ? 180 : 0,
-            bonus: 20,
+            bonus: 38,
           });
         }
         cands.push(...wallCandidates(wM, dM, role === "bed"));
@@ -614,7 +620,8 @@ function generateLayouts(
           const sc = scoreLayout([...placed, probe], dimensions, openings, effectiveBias);
           const wallDist = Math.min(box.minX, roomW - box.maxX, box.minY, roomL - box.maxY);
           const wallBonus = (role === "tall-storage" || role === "desk")
-            ? (wallDist < 0.25 ? 24 : -wallDist * 40)
+            ? (wallDist < 0.25 ? 24 : -wallDist * 40) +
+              (role === "tall-storage" ? (cand.x > roomW * 0.58 && cand.y > roomL * 0.52 ? -22 : 8) : 0)
             : 0;
           const obj = sc.movement * 1.4 + sc.light * 1.1 + sc.space * 1.0 + cand.bonus + wallBonus;
           if (obj > bestObj) {
