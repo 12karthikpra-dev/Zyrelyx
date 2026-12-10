@@ -1154,7 +1154,29 @@ Deno.serve(async (req: Request) => {
         { re: /\b(armchair|lounge chair|chair)\b/i, catalogId: "lounge-chair", label: "Lounge Chair", removeKeyword: "chair" },
       ];
 
-      const matchedObj = catalogMap.find((c) => c.re.test(q)) || null;
+      const rawMatches = catalogMap
+        .map((c) => {
+          const m = c.re.exec(q);
+          return m ? { c, idx: m.index, end: m.index + m[0].length, len: m[0].length } : null;
+        })
+        .filter((x): x is { c: (typeof catalogMap)[number]; idx: number; end: number; len: number } => Boolean(x))
+        .sort((a, b) => (a.idx !== b.idx ? a.idx - b.idx : b.len - a.len));
+
+      const orderedMatches: Array<(typeof catalogMap)[number]> = [];
+      let lastEnd = -1;
+      for (const m of rawMatches) {
+        if (m.idx >= lastEnd) {
+          orderedMatches.push(m.c);
+          lastEnd = m.end;
+        }
+      }
+
+      const matchedObj =
+        action === "replace" && orderedMatches.length >= 2
+          ? orderedMatches[1]
+          : orderedMatches[0] || null;
+      const removedObj = action === "replace" ? orderedMatches[0] || null : matchedObj;
+
       const relation = /\b(next to|beside|alongside)\b/.test(q)
         ? "next_to"
         : /\b(in front of)\b/.test(q)
@@ -1164,7 +1186,10 @@ Deno.serve(async (req: Request) => {
         : /\b(window)\b/.test(q)
         ? "near_window"
         : "auto";
-      const anchor = catalogMap.find((c) => c.catalogId !== matchedObj?.catalogId && c.re.test(q))?.removeKeyword || null;
+      const anchor =
+        action === "replace"
+          ? null
+          : orderedMatches.find((c) => c.catalogId !== matchedObj?.catalogId)?.removeKeyword || null;
       const styleId = inferMovementIdFromPrompt(prompt);
 
       return jsonResponse({
@@ -1172,7 +1197,7 @@ Deno.serve(async (req: Request) => {
         action,
         target_catalog_id: matchedObj?.catalogId ?? null,
         target_label: matchedObj?.label ?? null,
-        remove_keyword: matchedObj?.removeKeyword ?? null,
+        remove_keyword: removedObj?.removeKeyword ?? null,
         anchor_keyword: anchor,
         relation,
         recommended_movement_id: styleId,
