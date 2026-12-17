@@ -414,6 +414,7 @@ export function applyRedesignPatchToItems(
       const upd = byId.get(it.id);
       if (!upd) return it;
       const refOpt = upd.referenceId ? getReferenceById(upd.referenceId) : undefined;
+      const resizeFromRef = Boolean(upd.catalogId && refOpt);
       return {
         ...it,
         x: upd.x ?? it.x,
@@ -423,9 +424,9 @@ export function applyRedesignPatchToItems(
         referenceImageUrl: refOpt?.imageUrl ?? it.referenceImageUrl,
         variantTag: refOpt?.variantTag ?? it.variantTag,
         customColors: upd.customColors ?? refOpt?.finishColors ?? it.customColors,
-        widthM: refOpt?.widthM ?? it.widthM,
-        depthM: refOpt?.depthM ?? it.depthM,
-        heightM: refOpt?.heightM ?? it.heightM,
+        widthM: resizeFromRef && refOpt ? refOpt.widthM : it.widthM,
+        depthM: resizeFromRef && refOpt ? refOpt.depthM : it.depthM,
+        heightM: resizeFromRef && refOpt ? refOpt.heightM : it.heightM,
       };
     });
   }
