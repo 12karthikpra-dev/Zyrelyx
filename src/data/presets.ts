@@ -185,6 +185,17 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     colorRole: 'wood',
   },
   {
+    id: 'tv-console',
+    name: 'TV & Media Console',
+    category: 'Storage',
+    widthM: 1.65,
+    depthM: 0.42,
+    heightM: 1.25,
+    shape: 'shelf',
+    colorRole: 'wood',
+    variantTag: 'tv-console',
+  },
+  {
     id: 'floor-plant',
     name: 'Floor Plant',
     category: 'Decor',

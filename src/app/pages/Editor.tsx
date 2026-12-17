@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { projectToBackendRecord } from '../../api/adapters';
 import { apiClient } from '../../api/client';
@@ -6,6 +6,9 @@ import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
+import { assembleHouseLayouts } from '../../utils/houseBuilder';
+
+const LazyRoomScene = lazy(() => import('../../components/3d/RoomScene'));
 import { useProject } from '../../context/ProjectContext';
 import {
   getReferenceOptionsByGroup,
@@ -75,7 +78,10 @@ export const Editor: React.FC = () => {
     swapEditorItemReference,
     updateEditorItems,
     rotateEditorItem,
+    toggleLockEditorItem,
+    setTimeOfDayHours,
     deleteEditorItem,
+    selectActiveRoom,
     applyAISuggestion,
     dismissAISuggestion,
     reoptimizeEditor,
@@ -93,8 +99,10 @@ export const Editor: React.FC = () => {
 
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'realistic' | 'walkthrough'>('3d');
   const [lineStyle, setLineStyle] = useState<'clean' | 'sketch'>('clean');
+  const [house3DMode, setHouse3DMode] = useState(false);
+  const snapshotCaptureRef = useRef<(() => string | null) | null>(null);
   const [catFilter, setCatFilter] = useState<CatalogFilter>('All');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlightedOverlay, setHighlightedOverlay] = useState<
@@ -138,6 +146,11 @@ export const Editor: React.FC = () => {
     if (catFilter === 'All' || catFilter === 'Decor') return [];
     return getReferenceOptionsByGroup(catFilter);
   }, [catFilter]);
+
+  const housePlacements = useMemo(() => {
+    if (!house3DMode || !state.rooms || state.rooms.length < 2) return undefined;
+    return assembleHouseLayouts(state.rooms, selectedMovement)[0]?.placements;
+  }, [house3DMode, selectedMovement, state.rooms]);
 
   // 10 fps stepped line boil pauses automatically while interacting or reduced motion
   useEffect(() => {
@@ -482,7 +495,7 @@ export const Editor: React.FC = () => {
           {/* Floating Solid Toolbar (zero frosted blur) */}
           <div className="z-20 rf-app-card px-3 py-2 flex flex-wrap items-center justify-between gap-2 w-full shrink-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Segmented<'2d' | '3d'>
+              <Segmented<'2d' | '3d' | 'realistic' | 'walkthrough'>
                 ariaLabel="Canvas perspective"
                 size="sm"
                 value={viewMode}
@@ -490,19 +503,53 @@ export const Editor: React.FC = () => {
                 options={[
                   { value: '2d', label: '2D Plan' },
                   { value: '3d', label: '3D Iso' },
+                  { value: 'realistic', label: '3D Real' },
+                  { value: 'walkthrough', label: 'Walk' },
                 ]}
               />
 
-              <Segmented<'clean' | 'sketch'>
-                ariaLabel="Contour style"
-                size="sm"
-                value={lineStyle}
-                onChange={setLineStyle}
-                options={[
-                  { value: 'clean', label: 'Clean' },
-                  { value: 'sketch', label: 'Sketch' },
-                ]}
-              />
+              {viewMode === '2d' || viewMode === '3d' ? (
+                <Segmented<'clean' | 'sketch'>
+                  ariaLabel="Contour style"
+                  size="sm"
+                  value={lineStyle}
+                  onChange={setLineStyle}
+                  options={[
+                    { value: 'clean', label: 'Clean' },
+                    { value: 'sketch', label: 'Sketch' },
+                  ]}
+                />
+              ) : (
+                <>
+                  {(state.rooms?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setHouse3DMode((h) => !h)}
+                      className={`px-2 py-1 rounded-[5px] border-[1.5px] border-rf-ink font-mono text-[10px] font-bold cursor-pointer min-h-[30px] ${
+                        house3DMode ? 'bg-rf-sun text-rf-ink' : 'bg-rf-white text-app-line hover:bg-rf-cream'
+                      }`}
+                    >
+                      {house3DMode ? 'All Rooms 3D' : 'Single Room'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const png = snapshotCaptureRef.current?.();
+                      if (!png) return;
+                      const a = document.createElement('a');
+                      a.href = png;
+                      a.download = `${state.projectName.replace(/\s+/g, '-').toLowerCase()}-3d-render.png`;
+                      a.click();
+                      pushToast({ title: 'Saved 3D architectural render PNG', tone: 'good' });
+                    }}
+                    className="px-2 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream font-mono text-[10px] font-bold text-app-line cursor-pointer min-h-[30px]"
+                    title="Capture high-res WebGL render still"
+                  >
+                    Snap Still
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -573,22 +620,57 @@ export const Editor: React.FC = () => {
                     : undefined,
               }}
             >
-              <RoomCanvas
-                svgId="editor-room-canvas"
-                dimensions={state.dimensions}
-                openings={state.openings}
-                items={state.editorItems}
-                movement={selectedMovement}
-                viewMode={viewMode}
-                interactive
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                onChangeItems={(items, commit) => updateEditorItems(items, commit)}
-                overlays={overlays}
-                highlightedOverlay={highlightedOverlay}
-                ghostSuggestion={ghostSuggestion}
-                className="w-full h-full max-h-full"
-              />
+              {viewMode === 'realistic' || viewMode === 'walkthrough' ? (
+                <Suspense
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center font-mono text-xs text-app-muted bg-rf-cream rounded-[6px]">
+                      Initializing Realistic 3D PBR Engine…
+                    </div>
+                  }
+                >
+                  <LazyRoomScene
+                    dimensions={state.dimensions}
+                    openings={state.openings}
+                    items={state.editorItems}
+                    movement={selectedMovement}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onChangeItems={(items, commit) => updateEditorItems(items, commit)}
+                    overlays={overlays}
+                    mode={viewMode}
+                    onModeChange={(m) => setViewMode(m)}
+                    timeOfDayHours={state.timeOfDayHours ?? 13}
+                    onTimeOfDayChange={setTimeOfDayHours}
+                    housePlacements={housePlacements}
+                    activeRoomId={state.activeRoomId}
+                    onSelectRoom={(rmId) => {
+                      selectActiveRoom(rmId);
+                      pushToast({ title: 'Entered room', tone: 'info' });
+                    }}
+                    reducedMotion={reducedMotion}
+                    onRenderSnapshotReady={(fn) => {
+                      snapshotCaptureRef.current = fn;
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <RoomCanvas
+                  svgId="editor-room-canvas"
+                  dimensions={state.dimensions}
+                  openings={state.openings}
+                  items={state.editorItems}
+                  movement={selectedMovement}
+                  viewMode={viewMode}
+                  interactive
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  onChangeItems={(items, commit) => updateEditorItems(items, commit)}
+                  overlays={overlays}
+                  highlightedOverlay={highlightedOverlay}
+                  ghostSuggestion={ghostSuggestion}
+                  className="w-full h-full max-h-full"
+                />
+              )}
             </div>
           </div>
 
@@ -650,6 +732,14 @@ export const Editor: React.FC = () => {
                   onClick={() => rotateEditorItem(selectedItem.id, 90)}
                 >
                   ↻ 90°
+                </Slab>
+                <Slab
+                  variant={selectedItem.locked ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => toggleLockEditorItem(selectedItem.id)}
+                  title="Pin item so AI redesign keeps it fixed"
+                >
+                  {selectedItem.locked ? 'Pinned' : 'Pin'}
                 </Slab>
                 <Slab
                   variant="secondary"
@@ -844,6 +934,46 @@ export const Editor: React.FC = () => {
                     const rawPrompt = editorStylePrompt.trim();
                     if (!rawPrompt) return;
                     setEditorStylePrompt('');
+                    const lower = rawPrompt.toLowerCase();
+
+                    // Phase 4 & 6 voice/text lighting directives
+                    if (/\b(night|10\s*pm|late evening)\b/.test(lower)) {
+                      setTimeOfDayHours(22);
+                      if (viewMode === '2d' || viewMode === '3d') setViewMode('realistic');
+                      pushToast({ title: 'Lighting set to 10 PM Night (lamps active)', tone: 'good' });
+                      return;
+                    }
+                    if (/\b(sunset|7\s*pm|dusk)\b/.test(lower)) {
+                      setTimeOfDayHours(19);
+                      if (viewMode === '2d' || viewMode === '3d') setViewMode('realistic');
+                      pushToast({ title: 'Lighting set to 7 PM Sunset', tone: 'good' });
+                      return;
+                    }
+                    if (/\b(golden hour|5\s*pm|warm afternoon)\b/.test(lower)) {
+                      setTimeOfDayHours(17);
+                      if (viewMode === '2d' || viewMode === '3d') setViewMode('realistic');
+                      pushToast({ title: 'Lighting set to 5 PM Golden Hour', tone: 'good' });
+                      return;
+                    }
+                    if (/\b(sunrise|6\s*am)\b/.test(lower)) {
+                      setTimeOfDayHours(6);
+                      if (viewMode === '2d' || viewMode === '3d') setViewMode('realistic');
+                      pushToast({ title: 'Lighting set to 6 AM Sunrise', tone: 'good' });
+                      return;
+                    }
+
+                    // Phase 6: "keep / lock <item>" pin support before redesign
+                    const keepMatch = lower.match(/\b(?:keep|lock|pin|fix)\s+(?:my\s+|the\s+|existing\s+)?([a-z\s-]+?)(?:\s+(?:fixed|in place|and|$))/);
+                    if (keepMatch) {
+                      const targetWord = keepMatch[1].trim();
+                      const matchItem = state.editorItems.find((it) =>
+                        it.name.toLowerCase().includes(targetWord),
+                      );
+                      if (matchItem && !matchItem.locked) {
+                        toggleLockEditorItem(matchItem.id);
+                      }
+                    }
+
                     const parsed = await apiClient.interpretPromptEdit(rawPrompt).catch(() => null);
                     if (
                       parsed &&

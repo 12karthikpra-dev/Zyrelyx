@@ -1,0 +1,387 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { DesignMovement, PlacedFurnitureItem } from '../../types/roomfit';
+import { getFabricTexture } from './pbrTextures';
+
+const glbCache = new Map<string, Promise<THREE.Group | null>>();
+const gltfLoader = new GLTFLoader();
+
+function loadCachedGLB(url: string): Promise<THREE.Group | null> {
+  const existing = glbCache.get(url);
+  if (existing) return existing;
+  const p = new Promise<THREE.Group | null>((resolve) => {
+    gltfLoader.load(
+      url,
+      (gltf) => resolve(gltf.scene),
+      undefined,
+      () => resolve(null),
+    );
+  });
+  glbCache.set(url, p);
+  return p;
+}
+
+function makeMat(
+  color: string,
+  roughness = 0.65,
+  metalness = 0.05,
+  map?: THREE.Texture,
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color(color),
+    roughness,
+    metalness,
+    map: map ?? null,
+  });
+}
+
+function addBox(
+  parent: THREE.Group,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  mat: THREE.Material,
+  ry = 0,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.01, w), Math.max(0.01, h), Math.max(0.01, d)), mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = ry;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addCylinder(
+  parent: THREE.Group,
+  rt: number,
+  rb: number,
+  h: number,
+  x: number,
+  y: number,
+  z: number,
+  mat: THREE.Material,
+  segs = 20,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(Math.max(0.005, rt), Math.max(0.005, rb), Math.max(0.01, h), segs),
+    mat,
+  );
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+export interface BuiltFurnitureResult {
+  group: THREE.Group;
+  lampLights: Array<{ light: THREE.PointLight; bulbMat: THREE.MeshStandardMaterial }>;
+}
+
+/**
+ * Builds a measured, multi-part PBR furniture Group in room meters (1 unit = 1m),
+ * centered at (item.x, 0, item.y) with Y-axis rotation matching 2D/Iso plan coordinates.
+ * Automatically mounts item.modelUrl (.glb) when provided, falling back to procedural geometry.
+ */
+export function buildFurnitureGroup(
+  item: PlacedFurnitureItem,
+  movement: DesignMovement,
+  options: {
+    selected?: boolean;
+    nightFactor?: number;
+  } = {},
+): BuiltFurnitureResult {
+  const root = new THREE.Group();
+  root.position.set(item.x, 0, item.y);
+  root.rotation.y = -THREE.MathUtils.degToRad(item.rotation);
+  root.userData = { itemId: item.id, isFurnitureRoot: true };
+
+  const pal = movement.palette;
+  const primaryHex = item.customColors?.primary ?? (item.colorRole === 'secondary' ? pal.secondary : item.colorRole === 'accent' ? pal.accent : item.colorRole === 'wood' ? pal.wood : pal.primary);
+  const secondaryHex = item.customColors?.secondary ?? pal.secondary;
+  const accentHex = item.customColors?.accent ?? pal.accent;
+  const woodHex = item.customColors?.wood ?? pal.wood;
+
+  const fabricTex = getFabricTexture(primaryHex);
+  const primaryMat = makeMat(primaryHex, 0.78, 0.04, fabricTex);
+  const secondaryMat = makeMat(secondaryHex, 0.68, 0.06);
+  const accentMat = makeMat(accentHex, 0.55, 0.12);
+  const woodMat = makeMat(woodHex, 0.52, 0.06);
+  const darkMetalMat = makeMat(pal.ink, 0.32, 0.75);
+  const brassMat = makeMat('#C8A252', 0.25, 0.85);
+  const creamMat = makeMat('#F7F4EC', 0.82, 0.02);
+
+  const w = item.widthM;
+  const d = item.depthM;
+  const h = item.heightM;
+  const vtag = (item.variantTag ?? '').toLowerCase();
+  const lampLights: BuiltFurnitureResult['lampLights'] = [];
+
+  const procedural = new THREE.Group();
+  procedural.name = 'procedural-body';
+  root.add(procedural);
+
+  if (item.shape === 'sofa') {
+    const legH = 0.11;
+    const isSectional = vtag === 'sectional' || (d > 1.25 && w >= 2.0);
+    const isCurved = vtag === 'curved';
+
+    if (isSectional) {
+      const mainD = d * 0.54;
+      const mainZ = -d * 0.22;
+      addBox(procedural, w * 0.96, 0.08, mainD, 0, legH + 0.04, mainZ, woodMat);
+      addBox(procedural, w * 0.62, 0.22, mainD * 0.82, -w * 0.16, legH + 0.2, mainZ + 0.04, primaryMat);
+      addBox(procedural, w * 0.34, 0.22, d * 0.86, w * 0.3, legH + 0.2, d * 0.05, primaryMat);
+      addBox(procedural, w * 0.96, h - legH - 0.1, d * 0.14, 0, legH + (h - legH) * 0.5, -d * 0.43, primaryMat);
+      addBox(procedural, w * 0.11, h * 0.62, mainD * 0.92, -w * 0.435, legH + h * 0.32, mainZ + 0.04, primaryMat);
+      addBox(procedural, w * 0.11, h * 0.62, mainD * 0.92, w * 0.435, legH + h * 0.32, mainZ + 0.04, primaryMat);
+      [-0.28, -0.02, 0.24].forEach((fx) => {
+        addBox(procedural, w * 0.23, h * 0.38, d * 0.13, w * fx, legH + 0.44, -d * 0.31, creamMat);
+      });
+      addBox(procedural, 0.28, 0.22, 0.12, w * 0.28, legH + 0.42, d * 0.3, accentMat, 0.2);
+    } else if (isCurved) {
+      [-0.36, -0.12, 0.12, 0.36].forEach((fx) => {
+        const arcZ = (1 - Math.abs(fx) * 2.1) * d * 0.14;
+        const rot = fx * 0.42;
+        addBox(procedural, w * 0.24, 0.28, d * 0.66, w * fx, legH + 0.16, arcZ, primaryMat, rot);
+        addBox(procedural, w * 0.25, h * 0.58, d * 0.16, w * fx * 1.04, legH + 0.45, arcZ - d * 0.26, primaryMat, rot);
+      });
+      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.52, -w * 0.39, legH + 0.28, -d * 0.05, accentMat);
+      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.52, w * 0.39, legH + 0.28, -d * 0.05, accentMat);
+    } else {
+      // 4 tapered legs
+      [
+        [-w * 0.43, -d * 0.36],
+        [w * 0.43, -d * 0.36],
+        [-w * 0.43, d * 0.36],
+        [w * 0.43, d * 0.36],
+      ].forEach(([lx, lz]) => addCylinder(procedural, 0.025, 0.016, legH, lx, legH / 2, lz, woodMat, 10));
+      addBox(procedural, w * 0.94, 0.09, d * 0.88, 0, legH + 0.045, 0, woodMat);
+      const seatH = 0.21;
+      [-0.3, 0, 0.3].forEach((fx) => {
+        addBox(procedural, w * 0.26, seatH, d * 0.74, w * fx, legH + 0.09 + seatH / 2, d * 0.04, primaryMat);
+        addBox(procedural, w * 0.25, h * 0.44, d * 0.15, w * fx, legH + 0.3 + h * 0.18, -d * 0.28, primaryMat);
+      });
+      addBox(procedural, w * 0.94, h * 0.62, d * 0.14, 0, legH + h * 0.38, -d * 0.38, primaryMat);
+      addBox(procedural, w * 0.12, h * 0.52, d * 0.86, -w * 0.43, legH + h * 0.28, 0, primaryMat);
+      addBox(procedural, w * 0.12, h * 0.52, d * 0.86, w * 0.43, legH + h * 0.28, 0, primaryMat);
+      addBox(procedural, 0.26, 0.26, 0.1, -w * 0.31, legH + 0.42, -d * 0.14, accentMat, 0.22);
+      addBox(procedural, 0.26, 0.26, 0.1, w * 0.31, legH + 0.42, -d * 0.14, secondaryMat, -0.2);
+    }
+  } else if (item.shape === 'bed') {
+    const legH = 0.12;
+    [
+      [-w * 0.45, -d * 0.45],
+      [w * 0.45, -d * 0.45],
+      [-w * 0.45, d * 0.45],
+      [w * 0.45, d * 0.45],
+    ].forEach(([lx, lz]) => addCylinder(procedural, 0.03, 0.02, legH, lx, legH / 2, lz, woodMat, 12));
+    addBox(procedural, w * 0.98, 0.16, d * 0.96, 0, legH + 0.08, 0, woodMat);
+    addBox(procedural, w * 0.98, h, 0.11, 0, h / 2, -d * 0.46, woodMat);
+    addBox(procedural, w * 0.9, h * 0.72, 0.05, 0, h * 0.54, -d * 0.41, primaryMat);
+    // Mattress + duvet fold + twin pillows
+    addBox(procedural, w * 0.91, 0.22, d * 0.88, 0, legH + 0.26, d * 0.02, creamMat);
+    addBox(procedural, w * 0.92, 0.09, d * 0.62, 0, legH + 0.38, d * 0.16, primaryMat);
+    addBox(procedural, w * 0.92, 0.06, d * 0.18, 0, legH + 0.42, d * 0.36, accentMat);
+    addBox(procedural, w * 0.36, 0.11, d * 0.2, -w * 0.22, legH + 0.41, -d * 0.3, creamMat);
+    addBox(procedural, w * 0.36, 0.11, d * 0.2, w * 0.22, legH + 0.41, -d * 0.3, creamMat);
+  } else if (item.shape === 'chair') {
+    const seatH = h * 0.45;
+    const isLounge = /lounge|arm/i.test(item.name) || w >= 0.65;
+    [
+      [-w * 0.38, -d * 0.36],
+      [w * 0.38, -d * 0.36],
+      [-w * 0.38, d * 0.36],
+      [w * 0.38, d * 0.36],
+    ].forEach(([lx, lz]) => addCylinder(procedural, 0.02, 0.014, seatH, lx, seatH / 2, lz, woodMat, 10));
+    addBox(procedural, w * 0.84, 0.05, d * 0.82, 0, seatH, 0, woodMat);
+    addBox(procedural, w * 0.78, 0.09, d * 0.74, 0, seatH + 0.06, d * 0.03, primaryMat);
+    addBox(procedural, w * 0.82, h - seatH, d * 0.12, 0, seatH + (h - seatH) / 2, -d * 0.35, primaryMat);
+    if (isLounge) {
+      addBox(procedural, 0.08, 0.18, d * 0.74, -w * 0.41, seatH + 0.15, 0.02, woodMat);
+      addBox(procedural, 0.08, 0.18, d * 0.74, w * 0.41, seatH + 0.15, 0.02, woodMat);
+    }
+  } else if (item.shape === 'coffee-table' || item.shape === 'dining-table' || item.shape === 'table') {
+    const topThick = Math.min(0.06, h * 0.14);
+    const isRound = vtag === 'round-marble' || vtag === 'round' || vtag === 'oval';
+    const topMat = vtag === 'round-marble' ? creamMat : woodMat;
+    if (isRound) {
+      addCylinder(procedural, w * 0.49, w * 0.49, topThick, 0, h - topThick / 2, 0, topMat, 32);
+      addCylinder(procedural, w * 0.14, w * 0.22, h - topThick, 0, (h - topThick) / 2, 0, darkMetalMat, 20);
+    } else {
+      addBox(procedural, w, topThick, d, 0, h - topThick / 2, 0, topMat);
+      const insetX = w * 0.42;
+      const insetZ = d * 0.4;
+      [
+        [-insetX, -insetZ],
+        [insetX, -insetZ],
+        [-insetX, insetZ],
+        [insetX, insetZ],
+      ].forEach(([lx, lz]) => addCylinder(procedural, 0.024, 0.018, h - topThick, lx, (h - topThick) / 2, lz, woodMat, 10));
+    }
+    // Styled tabletop book + ceramic vessel
+    addBox(procedural, 0.24, 0.03, 0.18, -w * 0.12, h + 0.015, 0.02, accentMat, 0.15);
+    addCylinder(procedural, 0.055, 0.04, 0.11, w * 0.14, h + 0.055, -0.02, creamMat, 16);
+  } else if (item.shape === 'desk' || item.shape === 'vanity') {
+    const deskH = item.shape === 'vanity' ? 0.76 : h;
+    addBox(procedural, w, 0.045, d, 0, deskH - 0.022, 0, woodMat);
+    addBox(procedural, w * 0.94, 0.1, d * 0.86, 0, deskH - 0.09, 0, secondaryMat);
+    [
+      [-w * 0.45, -d * 0.4],
+      [w * 0.45, -d * 0.4],
+      [-w * 0.45, d * 0.4],
+      [w * 0.45, d * 0.4],
+    ].forEach(([lx, lz]) => addCylinder(procedural, 0.02, 0.015, deskH - 0.04, lx, (deskH - 0.04) / 2, lz, brassMat, 10));
+    if (item.shape === 'vanity') {
+      // Halo mirror & velvet stool
+      const mirrorMat = makeMat('#D9EAE8', 0.08, 0.85);
+      addCylinder(procedural, 0.28, 0.28, 0.03, 0, deskH + 0.34, -d * 0.38, brassMat, 28).rotation.x = Math.PI / 2;
+      addCylinder(procedural, 0.25, 0.25, 0.036, 0, deskH + 0.34, -d * 0.37, mirrorMat, 28).rotation.x = Math.PI / 2;
+      addCylinder(procedural, 0.2, 0.2, 0.44, 0, 0.22, d * 0.42, accentMat, 20);
+    } else {
+      // Slim monitor + warm task pad
+      addBox(procedural, 0.56, 0.34, 0.02, 0, deskH + 0.24, -d * 0.22, darkMetalMat);
+      addBox(procedural, 0.08, 0.12, 0.08, 0, deskH + 0.06, -d * 0.22, darkMetalMat);
+    }
+  } else if (item.shape === 'wardrobe' || item.shape === 'nightstand') {
+    addBox(procedural, w, h - 0.06, d, 0, (h - 0.06) / 2 + 0.06, 0, woodMat);
+    addBox(procedural, w * 0.94, 0.06, d * 0.92, 0, 0.03, 0, darkMetalMat);
+    if (item.shape === 'wardrobe') {
+      addBox(procedural, w * 0.46, h * 0.88, 0.025, -w * 0.24, h * 0.5, d * 0.5, primaryMat);
+      addBox(procedural, w * 0.46, h * 0.88, 0.025, w * 0.24, h * 0.5, d * 0.5, primaryMat);
+      addBox(procedural, 0.02, 0.28, 0.03, -0.04, h * 0.52, d * 0.52, brassMat);
+      addBox(procedural, 0.02, 0.28, 0.03, 0.04, h * 0.52, d * 0.52, brassMat);
+    } else {
+      addBox(procedural, w * 0.84, h * 0.36, 0.02, 0, h * 0.7, d * 0.5, primaryMat);
+      addBox(procedural, 0.12, 0.02, 0.02, 0, h * 0.7, d * 0.52, brassMat);
+      addCylinder(procedural, 0.09, 0.11, 0.18, 0, h + 0.16, 0, creamMat, 16);
+      addCylinder(procedural, 0.02, 0.02, 0.14, 0, h + 0.07, 0, brassMat, 10);
+    }
+  } else if (item.shape === 'shelf') {
+    if (vtag === 'tv-console') {
+      // Credenza console + wall-mounted / stand flatscreen TV
+      const cabH = Math.min(0.56, h * 0.45);
+      addBox(procedural, w, cabH - 0.1, d, 0, (cabH - 0.1) / 2 + 0.1, 0, woodMat);
+      [-w * 0.42, w * 0.42].forEach((lx) => addCylinder(procedural, 0.02, 0.015, 0.1, lx, 0.05, 0, darkMetalMat));
+      addBox(procedural, w * 0.3, cabH - 0.14, 0.02, -w * 0.32, cabH * 0.56, d * 0.5, secondaryMat);
+      addBox(procedural, w * 0.3, cabH - 0.14, 0.02, w * 0.32, cabH * 0.56, d * 0.5, secondaryMat);
+      // 55" OLED Screen
+      const tvW = Math.min(w * 0.82, 1.32);
+      const tvH = 0.74;
+      addBox(procedural, tvW, tvH, 0.035, 0, cabH + 0.12 + tvH / 2, -d * 0.12, darkMetalMat);
+      addBox(procedural, tvW * 0.94, tvH * 0.9, 0.04, 0, cabH + 0.12 + tvH / 2, -d * 0.1, makeMat('#1A2226', 0.18, 0.3));
+      addBox(procedural, 0.14, 0.14, 0.04, 0, cabH + 0.06, -d * 0.12, darkMetalMat);
+    } else {
+      // Tall open bookshelf with staggered books & vessels
+      addBox(procedural, w, h, 0.03, 0, h / 2, -d * 0.48, woodMat);
+      addBox(procedural, 0.035, h, d, -w * 0.48, h / 2, 0, woodMat);
+      addBox(procedural, 0.035, h, d, w * 0.48, h / 2, 0, woodMat);
+      [0.08, 0.35, 0.64, 0.94].forEach((f) => addBox(procedural, w * 0.96, 0.035, d * 0.96, 0, h * f, 0, woodMat));
+      addBox(procedural, 0.18, 0.24, d * 0.65, -w * 0.24, h * 0.35 + 0.14, 0.02, accentMat);
+      addBox(procedural, 0.16, 0.22, d * 0.65, w * 0.18, h * 0.64 + 0.13, 0.02, secondaryMat);
+      addCylinder(procedural, 0.07, 0.05, 0.18, -w * 0.2, h * 0.64 + 0.11, 0, creamMat, 14);
+    }
+  } else if (item.shape === 'kitchen') {
+    const stoneMat = makeMat(secondaryHex, 0.35, 0.08);
+    addBox(procedural, w, h - 0.05, d * 0.92, 0, (h - 0.05) / 2, 0, woodMat);
+    addBox(procedural, w, 0.05, d, 0, h - 0.025, 0, stoneMat);
+    // Steel sink basin + arched faucet + induction cooktop
+    addBox(procedural, 0.64, 0.02, 0.44, -w * 0.24, h + 0.005, 0, darkMetalMat);
+    addCylinder(procedural, 0.015, 0.015, 0.22, -w * 0.24, h + 0.11, -d * 0.26, brassMat, 10);
+    addBox(procedural, 0.72, 0.015, 0.48, w * 0.22, h + 0.008, 0, makeMat('#16191D', 0.15, 0.35));
+  } else if (item.shape === 'plant') {
+    const potH = h * 0.36;
+    addCylinder(procedural, w * 0.34, w * 0.25, potH, 0, potH / 2, 0, creamMat, 18);
+    addCylinder(procedural, w * 0.31, w * 0.31, 0.02, 0, potH - 0.01, 0, darkMetalMat, 18);
+    const leafMat = makeMat('#3F6E52', 0.62, 0.04);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const stem = new THREE.Mesh(
+        new THREE.SphereGeometry(w * 0.24, 12, 10),
+        leafMat,
+      );
+      stem.scale.set(1.2, 0.35, 0.7);
+      stem.position.set(
+        Math.cos(ang) * w * 0.18,
+        potH + h * (0.28 + (i % 3) * 0.11),
+        Math.sin(ang) * w * 0.18,
+      );
+      stem.rotation.set(0.35 * Math.sin(ang), -ang, 0.35 * Math.cos(ang));
+      stem.castShadow = true;
+      procedural.add(stem);
+    }
+  } else if (item.shape === 'lamp') {
+    const night = options.nightFactor ?? 0.2;
+    addCylinder(procedural, w * 0.35, w * 0.38, 0.03, 0, 0.015, 0, brassMat, 20);
+    addCylinder(procedural, 0.018, 0.022, h * 0.82, 0, h * 0.42, 0, brassMat, 12);
+    const shadeMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#FFF5DF'),
+      emissive: new THREE.Color('#FFBA63'),
+      emissiveIntensity: 0.4 + night * 1.4,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const shade = addCylinder(procedural, w * 0.32, w * 0.46, h * 0.24, 0, h * 0.86, 0, shadeMat, 24);
+    shade.castShadow = false;
+
+    const ptLight = new THREE.PointLight('#FFBE76', 0.25 + night * 2.6, 5.2, 1.8);
+    ptLight.position.set(0, h * 0.82, 0);
+    root.add(ptLight);
+    lampLights.push({ light: ptLight, bulbMat: shadeMat });
+  }
+
+  // Optional external .glb model override (Phase 3 asset pipeline)
+  if (item.modelUrl) {
+    loadCachedGLB(item.modelUrl).then((gltfScene) => {
+      if (!gltfScene) return;
+      const instance = gltfScene.clone(true);
+      const box = new THREE.Box3().setFromObject(instance);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      if (size.x > 0 && size.y > 0 && size.z > 0) {
+        const sx = item.widthM / size.x;
+        const sy = item.heightM / size.y;
+        const sz = item.depthM / size.z;
+        instance.scale.set(sx, sy, sz);
+        const scaledBox = new THREE.Box3().setFromObject(instance);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+        instance.position.set(-center.x, -scaledBox.min.y, -center.z);
+        instance.traverse((node) => {
+          if ((node as THREE.Mesh).isMesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+          }
+        });
+        procedural.visible = false;
+        root.add(instance);
+      }
+    });
+  }
+
+  // Selection ring & Lock badge on floor plane
+  if (options.selected || item.locked) {
+    const ringColor = options.selected ? '#F6C945' : '#2C7A92';
+    const ringGeo = new THREE.RingGeometry(
+      Math.max(w, d) * 0.54,
+      Math.max(w, d) * 0.59,
+      36,
+    );
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ringColor,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: options.selected ? 0.92 : 0.6,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.012;
+    root.add(ring);
+  }
+
+  return { group: root, lampLights };
+}

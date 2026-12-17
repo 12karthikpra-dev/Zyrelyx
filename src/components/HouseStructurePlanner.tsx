@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProject } from '../context/ProjectContext';
 import { getMovementById } from '../data/movements';
@@ -6,6 +6,8 @@ import type { PlacedFurnitureItem, RoomType } from '../types/roomfit';
 import { assembleHouseLayouts, type HouseStructureIdea } from '../utils/houseBuilder';
 import { Pill } from '../app/components/Pill';
 import { Slab } from './Slab';
+
+const LazyRoomScene = lazy(() => import('./3d/RoomScene'));
 
 interface HouseStructurePlannerProps {
   compact?: boolean;
@@ -122,6 +124,7 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
   );
 
   const [selectedIdeaId, setSelectedIdeaId] = useState<HouseStructureIdea['id']>('linear-spine');
+  const [houseView, setHouseView] = useState<'2d' | 'realistic' | 'walkthrough'>('2d');
   const activeIdea = ideas.find((i) => i.id === selectedIdeaId) ?? ideas[0];
 
   if (!activeIdea) return null;
@@ -177,12 +180,64 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
               </p>
               <p className="text-xs text-rf-ink font-medium">{activeIdea.architecturalRationale}</p>
             </div>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-rf-line text-rf-ink">
-              Click any room to edit it individually
-            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setHouseView('2d')}
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border cursor-pointer ${
+                  houseView === '2d' ? 'bg-rf-ink text-white border-rf-ink' : 'bg-white text-rf-ink border-rf-line'
+                }`}
+              >
+                2D House
+              </button>
+              <button
+                type="button"
+                onClick={() => setHouseView('realistic')}
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border cursor-pointer ${
+                  houseView === 'realistic' ? 'bg-rf-ink text-white border-rf-ink' : 'bg-white text-rf-ink border-rf-line'
+                }`}
+              >
+                3D Dollhouse &amp; Roof
+              </button>
+              <button
+                type="button"
+                onClick={() => setHouseView('walkthrough')}
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border cursor-pointer ${
+                  houseView === 'walkthrough' ? 'bg-rf-forest text-white border-rf-ink' : 'bg-white text-rf-ink border-rf-line'
+                }`}
+              >
+                Walk House
+              </button>
+            </div>
           </div>
 
-          <svg
+          {houseView === 'realistic' || houseView === 'walkthrough' ? (
+            <div className="w-full h-[460px] rounded-[2px] border border-rf-line overflow-hidden">
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center font-mono text-xs text-rf-muted bg-[#FAF7F2]">
+                    Loading 3D Whole House Dollhouse…
+                  </div>
+                }
+              >
+                <LazyRoomScene
+                  dimensions={activeRoom?.dimensions ?? rooms[0]?.dimensions ?? { widthM: 4.8, lengthM: 3.9, heightM: 2.8 }}
+                  openings={activeRoom?.openings ?? rooms[0]?.openings ?? []}
+                  items={activeRoom?.editorItems ?? rooms[0]?.editorItems ?? []}
+                  movement={selectedMovement}
+                  mode={houseView}
+                  onModeChange={(m) => setHouseView(m)}
+                  housePlacements={activeIdea.placements}
+                  activeRoomId={activeRoom?.id}
+                  onSelectRoom={(rmId) => {
+                    selectActiveRoom(rmId);
+                    onSelectRoom?.(rmId);
+                  }}
+                />
+              </Suspense>
+            </div>
+          ) : (
+            <svg
             viewBox={`0 0 ${vbW} ${vbH}`}
             className="w-full h-auto rounded-[2px] border border-rf-line bg-[#FAF7F2]"
             data-testid="house-structure-svg"
@@ -385,6 +440,7 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
               </g>
             </g>
           </svg>
+          )}
         </div>
 
         {/* Right Sidebar: Progressive Room Builder & Flow Links */}

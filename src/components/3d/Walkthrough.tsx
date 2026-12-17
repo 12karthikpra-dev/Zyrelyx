@@ -1,0 +1,138 @@
+import * as THREE from 'three';
+import type { PlacedFurnitureItem, RoomDimensions, RoomOpening } from '../../types/roomfit';
+import { getBoundingBox } from '../../utils/scoring';
+
+export const EYE_HEIGHT_M = 1.65;
+export const WALK_SPEED_MPS = 2.4;
+const PERSON_RADIUS_M = 0.26;
+
+export interface WalkthroughState {
+  active: boolean;
+  position: THREE.Vector3;
+  yaw: number;
+  pitch: number;
+  keys: { forward: boolean; back: boolean; left: boolean; right: boolean };
+  dragLook: { dragging: boolean; lastX: number; lastY: number };
+}
+
+export function createWalkthroughState(
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+): WalkthroughState {
+  const door = openings.find((o) => o.kind === 'door');
+  const cx = dimensions.widthM / 2;
+  const cz = dimensions.lengthM / 2;
+
+  let startX = cx;
+  let startZ = dimensions.lengthM - 0.55;
+  if (door) {
+    if (door.wall === 'bottom') {
+      startX = door.offsetM + door.widthM / 2;
+      startZ = dimensions.lengthM - 0.45;
+    } else if (door.wall === 'top') {
+      startX = door.offsetM + door.widthM / 2;
+      startZ = 0.45;
+    } else if (door.wall === 'left') {
+      startX = 0.45;
+      startZ = door.offsetM + door.widthM / 2;
+    } else {
+      startX = dimensions.widthM - 0.45;
+      startZ = door.offsetM + door.widthM / 2;
+    }
+  }
+
+  const initialYaw = Math.atan2(cx - startX, cz - startZ);
+  return {
+    active: false,
+    position: new THREE.Vector3(startX, EYE_HEIGHT_M, startZ),
+    yaw: initialYaw,
+    pitch: -0.04,
+    keys: { forward: false, back: false, left: false, right: false },
+    dragLook: { dragging: false, lastX: 0, lastY: 0 },
+  };
+}
+
+/**
+ * Steps the eye-level walkthrough camera while checking collisions against
+ * walls (respecting open doors) and non-passable furniture bounding boxes.
+ */
+export function stepWalkthrough(
+  state: WalkthroughState,
+  camera: THREE.PerspectiveCamera,
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  items: PlacedFurnitureItem[],
+  dtSec: number,
+  worldBounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+): void {
+  if (!state.active) return;
+  const moveForward = (state.keys.forward ? 1 : 0) - (state.keys.back ? 1 : 0);
+  const moveStrafe = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
+
+  if (moveForward !== 0 || moveStrafe !== 0) {
+    const dirX = Math.sin(state.yaw);
+    const dirZ = Math.cos(state.yaw);
+    const rightX = -dirZ;
+    const rightZ = dirX;
+
+    let vx = dirX * moveForward + rightX * moveStrafe;
+    let vz = dirZ * moveForward + rightZ * moveStrafe;
+    const mag = Math.hypot(vx, vz) || 1;
+    vx = (vx / mag) * WALK_SPEED_MPS * dtSec;
+    vz = (vz / mag) * WALK_SPEED_MPS * dtSec;
+
+    let nx = state.position.x + vx;
+    let nz = state.position.z + vz;
+
+    const minX = worldBounds?.minX ?? PERSON_RADIUS_M;
+    const maxX = worldBounds?.maxX ?? dimensions.widthM - PERSON_RADIUS_M;
+    const minZ = worldBounds?.minZ ?? PERSON_RADIUS_M;
+    const maxZ = worldBounds?.maxZ ?? dimensions.lengthM - PERSON_RADIUS_M;
+
+    // Allow doorway passage if within door aperture span on single-room mode
+    const insideDoorSpan = (wall: RoomOpening['wall'], coord: number) =>
+      openings.some((o) => o.kind === 'door' && o.wall === wall && coord >= o.offsetM + 0.15 && coord <= o.offsetM + o.widthM - 0.15);
+
+    if (!worldBounds) {
+      if (nx < minX && !insideDoorSpan('left', nz)) nx = minX;
+      if (nx > maxX && !insideDoorSpan('right', nz)) nx = maxX;
+      if (nz < minZ && !insideDoorSpan('top', nx)) nz = minZ;
+      if (nz > maxZ && !insideDoorSpan('bottom', nx)) nz = maxZ;
+      // Outer doorway threshold limit
+      nx = Math.max(-0.45, Math.min(dimensions.widthM + 0.45, nx));
+      nz = Math.max(-0.45, Math.min(dimensions.lengthM + 0.45, nz));
+    } else {
+      nx = Math.max(minX, Math.min(maxX, nx));
+      nz = Math.max(minZ, Math.min(maxZ, nz));
+    }
+
+    // Soft collision against bulky furniture (allow low tables/rugs/small items only past waist margin)
+    for (const it of items) {
+      if (it.heightM < 0.25) continue;
+      const box = getBoundingBox(it);
+      const pad = PERSON_RADIUS_M * 0.72;
+      if (nx > box.minX - pad && nx < box.maxX + pad && nz > box.minY - pad && nz < box.maxY + pad) {
+        // Push out along least penetration axis
+        const dLeft = Math.abs(nx - (box.minX - pad));
+        const dRight = Math.abs(box.maxX + pad - nx);
+        const dTop = Math.abs(nz - (box.minY - pad));
+        const dBot = Math.abs(box.maxY + pad - nz);
+        const m = Math.min(dLeft, dRight, dTop, dBot);
+        if (m === dLeft) nx = box.minX - pad;
+        else if (m === dRight) nx = box.maxX + pad;
+        else if (m === dTop) nz = box.minY - pad;
+        else nz = box.maxY + pad;
+      }
+    }
+
+    state.position.set(nx, EYE_HEIGHT_M, nz);
+  }
+
+  camera.position.copy(state.position);
+  const lookTarget = new THREE.Vector3(
+    state.position.x + Math.sin(state.yaw) * Math.cos(state.pitch) * 2.0,
+    state.position.y + Math.sin(state.pitch) * 2.0,
+    state.position.z + Math.cos(state.yaw) * Math.cos(state.pitch) * 2.0,
+  );
+  camera.lookAt(lookTarget);
+}

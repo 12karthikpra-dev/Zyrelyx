@@ -67,6 +67,7 @@ export interface FurnitureReferenceOption {
   finishColors: FurnitureCustomColors;
   styleIds: string[];
   materialNote: string;
+  modelUrl?: string;
 }
 
 export interface FurnitureCatalogItem {
@@ -82,6 +83,7 @@ export interface FurnitureCatalogItem {
   defaultReferenceId?: string;
   referenceImageUrl?: string;
   variantTag?: string;
+  modelUrl?: string;
 }
 
 export interface DetectedItem {
@@ -97,11 +99,13 @@ export interface DetectedItem {
   rotation: number;
   included: boolean;
   confidence?: number;
+  locked?: boolean;
   referenceId?: string;
   referenceImageUrl?: string;
   referenceGroup?: FurnitureReferenceGroup;
   variantTag?: string;
   customColors?: FurnitureCustomColors;
+  modelUrl?: string;
 }
 
 export interface PlacedFurnitureItem {
@@ -117,11 +121,13 @@ export interface PlacedFurnitureItem {
   x: number;
   y: number;
   rotation: number;
+  locked?: boolean;
   referenceId?: string;
   referenceImageUrl?: string;
   referenceGroup?: FurnitureReferenceGroup;
   variantTag?: string;
   customColors?: FurnitureCustomColors;
+  modelUrl?: string;
 }
 
 export interface LayoutMetrics {
@@ -295,6 +301,7 @@ export interface ProjectState {
   savedAt: string;
   themeIntensity?: ThemeIntensity;
   overlays?: OverlaySettings;
+  timeOfDayHours?: number;
 }
 
 export interface SamplePreset {

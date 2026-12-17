@@ -129,6 +129,8 @@ interface ProjectContextValue {
   ) => void;
   updateEditorItems: (items: PlacedFurnitureItem[], commitHistory?: boolean) => void;
   rotateEditorItem: (id: string, deltaDeg: number) => void;
+  toggleLockEditorItem: (id: string) => void;
+  setTimeOfDayHours: (hours: number) => void;
   deleteEditorItem: (id: string) => void;
   applyAISuggestion: (suggestionId: string) => void;
   dismissAISuggestion: (suggestionId: string) => void;
@@ -1082,6 +1084,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
                 referenceGroup: refOpt.group,
                 variantTag: refOpt.variantTag,
                 customColors: refOpt.finishColors,
+                modelUrl: refOpt.modelUrl,
               }
             : d,
         ),
@@ -1281,6 +1284,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
                 referenceGroup: refOpt.group,
                 variantTag: refOpt.variantTag,
                 customColors: refOpt.finishColors,
+                modelUrl: refOpt.modelUrl,
               }
             : it,
         );
@@ -1320,6 +1324,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
                 referenceGroup: refOpt.group,
                 variantTag: refOpt.variantTag,
                 customColors: refOpt.finishColors,
+                modelUrl: refOpt.modelUrl,
               }
             : d,
         );
@@ -1401,6 +1406,33 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     },
     [pushHistory]
   );
+
+  const toggleLockEditorItem = useCallback(
+    (id: string) => {
+      let nextLocked = false;
+      let targetName = 'Item';
+      setState((prev) => ({
+        ...prev,
+        editorItems: prev.editorItems.map((it) => {
+          if (it.id !== id) return it;
+          nextLocked = !it.locked;
+          targetName = it.name;
+          return { ...it, locked: nextLocked };
+        }),
+        savedAt: new Date().toISOString(),
+      }));
+      showToast(nextLocked ? `Pinned ${targetName} in place` : `Unlocked ${targetName}`);
+    },
+    [showToast]
+  );
+
+  const setTimeOfDayHours = useCallback((hours: number) => {
+    const clamped = Math.max(6, Math.min(22, Number(hours.toFixed(2))));
+    setState((prev) => ({
+      ...prev,
+      timeOfDayHours: clamped,
+    }));
+  }, []);
 
   const deleteEditorItem = useCallback(
     (id: string) => {
@@ -1607,6 +1639,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     replaceGroupReferenceAcrossLayouts,
     updateEditorItems,
     rotateEditorItem,
+    toggleLockEditorItem,
+    setTimeOfDayHours,
     deleteEditorItem,
     applyAISuggestion,
     dismissAISuggestion,

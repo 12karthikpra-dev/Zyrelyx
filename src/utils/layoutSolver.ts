@@ -692,12 +692,14 @@ function solveStrategy(
     (i) => i.shape === 'dining-table' || (i.shape === 'table' && /dining/.test(i.name.toLowerCase())),
   );
 
-  const ordered = [...baseItems]
+  const lockedItems = baseItems.filter((it) => it.locked).map((it) => ({ ...it }));
+  const unlockedOrdered = [...baseItems]
+    .filter((it) => !it.locked)
     .map((item) => ({ item: { ...item }, role: classifyRole(item, hasDiningTable) }))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
 
-  const placed: PlacedFurnitureItem[] = [];
-  for (const { item, role } of ordered) {
+  const placed: PlacedFurnitureItem[] = [...lockedItems];
+  for (const { item, role } of unlockedOrdered) {
     const roleCands = buildRoleCandidates(item, role, placed, strategy.id, dims, openings, movement);
     const allCands = [...roleCands, ...addCoarseGridFallback(role, dims, movement)];
     const chosen = chooseBestCandidate(item, role, placed, allCands, dims, openings, movement, strategy.id);
@@ -711,6 +713,7 @@ function solveStrategy(
   // Single coordinate-descent polish pass to eliminate any remaining sub-optimal placements
   for (let idx = 0; idx < finalItems.length; idx++) {
     const cur = finalItems[idx];
+    if (cur.locked) continue;
     const role = classifyRole(cur, hasDiningTable);
     if (role === 'coffee-table' || role === 'nightstand') continue;
     const others = finalItems.filter((it) => it.id !== cur.id);
