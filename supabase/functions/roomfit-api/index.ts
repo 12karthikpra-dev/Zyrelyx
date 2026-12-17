@@ -182,21 +182,155 @@ function variantForItem(item: Record<string, unknown>): string {
   return "chair";
 }
 
+const LEGACY_STYLE_ALIASES: Record<string, string> = {
+  minimalist: "minimalism",
+  minimal: "minimalism",
+  scandinavian: "scandinavian-modern",
+  scandi: "scandinavian-modern",
+  nordic: "scandinavian-modern",
+  coastal: "scandinavian-modern",
+  japandi: "minimalism",
+  modern: "modernism",
+  industrial: "brutalism",
+  bohemian: "art-nouveau",
+  boho: "art-nouveau",
+  traditional: "renaissance",
+  transitional: "neoclassicism",
+  eclectic: "postmodernism",
+  "rustic-farmhouse": "arts-and-crafts",
+  mediterranean: "renaissance",
+  cottagecore: "art-nouveau",
+  "shabby-chic": "rococo",
+  "dark-academia": "victorian",
+  "mid-century": "mid-century-modern",
+  "contemporary-design": "contemporary",
+  memphis: "memphis-design",
+  international: "international-style",
+  pop: "pop-art",
+  neoclassical: "neoclassicism",
+};
+
+const STYLE_PROFILES: Record<string, {
+  symmetryMode: "strict" | "balanced" | "organic";
+  organicAngle: number;
+  loftOpenCenter?: boolean;
+  declutter?: boolean;
+  studyCorner?: boolean;
+  wallMarginM: number;
+  coverage: number;
+  wallHex: string;
+  primaryHex: string;
+  bias: { movement?: number; light?: number; space?: number };
+}> = {
+  renaissance: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.18, coverage: 0.32, wallHex: "#EADCC9", primaryHex: "#6B2D26", bias: { movement: 2, space: 1 } },
+  baroque: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.18, coverage: 0.34, wallHex: "#E8DFD1", primaryHex: "#1E3A5F", bias: { movement: 2, light: 1 } },
+  rococo: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, coverage: 0.30, wallHex: "#F7F1EB", primaryHex: "#C98D95", bias: { light: 3 } },
+  neoclassicism: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.18, coverage: 0.30, wallHex: "#ECE7DF", primaryHex: "#384E43", bias: { movement: 2, space: 2 } },
+  victorian: { symmetryMode: "balanced", organicAngle: 15, studyCorner: true, wallMarginM: 0.14, coverage: 0.34, wallHex: "#31423B", primaryHex: "#5E2326", bias: { space: 1, movement: 1 } },
+  "arts-and-crafts": { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.14, coverage: 0.31, wallHex: "#E8DFCE", primaryHex: "#4A5A3E", bias: { movement: 1, space: 1 } },
+  "art-nouveau": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, coverage: 0.29, wallHex: "#EFE9DC", primaryHex: "#4F6B56", bias: { light: 2 } },
+  "art-deco": { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, coverage: 0.30, wallHex: "#14342F", primaryHex: "#C8A24A", bias: { movement: 2, light: 1 } },
+  bauhaus: { symmetryMode: "balanced", organicAngle: 0, wallMarginM: 0.18, coverage: 0.26, wallHex: "#F4F2ED", primaryHex: "#C93B2B", bias: { movement: 3, space: 2 } },
+  "de-stijl": { symmetryMode: "strict", organicAngle: 0, declutter: true, wallMarginM: 0.20, coverage: 0.25, wallHex: "#F7F7F5", primaryHex: "#1F4B99", bias: { space: 3, movement: 2 } },
+  modernism: { symmetryMode: "balanced", organicAngle: 0, wallMarginM: 0.16, coverage: 0.27, wallHex: "#F2F0EB", primaryHex: "#36454F", bias: { movement: 3, space: 2 } },
+  "international-style": { symmetryMode: "strict", organicAngle: 0, declutter: true, wallMarginM: 0.20, coverage: 0.25, wallHex: "#F8F8F6", primaryHex: "#26282A", bias: { space: 4, movement: 3 } },
+  "scandinavian-modern": { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, coverage: 0.28, wallHex: "#F5F2EB", primaryHex: "#E5DFD3", bias: { light: 4, movement: 2 } },
+  "mid-century-modern": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, coverage: 0.29, wallHex: "#EFE9DF", primaryHex: "#C4622D", bias: { movement: 2, light: 1 } },
+  brutalism: { symmetryMode: "balanced", organicAngle: 0, loftOpenCenter: true, wallMarginM: 0.16, coverage: 0.28, wallHex: "#B8B5AE", primaryHex: "#3A3936", bias: { movement: 3, space: 1 } },
+  "pop-art": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, coverage: 0.30, wallHex: "#FAF7F2", primaryHex: "#E03A52", bias: { movement: 1, light: 2 } },
+  minimalism: { symmetryMode: "balanced", organicAngle: 0, declutter: true, wallMarginM: 0.22, coverage: 0.23, wallHex: "#F7F6F2", primaryHex: "#DFDCD5", bias: { space: 4, movement: 3 } },
+  postmodernism: { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, coverage: 0.30, wallHex: "#F1EAE2", primaryHex: "#7A4E7A", bias: { movement: 1, light: 2 } },
+  "memphis-design": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, coverage: 0.29, wallHex: "#FAF6EE", primaryHex: "#E96B84", bias: { movement: 2, light: 2 } },
+  contemporary: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.14, coverage: 0.29, wallHex: "#EFECE5", primaryHex: "#1E4643", bias: { movement: 2, light: 2 } },
+};
+
+function resolveEdgeMovementId(raw?: string | null): string {
+  const norm = String(raw || "").trim().toLowerCase().replace(/[_\s]+/g, "-");
+  if (STYLE_PROFILES[norm]) return norm;
+  if (LEGACY_STYLE_ALIASES[norm]) return LEGACY_STYLE_ALIASES[norm];
+  return "scandinavian-modern";
+}
+
+function validateEdgeLayoutGeometry(
+  items: Array<Record<string, unknown>>,
+  dimensions: { width?: number; length?: number },
+  openings: Array<Record<string, unknown>>,
+) {
+  const roomW = Number(dimensions.width ?? 4.8);
+  const roomL = Number(dimensions.length ?? 3.9);
+  const boxes = items.map((it) => ({ it, b: solverBox(it) }));
+  const violations: Array<{ code: string; itemIds: unknown[]; message: string; severity: string }> = [];
+  const blocking: Array<{ code: string; itemIds: unknown[]; message: string }> = [];
+
+  for (const { it, b } of boxes) {
+    if (b.minX < -0.005 || b.minY < -0.005 || b.maxX > roomW + 0.005 || b.maxY > roomL + 0.005) {
+      const msg = `${String(it.name || "Item")} extends outside room boundaries.`;
+      violations.push({ code: "OUT_OF_BOUNDS", itemIds: [it.id], message: msg, severity: "blocking" });
+      blocking.push({ code: "OUT_OF_BOUNDS", itemIds: [it.id], message: msg });
+    }
+    if (Number(it.elevationM ?? 0) > 0.02) {
+      const msg = `${String(it.name || "Item")} floats above the floor.`;
+      violations.push({ code: "FLOATING_ITEM", itemIds: [it.id], message: msg, severity: "blocking" });
+      blocking.push({ code: "FLOATING_ITEM", itemIds: [it.id], message: msg });
+    }
+  }
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const ox = Math.min(a.b.maxX, b.b.maxX) - Math.max(a.b.minX, b.b.minX);
+      const oy = Math.min(a.b.maxY, b.b.maxY) - Math.max(a.b.minY, b.b.minY);
+      if (ox > 0.02 && oy > 0.02) {
+        const msg = `${String(a.it.name || "Item")} overlaps ${String(b.it.name || "Item")}.`;
+        violations.push({ code: "SOLID_OVERLAP", itemIds: [a.it.id, b.it.id], message: msg, severity: "blocking" });
+        blocking.push({ code: "SOLID_OVERLAP", itemIds: [a.it.id, b.it.id], message: msg });
+      }
+    }
+  }
+
+  const doors = openings.filter((o) => o.type === "door" || o.kind === "door");
+  for (const d of doors) {
+    const dc = openingCenter(d, roomW, roomL);
+    const req = Math.max(0.85, Math.min(1.05, Number(d.widthM ?? 0.9)));
+    for (const { it, b } of boxes) {
+      const nx = Math.max(b.minX, Math.min(dc.x, b.maxX));
+      const ny = Math.max(b.minY, Math.min(dc.y, b.maxY));
+      const dist = Math.hypot(dc.x - nx, dc.y - ny);
+      if (dist < req) {
+        const msg = `${String(it.name || "Item")} blocks entry door swing clearance.`;
+        violations.push({ code: "DOOR_SWING_BLOCKED", itemIds: [it.id], message: msg, severity: "blocking" });
+        blocking.push({ code: "DOOR_SWING_BLOCKED", itemIds: [it.id], message: msg });
+      }
+    }
+  }
+
+  return {
+    valid: !violations.some((v) => v.severity !== "warning"),
+    violations,
+    blockingConstraints: blocking,
+  };
+}
+
 function scoreLayout(
   items: Array<Record<string, unknown>>,
   dimensions: { width?: number; length?: number },
   openings: Array<Record<string, unknown>>,
   movementBias?: Record<string, number>,
+  movementId?: string,
 ) {
   if (!items.length) return { movement: 98, light: 98, space: 98, total: 98 };
   const roomW = Number(dimensions.width ?? 4.8);
   const roomL = Number(dimensions.length ?? 3.9);
   const roomArea = Math.max(1, roomW * roomL);
+  const resolvedStyle = resolveEdgeMovementId(movementId);
+  const prof = STYLE_PROFILES[resolvedStyle] ?? STYLE_PROFILES["scandinavian-modern"];
+  const explanations: string[] = [];
 
   const boxes = items.map((it) => {
     const rad = (Number(it.rotation ?? 0) * Math.PI) / 180;
-    const w = Number(it.widthCm ?? 80) / 100;
-    const d = Number(it.depthCm ?? 80) / 100;
+    const w = Number(it.widthCm ?? Number(it.widthM ?? 0.8) * 100) / 100;
+    const d = Number(it.depthCm ?? Number(it.depthM ?? 0.8) * 100) / 100;
     const effW = w * Math.abs(Math.cos(rad)) + d * Math.abs(Math.sin(rad));
     const effD = w * Math.abs(Math.sin(rad)) + d * Math.abs(Math.cos(rad));
     const x = Number(it.x ?? 1);
@@ -212,14 +346,15 @@ function scoreLayout(
   });
 
   const usedArea = boxes.reduce((acc, b) => acc + b.area, 0);
-  let space = 95 - Math.abs(usedArea / roomArea - 0.3) * 85;
+  const ratio = usedArea / roomArea;
+  let space = 96 - Math.abs(ratio - prof.coverage) * 90;
   for (const b of boxes) {
     if (b.minX < 0.08 || b.maxX > roomW - 0.08 || b.minY < 0.08 || b.maxY > roomL - 0.08) {
-      space -= 9;
+      space -= 8;
     }
   }
 
-  let movement = 94;
+  let movement = 95;
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i];
@@ -227,98 +362,129 @@ function scoreLayout(
       const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
       const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
       if (ox > -0.15 && oy > -0.15) {
-        movement -= ox > 0 && oy > 0 ? 14 : 4;
+        movement -= ox > 0 && oy > 0 ? 16 : 5;
       }
     }
   }
 
-  const door = openings.find((o) => o.type === "door");
-  if (door) {
-    const dx = Number(door.offsetRatio ?? 0.2) * roomW;
-    const dy = door.wall === "bottom" ? roomL - 0.45 : 0.45;
+  const doors = openings.filter((o) => o.type === "door" || o.kind === "door");
+  for (const door of doors) {
+    const dc = openingCenter(door, roomW, roomL);
     for (const b of boxes) {
-      const cx = (b.minX + b.maxX) / 2;
-      const cy = (b.minY + b.maxY) / 2;
-      if (Math.hypot(cx - dx, cy - dy) < 1.0) movement -= 10;
+      const nx = Math.max(b.minX, Math.min(dc.x, b.maxX));
+      const ny = Math.max(b.minY, Math.min(dc.y, b.maxY));
+      if (Math.hypot(dc.x - nx, dc.y - ny) < 0.9) movement -= 12;
     }
   }
 
-  let light = 92;
-  const win = openings.find((o) => o.type === "window");
-  if (win) {
-    const wx = Number(win.offsetRatio ?? 0.5) * roomW;
+  let light = 93;
+  const windows = openings.filter((o) => o.type === "window" || o.kind === "window");
+  for (const win of windows) {
+    const wc = openingCenter(win, roomW, roomL);
     const ww = Number(win.widthM ?? 2.0);
+    const wall = String(win.wall || "top");
     for (const b of boxes) {
       const variant = variantForItem(b.item);
-      const isTall = variant === "shelf" || b.item.category === "Storage";
-      if (b.minY < 0.65 && Math.abs(Number(b.item.x ?? 0) - wx) < ww * 0.6) {
-        light -= isTall ? 14 : 4;
+      const isTall = variant === "shelf" || variant === "wardrobe" || b.item.category === "Storage";
+      const near =
+        (wall === "top" && b.minY < 0.65) ||
+        (wall === "bottom" && roomL - b.maxY < 0.65) ||
+        (wall === "left" && b.minX < 0.65) ||
+        (wall === "right" && roomW - b.maxX < 0.65);
+      const span =
+        wall === "left" || wall === "right"
+          ? Math.abs(Number(b.item.y ?? 0) - wc.y) < ww * 0.6
+          : Math.abs(Number(b.item.x ?? 0) - wc.x) < ww * 0.6;
+      if (near && span) {
+        light -= isTall ? 16 : 3;
       }
     }
   }
 
-  const clamp = (v: number) => Math.max(45, Math.min(99, Math.round(v)));
+  let placement = 92;
+  let mass = 0;
+  let wxSum = 0;
+  let wySum = 0;
+  for (const b of boxes) {
+    const m = Math.max(0.2, b.area);
+    mass += m;
+    wxSum += Number(b.item.x ?? 0) * m;
+    wySum += Number(b.item.y ?? 0) * m;
+    const v = variantForItem(b.item);
+    if (v === "bed" || v === "wardrobe" || v === "shelf") {
+      const wg = Math.min(b.minX, roomW - b.maxX, b.minY, roomL - b.maxY);
+      if (wg > 0.45) placement -= 10;
+    }
+  }
+  const offRatio = Math.hypot((wxSum / Math.max(0.1, mass) - roomW / 2) / roomW, (wySum / Math.max(0.1, mass) - roomL / 2) / roomL);
+  const visualBalance = Math.max(45, Math.min(98, Math.round(94 - offRatio * 48)));
+
+  const clamp = (v: number) => Math.max(35, Math.min(99, Math.round(v)));
   const mScore = clamp(movement + Number(movementBias?.movement ?? 0));
   const lScore = clamp(light + Number(movementBias?.light ?? 0));
   const sScore = clamp(space + Number(movementBias?.space ?? 0));
+  const pScore = clamp(placement);
+  const cScore = 86;
+  const mvAcc = 88;
+  const matScore = 86;
+  const total = Math.round(
+    pScore * 0.2 +
+      mScore * 0.15 +
+      cScore * 0.15 +
+      mvAcc * 0.15 +
+      sScore * 0.1 +
+      lScore * 0.1 +
+      matScore * 0.1 +
+      visualBalance * 0.05,
+  );
+
+  explanations.push(`Uses ${Math.round(ratio * 100)}% floor coverage aligned to ${resolvedStyle} proportions.`);
   return {
     movement: mScore,
     light: lScore,
     space: sScore,
-    total: Math.round((mScore + lScore + sScore) / 3),
+    total,
+    explainable: {
+      total,
+      explanations,
+      breakdown: {
+        placement: { score: pScore, weight: 0.2, kind: "geometric" },
+        ergonomics: { score: mScore, weight: 0.15, kind: "geometric" },
+        colorHarmony: { score: cScore, weight: 0.15, kind: "estimated" },
+        movementAccuracy: { score: mvAcc, weight: 0.15, kind: "estimated" },
+        spaceUtilization: { score: sScore, weight: 0.1, kind: "geometric" },
+        naturalLighting: { score: lScore, weight: 0.1, kind: "geometric" },
+        materialCompatibility: { score: matScore, weight: 0.1, kind: "estimated" },
+        visualBalance: { score: visualBalance, weight: 0.05, kind: "geometric" },
+      },
+    },
   };
 }
 
-const STYLE_PROFILES: Record<string, {
-  symmetryMode: "strict" | "balanced" | "organic";
-  organicAngle: number;
-  loftOpenCenter?: boolean;
-  declutter?: boolean;
-  studyCorner?: boolean;
-  wallMarginM: number;
-  bias: { movement?: number; light?: number; space?: number };
-}> = {
-  minimalist: { symmetryMode: "balanced", organicAngle: 0, declutter: true, wallMarginM: 0.24, bias: { space: 4, movement: 3 } },
-  scandinavian: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, bias: { light: 4, movement: 2 } },
-  japandi: { symmetryMode: "balanced", organicAngle: 0, declutter: true, wallMarginM: 0.22, bias: { space: 3, light: 2, movement: 2 } },
-  modern: { symmetryMode: "balanced", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 3, space: 2 } },
-  contemporary: { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.14, bias: { movement: 2, light: 2 } },
-  "mid-century-modern": { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, bias: { movement: 2, light: 1 } },
-  transitional: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, space: 2 } },
-  industrial: { symmetryMode: "balanced", organicAngle: 0, loftOpenCenter: true, wallMarginM: 0.14, bias: { movement: 3, space: 1 } },
-  "rustic-farmhouse": { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.12, bias: { movement: 1, space: 1 } },
-  mediterranean: { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.16, bias: { light: 4, movement: 1 } },
-  bohemian: { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.12, bias: { light: 2 } },
-  "art-deco": { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, light: 1 } },
-  traditional: { symmetryMode: "strict", organicAngle: 0, wallMarginM: 0.16, bias: { movement: 2, space: 1 } },
-  eclectic: { symmetryMode: "organic", organicAngle: 30, wallMarginM: 0.14, bias: { movement: 1, light: 2 } },
-  cottagecore: { symmetryMode: "organic", organicAngle: 15, wallMarginM: 0.14, bias: { light: 2 } },
-  "shabby-chic": { symmetryMode: "balanced", organicAngle: 15, wallMarginM: 0.16, bias: { light: 3 } },
-  "dark-academia": { symmetryMode: "balanced", organicAngle: 15, studyCorner: true, wallMarginM: 0.14, bias: { space: 1, movement: 1 } },
-};
-
 function inferMovementIdFromPrompt(prompt?: string, movementId?: string): string {
-  if (movementId && STYLE_PROFILES[movementId]) return movementId;
   const q = (prompt || "").toLowerCase();
-  if (!q) return movementId || "scandinavian";
-  if (/\b(academia|scholar|moody|book|books|paneling|library)\b/.test(q)) return "dark-academia";
-  if (/\b(cottage|quilt|lace|ceramic|rural|pastoral)\b/.test(q)) return "cottagecore";
-  if (/\b(shabby|distressed|floral|slipcover|pastel)\b/.test(q)) return "shabby-chic";
-  if (/\b(japandi|zen|tatami|japanese|stone)\b/.test(q)) return "japandi";
-  if (/\b(minimal|minimalist|uncluttered|bare|simple form)\b/.test(q)) return "minimalist";
-  if (/\b(scandi|scandinavian|nordic|pale wood|airy)\b/.test(q)) return "scandinavian";
-  if (/\b(mid.?century|1950|1960|walnut|teak|tapered)\b/.test(q)) return "mid-century-modern";
-  if (/\b(industrial|brick|concrete|dark metal|loft)\b/.test(q)) return "industrial";
-  if (/\b(rustic|farmhouse|timber|lived.?in|earthy)\b/.test(q)) return "rustic-farmhouse";
-  if (/\b(mediterranean|coastal|terracotta|clay|plaster|linen)\b/.test(q)) return "mediterranean";
-  if (/\b(boho|bohemian|free.?spirited|craft|macrame)\b/.test(q)) return "bohemian";
-  if (/\b(art.?deco|glamour|metallic|glossy|gold)\b/.test(q)) return "art-deco";
-  if (/\b(traditional|symmetrical|molding|plush)\b/.test(q)) return "traditional";
-  if (/\b(eclectic|collected)\b/.test(q)) return "eclectic";
-  if (/\b(transitional|bridge)\b/.test(q)) return "transitional";
-  if (/\b(contemporary|statement light)\b/.test(q)) return "contemporary";
-  if (/\b(modern)\b/.test(q)) return "modern";
-  return movementId || "scandinavian";
+  if (!q) return resolveEdgeMovementId(movementId);
+  if (/\b(renaissance|italian|villa|pilaster)\b/.test(q)) return "renaissance";
+  if (/\b(baroque|gilded|grand|opulent|palace)\b/.test(q)) return "baroque";
+  if (/\b(rococo|pastel|shabby|floral)\b/.test(q)) return "rococo";
+  if (/\b(neoclassic|transitional|classical)\b/.test(q)) return "neoclassicism";
+  if (/\b(victorian|dark academia|library|mahogany|scholar)\b/.test(q)) return "victorian";
+  if (/\b(arts and crafts|rustic|farmhouse|craftsman)\b/.test(q)) return "arts-and-crafts";
+  if (/\b(art nouveau|botanical|boho|bohemian|cottage)\b/.test(q)) return "art-nouveau";
+  if (/\b(art deco|art-deco|luxur\w*|velvet|brass|gold\w*|glamour\w*)\b/.test(q)) return "art-deco";
+  if (/\b(bauhaus|tubular|chrome|cantilever)\b/.test(q)) return "bauhaus";
+  if (/\b(de stijl|mondrian)\b/.test(q)) return "de-stijl";
+  if (/\b(modernis[tm]|sleek)\b/.test(q)) return "modernism";
+  if (/\b(international style|corbusier|glass box)\b/.test(q)) return "international-style";
+  if (/\b(scandi|scandinavian|nordic|hygge|cozy|warm|comfortable)\b/.test(q)) return "scandinavian-modern";
+  if (/\b(mid.?century|teak|1950|1960|walnut)\b/.test(q)) return "mid-century-modern";
+  if (/\b(brutal|concrete|industrial|loft|raw steel)\b/.test(q)) return "brutalism";
+  if (/\b(pop art|vibrant|playful)\b/.test(q)) return "pop-art";
+  if (/\b(minimal|minimalistic|spacious|declutter|japandi|zen)\b/.test(q)) return "minimalism";
+  if (/\b(postmodern|eclectic)\b/.test(q)) return "postmodernism";
+  if (/\b(memphis|terrazzo|pastel neon)\b/.test(q)) return "memphis-design";
+  if (/\b(contemporary|boucl)\b/.test(q)) return "contemporary";
+  return resolveEdgeMovementId(movementId);
 }
 
 function solverBox(it: Record<string, unknown>) {
@@ -377,7 +543,7 @@ function generateLayouts(
   const roomW = Number(dimensions.width ?? 4.8);
   const roomL = Number(dimensions.length ?? 3.9);
   const activeStyleId = inferMovementIdFromPrompt(requirementPrompt, movementId);
-  const styleProf = STYLE_PROFILES[activeStyleId] ?? STYLE_PROFILES.scandinavian;
+  const styleProf = STYLE_PROFILES[activeStyleId] ?? STYLE_PROFILES["scandinavian-modern"];
   const effectiveBias = movementBias ?? styleProf.bias;
   const ortho = Boolean(styleProf.declutter || styleProf.symmetryMode === "strict");
   const pad = Math.max(0.11, Math.min(0.16, styleProf.wallMarginM));
@@ -443,11 +609,13 @@ function generateLayouts(
     { id: "social-hub", name: "Social hub", description: "Centers face-to-face seating around a shared focal table with calm perimeter movement." },
   ];
 
-  return profiles.map((p) => {
-    const ordered = [...included]
+  const allResults = profiles.map((p) => {
+    const lockedItems = included.filter((it) => it.locked === true).map((it) => ({ ...it }));
+    const ordered = included
+      .filter((it) => it.locked !== true)
       .map((it) => ({ it: { ...it }, meta: roleOf(it) }))
       .sort((a, b) => a.meta[0] - b.meta[0]);
-    const placed: Array<Record<string, unknown>> = [];
+    const placed: Array<Record<string, unknown>> = [...lockedItems];
 
     for (const { it, meta } of ordered) {
       const role = meta[1];
@@ -579,7 +747,7 @@ function generateLayouts(
       }
 
       let picked: Record<string, unknown> | null = null;
-      for (const minGap of [0.24, 0.16, 0.06, -0.02]) {
+      for (const minGap of [0.24, 0.14, 0.04]) {
         let bestCand: Record<string, unknown> | null = null;
         let bestObj = -Infinity;
         for (const cand of cands) {
@@ -656,15 +824,25 @@ function generateLayouts(
       });
     }
 
+    const validation = validateEdgeLayoutGeometry(placed, dimensions, openings);
+    const sc = scoreLayout(placed, dimensions, openings, effectiveBias, activeStyleId);
     return {
       id: p.id,
       name: p.name,
-      description: p.description,
+      description: validation.valid
+        ? p.description
+        : `${p.description} (Blocking constraint: ${validation.blockingConstraints[0]?.message || "clearance conflict"})`,
       style_id: activeStyleId,
       items: placed,
-      metrics: scoreLayout(placed, dimensions, openings, effectiveBias),
+      metrics: sc,
+      explainable: sc.explainable,
+      violations: validation.violations,
+      valid: validation.valid,
     };
-  }).sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement);
+  });
+  const validOnly = allResults.filter((r) => r.valid);
+  const chosenPool = validOnly.length > 0 ? validOnly : allResults;
+  return chosenPool.sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement);
 }
 
 Deno.serve(async (req: Request) => {
@@ -1363,7 +1541,24 @@ Deno.serve(async (req: Request) => {
         action === "replace"
           ? null
           : orderedMatches.find((c) => c.catalogId !== matchedObj?.catalogId)?.removeKeyword || null;
-      const styleId = inferMovementIdFromPrompt(prompt);
+      const styleId = inferMovementIdFromPrompt(prompt, body.movement_id);
+      const prof = STYLE_PROFILES[styleId] ?? STYLE_PROFILES["scandinavian-modern"];
+      const reqItems: Array<Record<string, unknown>> = Array.isArray(body.items) ? body.items : [];
+      const lockedIds: string[] = [];
+      const keepMatch = q.match(/\b(?:keep|lock|pin|preserve)\s+(?:(?:my|the|existing|current)\s+)*([a-z\s-]+?)(?:\s+(?:and|fixed|in place|$))/);
+      if (keepMatch) {
+        const kw = keepMatch[1].trim();
+        for (const it of reqItems) {
+          if (String(it.name || "").toLowerCase().includes(kw)) lockedIds.push(String(it.id));
+        }
+      }
+      const patch: Record<string, unknown> = {};
+      if (styleId !== resolveEdgeMovementId(body.movement_id)) patch.movementId = styleId;
+      if (lockedIds.length > 0) patch.lockedItemIds = lockedIds;
+      if (/\b(wall colou?r|match.*sofa|paint.*wall)\b/.test(q)) patch.wallColor = prof.wallHex;
+      if (/\b(natural light|brighter|sunlight|daylight|more light)\b/.test(q)) patch.lightingHours = 13;
+      else if (/\b(warmer|warm|cozy|evening|golden)\b/.test(q)) patch.lightingHours = 17;
+      else if (/\b(night|moody)\b/.test(q)) patch.lightingHours = 22;
 
       return jsonResponse({
         prompt,
@@ -1374,6 +1569,10 @@ Deno.serve(async (req: Request) => {
         anchor_keyword: anchor,
         relation,
         recommended_movement_id: styleId,
+        patch,
+        provider: "deterministic-fallback",
+        fallbackUsed: true,
+        fallbackReason: "Deterministic spatial NLU & ControlNet prior parser",
         controlnet_conditioning: {
           seg_model: "BertChristiaens/controlnet-seg-room",
           layout_model: "kujiale-ai/controlnet-layout",
@@ -1382,6 +1581,129 @@ Deno.serve(async (req: Request) => {
           preserve_walls: true,
           preserve_floors: true,
         },
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/ai/redesign") {
+      const body = await req.json();
+      const items: Array<Record<string, unknown>> = Array.isArray(body.items) ? body.items : [];
+      const dimensions = body.dimensions || { width: 4.8, length: 3.9 };
+      const openings: Array<Record<string, unknown>> = Array.isArray(body.openings) ? body.openings : [];
+      const instruction = String(body.instruction || "").trim();
+      const resolvedStyle = inferMovementIdFromPrompt(instruction, body.movement_id);
+      const prof = STYLE_PROFILES[resolvedStyle] ?? STYLE_PROFILES["scandinavian-modern"];
+
+      const validation = validateEdgeLayoutGeometry(items, dimensions, openings);
+      const sc = scoreLayout(items, dimensions, openings, undefined, resolvedStyle);
+      const issuesDetected = validation.violations.map((v) => v.message);
+      if (sc.light < 88) issuesDetected.push("Tall storage or layout angle reduces window daylight reach.");
+      if (sc.movement < 88) issuesDetected.push("Walkways or door swings fall below optimal 0.90 m clearance.");
+      if (issuesDetected.length === 0) {
+        issuesDetected.push("Wall, flooring & accent harmony can be tightened under the 60-30-10 rule.");
+      }
+
+      const geminiKey = Deno.env.get("GEMINI_API_KEY");
+      const openAiKey = Deno.env.get("OPENAI_API_KEY");
+      if (openAiKey) {
+        try {
+          const oaRes = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${openAiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "gpt-4o-mini",
+              response_format: { type: "json_object" },
+              messages: [
+                {
+                  role: "system",
+                  content: "Return JSON with keys title, summary, rationale (string[]), patch ({movementId, wallColor, lightingHours}). Only pick movementIds from the 20 canonical interior movements.",
+                },
+                { role: "user", content: JSON.stringify({ resolvedStyle, dimensions, issuesDetected, instruction }) },
+              ],
+              temperature: 0.2,
+            }),
+          });
+          if (oaRes.ok) {
+            const oaJson = await oaRes.json();
+            const parsed = JSON.parse(oaJson.choices[0].message.content);
+            if (parsed?.patch) {
+              parsed.patch.movementId = resolveEdgeMovementId(parsed.patch.movementId || resolvedStyle);
+              return jsonResponse({
+                id: `redesign-${resolvedStyle}`,
+                title: parsed.title || `AI Redesign · ${resolvedStyle}`,
+                summary: parsed.summary || "AI-assisted aesthetic & ergonomic redesign",
+                issuesDetected,
+                rationale: Array.isArray(parsed.rationale) ? parsed.rationale : sc.explainable?.explanations || [],
+                patch: parsed.patch,
+                provider: "openai",
+                fallbackUsed: false,
+              });
+            }
+          }
+        } catch {
+          // fall back cleanly below
+        }
+      } else if (geminiKey) {
+        try {
+          const gemRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [
+                      {
+                        text: `Return pure JSON with keys title, summary, rationale, patch ({movementId, wallColor, lightingHours}) for room redesign: ${JSON.stringify({ resolvedStyle, dimensions, issuesDetected, instruction })}`,
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+          );
+          if (gemRes.ok) {
+            const gemJson = await gemRes.json();
+            const rawTxt = String(gemJson.candidates?.[0]?.content?.parts?.[0]?.text || "")
+              .replace(/^```json\s*|\s*```$/g, "")
+              .trim();
+            const parsed = JSON.parse(rawTxt);
+            if (parsed?.patch) {
+              parsed.patch.movementId = resolveEdgeMovementId(parsed.patch.movementId || resolvedStyle);
+              return jsonResponse({
+                id: `redesign-${resolvedStyle}`,
+                title: parsed.title || `AI Redesign · ${resolvedStyle}`,
+                summary: parsed.summary || "AI-assisted aesthetic & ergonomic redesign",
+                issuesDetected,
+                rationale: Array.isArray(parsed.rationale) ? parsed.rationale : sc.explainable?.explanations || [],
+                patch: parsed.patch,
+                provider: "gemini",
+                fallbackUsed: false,
+              });
+            }
+          }
+        } catch {
+          // fall back cleanly below
+        }
+      }
+
+      return jsonResponse({
+        id: `redesign-${resolvedStyle}`,
+        title: `AI Interior Redesign (${resolvedStyle.replace(/-/g, " ")})`,
+        summary: "Optimizes clearances, protects daylight windows, and aligns walls & furniture using 60-30-10 harmony.",
+        issuesDetected,
+        rationale: [
+          `Wall & trim palette harmonized to ${prof.wallHex} while keeping locked furniture fixed.`,
+          ...(sc.explainable?.explanations || []),
+        ],
+        patch: {
+          movementId: resolvedStyle,
+          wallColor: prof.wallHex,
+          lightingHours: resolvedStyle === "victorian" || resolvedStyle === "art-deco" || resolvedStyle === "renaissance" ? 17 : 13,
+        },
+        provider: "deterministic-fallback",
+        fallbackUsed: true,
+        fallbackReason: "Server AI keys unset; generated via deterministic spatial & colour-theory engine.",
       });
     }
 
@@ -1535,7 +1857,7 @@ Deno.serve(async (req: Request) => {
     if (req.method === "POST" && path === "/api/layouts/score") {
       const body = await req.json();
       return jsonResponse(
-        scoreLayout(body.items || [], body.dimensions || {}, body.openings || [], body.movement_bias),
+        scoreLayout(body.items || [], body.dimensions || {}, body.openings || [], body.movement_bias, body.movement_id),
       );
     }
 

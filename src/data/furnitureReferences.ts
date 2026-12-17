@@ -1,7 +1,11 @@
+import { resolveMovementId } from './movements';
 import type {
+  BedFurnitureSubGroup,
+  FurnitureFinishSlots,
   FurnitureReferenceGroup,
   FurnitureReferenceOption,
   FurnitureShape,
+  MaterialFamily,
 } from '../types/roomfit';
 
 export const FURNITURE_REFERENCE_GROUPS: FurnitureReferenceGroup[] = [
@@ -14,6 +18,36 @@ export const FURNITURE_REFERENCE_GROUPS: FurnitureReferenceGroup[] = [
   'Wardrobe',
   'Kitchen',
 ];
+
+function makeSlots(
+  primarySlot: string,
+  primaryMat: MaterialFamily,
+  woodSlot: string,
+  woodMat: MaterialFamily,
+  accentSlot: string,
+  accentMat: MaterialFamily,
+  secondary?: { slotName: string; material: MaterialFamily; rethemable?: boolean },
+  compatible?: MaterialFamily[],
+): { finishSlots: FurnitureFinishSlots; compatibleMaterials: MaterialFamily[] } {
+  const finishSlots: FurnitureFinishSlots = {
+    primary: { slotName: primarySlot, material: primaryMat, rethemable: true, compatibleMaterials: compatible },
+    wood: { slotName: woodSlot, material: woodMat, rethemable: true },
+    accent: { slotName: accentSlot, material: accentMat, rethemable: true },
+    ...(secondary
+      ? {
+          secondary: {
+            slotName: secondary.slotName,
+            material: secondary.material,
+            rethemable: secondary.rethemable ?? true,
+          },
+        }
+      : {}),
+  };
+  const matSet = new Set<MaterialFamily>([primaryMat, woodMat, accentMat]);
+  if (secondary) matSet.add(secondary.material);
+  if (compatible) compatible.forEach((m) => matSet.add(m));
+  return { finishSlots, compatibleMaterials: Array.from(matSet) };
+}
 
 export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
   // ===================== SOFA (10) =====================
@@ -31,8 +65,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'sectional',
     colorRole: 'primary',
     finishColors: { primary: '#DED9CE', secondary: '#969288', accent: '#62735B', wood: '#7C624A' },
-    styleIds: ['industrial', 'contemporary', 'transitional'],
+    styleIds: ['brutalism', 'contemporary', 'international-style', 'modernism'],
     materialNote: 'Modular greige linen weave with deep chaise corner & oak plinth',
+    ...makeSlots('upholstery', 'linen-weave', 'plinth', 'wood-medium', 'pillows', 'linen-weave', { slotName: 'piping', material: 'linen-weave' }, ['linen-weave', 'boucle', 'leather', 'wood-medium', 'metal-black']),
   },
   {
     id: 'sofa-09-mediterranean-curved',
@@ -48,8 +83,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'curved',
     colorRole: 'primary',
     finishColors: { primary: '#E8D595', secondary: '#C9AD7B', accent: '#5D7D4E', wood: '#8F6239' },
-    styleIds: ['mediterranean', 'bohemian', 'coastal'],
+    styleIds: ['art-nouveau', 'postmodernism', 'pop-art'],
     materialNote: 'Curved rattan-wrapped frame with sun-yellow cotton upholstery',
+    ...makeSlots('upholstery', 'linen-weave', 'frame', 'cane-rattan', 'pillows', 'velvet', { slotName: 'trim', material: 'cane-rattan' }, ['linen-weave', 'cane-rattan', 'velvet', 'wood-medium']),
   },
   {
     id: 'sofa-11-scandi-oak-linen',
@@ -65,8 +101,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'scandi',
     colorRole: 'primary',
     finishColors: { primary: '#EFECE6', secondary: '#D4B9A2', accent: '#C66B4E', wood: '#D1A97D' },
-    styleIds: ['scandinavian', 'minimalist', 'japandi'],
+    styleIds: ['scandinavian-modern', 'minimalism', 'bauhaus'],
     materialNote: 'Light ash wood cradle with crisp ivory box cushions & terracotta pillows',
+    ...makeSlots('upholstery', 'linen-weave', 'frame', 'wood-light', 'pillows', 'linen-weave', { slotName: 'cushions', material: 'boucle' }, ['linen-weave', 'boucle', 'wood-light', 'cane-rattan']),
   },
   {
     id: 'sofa-12-transitional-hearth-pair',
@@ -82,8 +119,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'classic',
     colorRole: 'primary',
     finishColors: { primary: '#EAE4D8', secondary: '#CFC4B4', accent: '#8F6544', wood: '#9C7048' },
-    styleIds: ['transitional', 'modern', 'mediterranean'],
+    styleIds: ['neoclassicism', 'renaissance', 'contemporary'],
     materialNote: 'Deep tailored cream track-arm sofa with skirted linen profile',
+    ...makeSlots('upholstery', 'linen-weave', 'legs', 'wood-medium', 'pillows', 'velvet', { slotName: 'skirt', material: 'linen-weave' }, ['linen-weave', 'velvet', 'wood-medium', 'wood-dark']),
   },
   {
     id: 'sofa-13-traditional-leather',
@@ -99,8 +137,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tufted',
     colorRole: 'primary',
     finishColors: { primary: '#9D6D47', secondary: '#734B2D', accent: '#A64D3C', wood: '#573621' },
-    styleIds: ['traditional', 'rustic-farmhouse', 'dark-academia'],
+    styleIds: ['victorian', 'baroque', 'arts-and-crafts', 'renaissance'],
     materialNote: 'Distressed saddle-tan leather with rolled arms & brass nailhead trim',
+    ...makeSlots('upholstery', 'leather', 'legs', 'wood-dark', 'nailhead', 'metal-brass', { slotName: 'cushions', material: 'leather' }, ['leather', 'velvet', 'wood-dark', 'metal-brass']),
   },
   {
     id: 'sofa-44-midcentury-terracotta-velvet',
@@ -116,8 +155,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tufted',
     colorRole: 'primary',
     finishColors: { primary: '#BF542A', secondary: '#8E391B', accent: '#D88F4E', wood: '#996438' },
-    styleIds: ['mid-century-modern', 'bohemian', 'eclectic'],
+    styleIds: ['mid-century-modern', 'pop-art', 'memphis-design'],
     materialNote: 'Burnt-orange velvet bench sofa with tapered walnut legs',
+    ...makeSlots('upholstery', 'velvet', 'legs', 'wood-medium', 'piping', 'velvet', { slotName: 'tufting', material: 'velvet' }, ['velvet', 'boucle', 'wood-medium', 'metal-brass']),
   },
   {
     id: 'sofa-45-boho-olive-sectional',
@@ -133,8 +173,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'sectional',
     colorRole: 'primary',
     finishColors: { primary: '#707B56', secondary: '#555F40', accent: '#C68D59', wood: '#B88D63' },
-    styleIds: ['bohemian', 'eclectic', 'japandi'],
+    styleIds: ['arts-and-crafts', 'postmodernism', 'contemporary'],
     materialNote: 'Low-slung sage olive linen modular wrap sectional with piping',
+    ...makeSlots('upholstery', 'linen-weave', 'legs', 'wood-medium', 'pillows', 'linen-weave', { slotName: 'piping', material: 'linen-weave' }, ['linen-weave', 'boucle', 'wood-medium', 'cane-rattan']),
   },
   {
     id: 'sofa-46-contemporary-cloud-boucle',
@@ -150,8 +191,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tufted',
     colorRole: 'primary',
     finishColors: { primary: '#E5DDD0', secondary: '#CBBFA9', accent: '#8F3E28', wood: '#693B25' },
-    styleIds: ['contemporary', 'modern', 'minimalist'],
+    styleIds: ['contemporary', 'minimalism', 'rococo', 'postmodernism'],
     materialNote: 'Soft vertical-channeled cream boucle marshmallow silhouette',
+    ...makeSlots('upholstery', 'boucle', 'plinth', 'wood-medium', 'pillows', 'velvet', { slotName: 'channeling', material: 'boucle' }, ['boucle', 'linen-weave', 'velvet', 'wood-light', 'wood-medium']),
   },
   {
     id: 'sofa-47-modern-moss-boucle-curved',
@@ -167,8 +209,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'curved',
     colorRole: 'primary',
     finishColors: { primary: '#636A44', secondary: '#4C5233', accent: '#D8CDB9', wood: '#7D684E' },
-    styleIds: ['modern', 'contemporary', 'minimalist'],
+    styleIds: ['modernism', 'international-style', 'de-stijl', 'art-nouveau', 'brutalism'],
     materialNote: 'Organic kidney-curved moss boucle low modular pit sofa',
+    ...makeSlots('upholstery', 'boucle', 'base', 'wood-medium', 'pillows', 'linen-weave', { slotName: 'seat', material: 'boucle' }, ['boucle', 'linen-weave', 'leather', 'metal-black', 'wood-medium']),
   },
   {
     id: 'sofa-82-artdeco-cognac-gondola',
@@ -184,14 +227,16 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'curved',
     colorRole: 'primary',
     finishColors: { primary: '#A85630', secondary: '#73351D', accent: '#C69F63', wood: '#3E2216' },
-    styleIds: ['art-deco', 'mid-century-modern', 'dark-academia'],
+    styleIds: ['art-deco', 'victorian', 'baroque', 'neoclassicism', 'mid-century-modern'],
     materialNote: 'Swept walnut boat shell with tufted cognac saddle leather seat',
+    ...makeSlots('upholstery', 'leather', 'shell', 'wood-dark', 'trim', 'metal-brass', { slotName: 'tufting', material: 'leather' }, ['leather', 'velvet', 'wood-dark', 'metal-brass']),
   },
 
-  // ===================== BED FURNITURE (8 Beds + 12 Nightstands = 20) =====================
+  // ===================== BED FURNITURE: BEDS (8) =====================
   {
     id: 'bed-01-farmhouse-beam',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Natural Timber Slatted Beam Bed',
@@ -203,12 +248,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane-arch',
     colorRole: 'primary',
     finishColors: { primary: '#E8DFD2', secondary: '#C9BA9E', accent: '#B89566', wood: '#BC9366' },
-    styleIds: ['rustic-farmhouse', 'scandinavian', 'transitional'],
+    styleIds: ['arts-and-crafts', 'scandinavian-modern', 'bauhaus'],
     materialNote: 'White oak panel bed paired with linen duvet & woven foot stools',
+    ...makeSlots('bedding', 'linen-weave', 'headboard', 'wood-light', 'accent', 'cane-rattan', { slotName: 'throw', material: 'linen-weave' }, ['linen-weave', 'wood-light', 'wood-medium', 'cane-rattan']),
   },
   {
     id: 'bed-02-traditional-walnut',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Chestnut Carved Headboard Bed',
@@ -220,12 +267,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tufted-bench',
     colorRole: 'primary',
     finishColors: { primary: '#F1EDE6', secondary: '#9E4D2D', accent: '#B25E34', wood: '#6A3F25' },
-    styleIds: ['traditional', 'rustic-farmhouse', 'dark-academia'],
+    styleIds: ['renaissance', 'baroque', 'victorian', 'neoclassicism'],
     materialNote: 'Warm walnut arched headboard with rust velvet cushions & foot bench',
+    ...makeSlots('bedding', 'linen-weave', 'headboard', 'wood-dark', 'cushions', 'velvet', { slotName: 'bench', material: 'velvet' }, ['linen-weave', 'velvet', 'wood-dark', 'metal-brass']),
   },
   {
     id: 'bed-03-japandi-rattan-panel',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Japandi Triple-Cane Oak Bed',
@@ -237,12 +286,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane-arch',
     colorRole: 'primary',
     finishColors: { primary: '#DECDBB', secondary: '#C5AA90', accent: '#8E6240', wood: '#8D613E' },
-    styleIds: ['japandi', 'minimalist', 'mediterranean'],
+    styleIds: ['minimalism', 'scandinavian-modern', 'international-style', 'modernism'],
     materialNote: 'Floating oak platform with wide woven rattan wing panels',
+    ...makeSlots('bedding', 'linen-weave', 'frame', 'wood-medium', 'panels', 'cane-rattan', { slotName: 'throw', material: 'linen-weave' }, ['linen-weave', 'wood-light', 'wood-medium', 'cane-rattan']),
   },
   {
     id: 'bed-06-upholstered-tufted-bench',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Upholstered Panel Bed & Bench',
@@ -254,12 +305,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tufted-bench',
     colorRole: 'primary',
     finishColors: { primary: '#D8CFC2', secondary: '#263442', accent: '#48604F', wood: '#B9AA95' },
-    styleIds: ['contemporary', 'transitional', 'modern'],
+    styleIds: ['contemporary', 'neoclassicism', 'international-style', 'brutalism'],
     materialNote: 'Wingback linen headboard, navy throw & matching upholstered storage bench',
+    ...makeSlots('bedding', 'linen-weave', 'frame', 'wood-light', 'throw', 'velvet', { slotName: 'bench', material: 'boucle' }, ['linen-weave', 'boucle', 'velvet', 'wood-light', 'wood-medium']),
   },
   {
     id: 'bed-36-boho-arched-cane',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Sunny Triple-Arch Cane Bed',
@@ -271,12 +324,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane-arch',
     colorRole: 'primary',
     finishColors: { primary: '#E8B84B', secondary: '#3E7382', accent: '#D8824B', wood: '#CE9C64' },
-    styleIds: ['bohemian', 'eclectic', 'scandinavian'],
+    styleIds: ['art-nouveau', 'pop-art', 'memphis-design', 'postmodernism'],
     materialNote: 'Natural ash bed frame featuring three arched woven cane openings',
+    ...makeSlots('bedding', 'linen-weave', 'frame', 'wood-light', 'cane', 'cane-rattan', { slotName: 'throw', material: 'boucle' }, ['linen-weave', 'wood-light', 'cane-rattan', 'boucle']),
   },
   {
     id: 'bed-37-coastal-white-niche',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Whitewashed Arch Plank Bed',
@@ -288,12 +343,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'classic',
     colorRole: 'primary',
     finishColors: { primary: '#E7E3DC', secondary: '#A99C8C', accent: '#5D704A', wood: '#7D6049' },
-    styleIds: ['mediterranean', 'minimalist', 'cottagecore'],
+    styleIds: ['minimalism', 'bauhaus', 'de-stijl', 'modernism'],
     materialNote: 'Minimalist teak & crisp white stripe bedding for airy sunlit suites',
+    ...makeSlots('bedding', 'linen-weave', 'frame', 'wood-medium', 'accent', 'linen-weave', { slotName: 'throw', material: 'linen-weave' }, ['linen-weave', 'wood-light', 'wood-medium']),
   },
   {
     id: 'bed-38-boho-mandala-carved',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Carved Mandala Headboard Bed',
@@ -305,12 +362,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane-arch',
     colorRole: 'primary',
     finishColors: { primary: '#EDE6DB', secondary: '#CBB89E', accent: '#62845A', wood: '#BA9B77' },
-    styleIds: ['bohemian', 'shabby-chic', 'cottagecore'],
+    styleIds: ['rococo', 'art-nouveau', 'arts-and-crafts', 'victorian'],
     materialNote: 'Hand-carved floral mandala headboard over distressed timber frame',
+    ...makeSlots('bedding', 'linen-weave', 'headboard', 'wood-light', 'accent', 'linen-weave', { slotName: 'carving', material: 'wood-medium' }, ['linen-weave', 'wood-light', 'wood-medium', 'wood-painted']),
   },
   {
     id: 'bed-41-midcentury-spindle-teak',
     group: 'Bed Furniture',
+    subGroup: 'Bed',
     catalogId: 'queen-bed',
     category: 'Beds',
     name: 'Spindle Teak Mid-Century Bed',
@@ -322,13 +381,16 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'classic',
     colorRole: 'primary',
     finishColors: { primary: '#C5812F', secondary: '#EAE4DA', accent: '#597C4F', wood: '#A46D3D' },
-    styleIds: ['mid-century-modern', 'bohemian', 'scandinavian'],
+    styleIds: ['mid-century-modern', 'art-deco', 'scandinavian-modern', 'postmodernism'],
     materialNote: 'Tapered walnut/teak bed frame styled with ochre knit throw blanket',
+    ...makeSlots('bedding', 'linen-weave', 'frame', 'wood-medium', 'throw', 'boucle', { slotName: 'spindles', material: 'wood-medium' }, ['linen-weave', 'boucle', 'wood-medium', 'wood-dark']),
   },
-  // Nightstands inside Bed Furniture group
+
+  // ===================== BED FURNITURE: NIGHTSTANDS (12) =====================
   {
     id: 'nightstand-04-coastal-striped',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Blue Striped Pedestal Nightstand',
@@ -340,12 +402,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'pedestal',
     colorRole: 'accent',
     finishColors: { primary: '#3B568A', secondary: '#EEECE7', accent: '#C6A154', wood: '#C4A564' },
-    styleIds: ['eclectic', 'art-deco', 'mediterranean'],
+    styleIds: ['art-deco', 'pop-art', 'memphis-design', 'postmodernism'],
     materialNote: 'Coastal navy & bone striped bone-inlay top on polished brass column',
+    ...makeSlots('top', 'lacquer', 'pedestal', 'metal-brass', 'trim', 'metal-brass', { slotName: 'inlay', material: 'marble-stone' }, ['lacquer', 'metal-brass', 'marble-stone']),
   },
   {
     id: 'nightstand-05-shabby-floral-chest',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Shabby Painted Floral Nightstand',
@@ -357,12 +421,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'secondary',
     finishColors: { primary: '#95BAC1', secondary: '#DFD2BD', accent: '#9A634C', wood: '#794D32' },
-    styleIds: ['shabby-chic', 'cottagecore', 'traditional'],
+    styleIds: ['rococo', 'art-nouveau', 'victorian'],
     materialNote: 'Powder-blue distressed nightstand with botanical floral drawer motif',
+    ...makeSlots('body', 'wood-painted', 'top', 'wood-medium', 'pulls', 'metal-brass', { slotName: 'drawer', material: 'wood-painted' }, ['wood-painted', 'wood-medium', 'metal-brass']),
   },
   {
     id: 'nightstand-07-farmhouse-two-drawer',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Farmhouse Two-Drawer Nightstand',
@@ -374,12 +440,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'wood',
     finishColors: { primary: '#E8E3D9', secondary: '#674329', accent: '#2A2927', wood: '#6F472B' },
-    styleIds: ['rustic-farmhouse', 'cottagecore', 'transitional'],
+    styleIds: ['arts-and-crafts', 'neoclassicism'],
     materialNote: 'Whitewashed plank bedside chest topped with stained walnut slab',
+    ...makeSlots('body', 'wood-painted', 'top', 'wood-dark', 'hardware', 'metal-black', { slotName: 'drawers', material: 'wood-painted' }, ['wood-painted', 'wood-dark', 'metal-black']),
   },
   {
     id: 'nightstand-10-rustic-pine-chest',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Honey Pine Ring-Pull Nightstand',
@@ -391,12 +459,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'wood',
     finishColors: { primary: '#A9672D', secondary: '#8E5322', accent: '#362D27', wood: '#A4642C' },
-    styleIds: ['rustic-farmhouse', 'traditional', 'cottagecore'],
+    styleIds: ['renaissance', 'arts-and-crafts', 'baroque'],
     materialNote: 'Solid distressed pine bedside cabinet with woven panel accents & iron rings',
+    ...makeSlots('body', 'wood-medium', 'frame', 'wood-medium', 'hardware', 'metal-black', { slotName: 'inlay', material: 'cane-rattan' }, ['wood-medium', 'wood-dark', 'metal-black', 'cane-rattan']),
   },
   {
     id: 'nightstand-39-scandi-ash-fluted',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Scandi Pale Ash Cane Nightstand',
@@ -408,12 +478,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tapered',
     colorRole: 'wood',
     finishColors: { primary: '#DEC6A4', secondary: '#CBB18D', accent: '#758A65', wood: '#D3B791' },
-    styleIds: ['scandinavian', 'japandi', 'minimalist'],
+    styleIds: ['scandinavian-modern', 'minimalism', 'bauhaus'],
     materialNote: 'Splayed pale ash legs under a compact cane-front drawer',
+    ...makeSlots('body', 'wood-light', 'legs', 'wood-light', 'drawer-front', 'cane-rattan', { slotName: 'trim', material: 'wood-light' }, ['wood-light', 'cane-rattan', 'wood-medium']),
   },
   {
     id: 'nightstand-40-modern-white-arch',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'White Lattice Modern Nightstand',
@@ -425,12 +497,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tapered',
     colorRole: 'primary',
     finishColors: { primary: '#F3F2EE', secondary: '#D7D4CE', accent: '#C69A6B', wood: '#E6E3DD' },
-    styleIds: ['modern', 'minimalist', 'contemporary'],
+    styleIds: ['modernism', 'international-style', 'minimalism', 'contemporary', 'de-stijl'],
     materialNote: 'Curved white gallery backsplash, open cubby & geometric drawer cut',
+    ...makeSlots('body', 'lacquer', 'legs', 'wood-light', 'accent', 'wood-light', { slotName: 'cubby', material: 'lacquer' }, ['lacquer', 'wood-light', 'wood-painted']),
   },
   {
     id: 'nightstand-42-boho-flower-rattan',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Bentwood Flower Cane Nightstand',
@@ -442,12 +516,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane',
     colorRole: 'wood',
     finishColors: { primary: '#C69F6E', secondary: '#A57E4D', accent: '#4C7A40', wood: '#BC935E' },
-    styleIds: ['bohemian', 'eclectic', 'coastal'],
+    styleIds: ['art-nouveau', 'postmodernism', 'rococo'],
     materialNote: 'Artisan floral bent-rattan door panel with arched hairpin cane legs',
+    ...makeSlots('body', 'cane-rattan', 'legs', 'cane-rattan', 'panel', 'cane-rattan', undefined, ['cane-rattan', 'wood-light', 'wood-medium']),
   },
   {
     id: 'nightstand-43-curved-cane-two-drawer',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Curved Woven Rattan Nightstand',
@@ -459,12 +535,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane',
     colorRole: 'wood',
     finishColors: { primary: '#C9A272', secondary: '#AE8755', accent: '#527E46', wood: '#C19966' },
-    styleIds: ['bohemian', 'japandi', 'scandinavian'],
+    styleIds: ['scandinavian-modern', 'art-nouveau', 'contemporary'],
     materialNote: 'Waterfall rounded bullnose edges with dual woven cane drawer fronts',
+    ...makeSlots('body', 'wood-medium', 'frame', 'wood-medium', 'drawers', 'cane-rattan', undefined, ['wood-medium', 'wood-light', 'cane-rattan']),
   },
   {
     id: 'nightstand-78-artdeco-burled-walnut',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Art Deco Burled Walnut Chest Pair',
@@ -476,12 +554,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'wood',
     finishColors: { primary: '#5A321F', secondary: '#7E4A2F', accent: '#C69E52', wood: '#613621' },
-    styleIds: ['art-deco', 'dark-academia', 'traditional'],
+    styleIds: ['art-deco', 'victorian', 'baroque', 'renaissance'],
     materialNote: 'Satin burled walnut waterfall drawers with brushed brass cylinders & pulls',
+    ...makeSlots('body', 'wood-dark', 'plinth', 'wood-dark', 'hardware', 'metal-brass', undefined, ['wood-dark', 'metal-brass', 'lacquer']),
   },
   {
     id: 'nightstand-79-artdeco-obsidian-brass',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Glossy Obsidian & Brass Nightstand',
@@ -493,12 +573,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'accent',
     finishColors: { primary: '#202124', secondary: '#34363B', accent: '#C8A44E', wood: '#1C1D20' },
-    styleIds: ['art-deco', 'contemporary', 'dark-academia'],
+    styleIds: ['art-deco', 'brutalism', 'contemporary', 'neoclassicism'],
     materialNote: 'Piano-lacquer jet black facade accented by solid brass ferrules & hardware',
+    ...makeSlots('body', 'lacquer', 'legs', 'metal-black', 'hardware', 'metal-brass', undefined, ['lacquer', 'metal-black', 'metal-brass', 'wood-dark']),
   },
   {
     id: 'nightstand-80-artdeco-stepped-waterfall',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Stepped Waterfall Deco Side Chest',
@@ -510,12 +592,14 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'drawers',
     colorRole: 'wood',
     finishColors: { primary: '#472816', secondary: '#693B1F', accent: '#CFA45A', wood: '#4D2B17' },
-    styleIds: ['art-deco', 'dark-academia', 'traditional'],
+    styleIds: ['art-deco', 'victorian', 'baroque', 'brutalism'],
     materialNote: 'Stepped modernist tiered mahogany plinth with angular brass drawer pulls',
+    ...makeSlots('body', 'wood-dark', 'plinth', 'wood-dark', 'hardware', 'metal-brass', undefined, ['wood-dark', 'metal-brass']),
   },
   {
     id: 'nightstand-81-midcentury-curved-ash',
     group: 'Bed Furniture',
+    subGroup: 'Nightstand',
     catalogId: 'nightstand',
     category: 'Beds',
     name: 'Beveled Cream Mid-Century Nightstand',
@@ -527,8 +611,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'tapered',
     colorRole: 'secondary',
     finishColors: { primary: '#E5DAC8', secondary: '#CBB89D', accent: '#B97848', wood: '#BA946B' },
-    styleIds: ['mid-century-modern', 'scandinavian', 'japandi'],
+    styleIds: ['mid-century-modern', 'scandinavian-modern', 'bauhaus', 'pop-art'],
     materialNote: 'Curved tray shroud in soft cream oak over splayed wooden dowel legs',
+    ...makeSlots('shroud', 'wood-painted', 'legs', 'wood-light', 'drawer', 'wood-medium', undefined, ['wood-painted', 'wood-light', 'wood-medium']),
   },
 
   // ===================== COFFEE TABLE (7) =====================
@@ -546,8 +631,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'oval',
     colorRole: 'wood',
     finishColors: { primary: '#5A3321', secondary: '#77452D', accent: '#D5C7B6', wood: '#5A3321' },
-    styleIds: ['mid-century-modern', 'art-deco', 'contemporary'],
+    styleIds: ['art-deco', 'mid-century-modern', 'neoclassicism', 'victorian'],
     materialNote: 'Pill-shaped dark walnut top balanced over ribbed tambour pedestal base',
+    ...makeSlots('top', 'wood-dark', 'pedestal', 'wood-dark', 'trim', 'metal-brass', undefined, ['wood-dark', 'wood-medium', 'marble-stone']),
   },
   {
     id: 'coffee-15-wabi-sabi-sculpted',
@@ -563,8 +649,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'live-edge',
     colorRole: 'wood',
     finishColors: { primary: '#533B31', secondary: '#6D5245', accent: '#B8AD9D', wood: '#4D352C' },
-    styleIds: ['japandi', 'minimalist', 'modern'],
+    styleIds: ['brutalism', 'minimalism', 'modernism', 'renaissance'],
     materialNote: 'Hand-carved organic dark acacia top supported on sculptural twin trunks',
+    ...makeSlots('top', 'wood-dark', 'pillars', 'wood-dark', 'accent', 'marble-stone', undefined, ['wood-dark', 'concrete', 'marble-stone']),
   },
   {
     id: 'coffee-16-midcentury-surfboard',
@@ -580,8 +667,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'live-edge',
     colorRole: 'wood',
     finishColors: { primary: '#9C683D', secondary: '#7A4F2C', accent: '#E5DFD5', wood: '#9C683D' },
-    styleIds: ['mid-century-modern', 'scandinavian', 'japandi'],
+    styleIds: ['mid-century-modern', 'scandinavian-modern', 'bauhaus', 'de-stijl'],
     materialNote: 'Freeform beveled walnut surface supported on solid arched slab fins',
+    ...makeSlots('top', 'wood-medium', 'fins', 'wood-medium', 'accent', 'wood-light', undefined, ['wood-medium', 'wood-light', 'wood-dark']),
   },
   {
     id: 'coffee-48-nested-walnut-ottoman',
@@ -597,8 +685,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'nested',
     colorRole: 'wood',
     finishColors: { primary: '#70452C', secondary: '#DFD5C7', accent: '#6B8059', wood: '#683E26' },
-    styleIds: ['contemporary', 'modern', 'transitional'],
+    styleIds: ['contemporary', 'international-style', 'modernism', 'baroque'],
     materialNote: 'Double-arch walnut coffee bridge with twin tucked cream boucle ottomans',
+    ...makeSlots('bridge', 'wood-dark', 'frame', 'wood-dark', 'trim', 'metal-brass', { slotName: 'ottomans', material: 'boucle' }, ['wood-dark', 'wood-medium', 'boucle', 'linen-weave']),
   },
   {
     id: 'coffee-49-japandi-rattan-aframe',
@@ -614,8 +703,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'round',
     colorRole: 'wood',
     finishColors: { primary: '#B3804E', secondary: '#D4B68D', accent: '#EBE5DC', wood: '#AF7C4B' },
-    styleIds: ['japandi', 'bohemian', 'mediterranean'],
+    styleIds: ['arts-and-crafts', 'art-nouveau', 'scandinavian-modern'],
     materialNote: 'Circular oak top framed over crossed natural cane trellis supports',
+    ...makeSlots('top', 'wood-medium', 'supports', 'cane-rattan', 'accent', 'wood-light', undefined, ['wood-medium', 'wood-light', 'cane-rattan']),
   },
   {
     id: 'coffee-55-coastal-drum-rattan',
@@ -631,8 +721,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'round',
     colorRole: 'wood',
     finishColors: { primary: '#D9C2A3', secondary: '#C4A57B', accent: '#5D7B4E', wood: '#CAAE88' },
-    styleIds: ['mediterranean', 'bohemian', 'scandinavian'],
+    styleIds: ['rococo', 'pop-art', 'memphis-design', 'postmodernism'],
     materialNote: 'Circular whitewashed wood coffee drum featuring cane wrap, shelf & drawer',
+    ...makeSlots('top', 'wood-light', 'drum', 'cane-rattan', 'hardware', 'metal-brass', undefined, ['wood-light', 'cane-rattan', 'wood-painted']),
   },
   {
     id: 'coffee-56-midcentury-cane-oval',
@@ -648,8 +739,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'oval',
     colorRole: 'wood',
     finishColors: { primary: '#7A4F2F', secondary: '#D1B389', accent: '#627651', wood: '#75492B' },
-    styleIds: ['mid-century-modern', 'bohemian', 'eclectic'],
+    styleIds: ['mid-century-modern', 'postmodernism', 'art-nouveau', 'arts-and-crafts'],
     materialNote: 'Oval teak top above woven rattan pill storage bay on slender black legs',
+    ...makeSlots('top', 'wood-medium', 'legs', 'metal-black', 'wrap', 'cane-rattan', undefined, ['wood-medium', 'cane-rattan', 'metal-black']),
   },
 
   // ===================== DINING TABLE (9) =====================
@@ -667,8 +759,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'rectangular',
     colorRole: 'wood',
     finishColors: { primary: '#AD6935', secondary: '#B6632E', accent: '#C69F63', wood: '#9F6132' },
-    styleIds: ['mid-century-modern', 'modern', 'transitional'],
+    styleIds: ['mid-century-modern', 'modernism', 'international-style', 'pop-art'],
     materialNote: 'Teak dining table with cognac curved shell chairs for 6 guests',
+    ...makeSlots('top', 'wood-medium', 'legs', 'wood-medium', 'chairs', 'leather', undefined, ['wood-medium', 'leather', 'velvet']),
   },
   {
     id: 'dining-18-traditional-espresso',
@@ -684,8 +777,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'rectangular',
     colorRole: 'wood',
     finishColors: { primary: '#4B362C', secondary: '#677174', accent: '#4C6447', wood: '#433027' },
-    styleIds: ['traditional', 'transitional', 'dark-academia'],
+    styleIds: ['renaissance', 'baroque', 'victorian', 'neoclassicism'],
     materialNote: 'Formal espresso dining table with slate-gray tailored dining armchairs',
+    ...makeSlots('top', 'wood-dark', 'legs', 'wood-dark', 'chairs', 'linen-weave', undefined, ['wood-dark', 'linen-weave', 'velvet']),
   },
   {
     id: 'dining-19-mediterranean-oak-trestle',
@@ -701,8 +795,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'trestle',
     colorRole: 'wood',
     finishColors: { primary: '#D4B694', secondary: '#C5A27B', accent: '#5D8090', wood: '#C9A782' },
-    styleIds: ['mediterranean', 'scandinavian', 'japandi'],
+    styleIds: ['scandinavian-modern', 'arts-and-crafts', 'art-nouveau'],
     materialNote: 'Sun-bleached white oak angled trestle table with woven cord chairs',
+    ...makeSlots('top', 'wood-light', 'trestle', 'wood-light', 'cord', 'cane-rattan', undefined, ['wood-light', 'cane-rattan', 'linen-weave']),
   },
   {
     id: 'dining-20-rustic-farmhouse-beam',
@@ -718,8 +813,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'trestle',
     colorRole: 'wood',
     finishColors: { primary: '#AE7D50', secondary: '#8E623B', accent: '#DCD4C6', wood: '#A27247' },
-    styleIds: ['rustic-farmhouse', 'cottagecore', 'mediterranean'],
+    styleIds: ['arts-and-crafts', 'renaissance', 'brutalism'],
     materialNote: 'Hand-hewn thick beam plank table with solid wood stools & chairs',
+    ...makeSlots('top', 'wood-medium', 'beams', 'wood-medium', 'stools', 'wood-dark', undefined, ['wood-medium', 'wood-dark', 'wood-light']),
   },
   {
     id: 'dining-22-travertine-pedestal-oval',
@@ -735,8 +831,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'pedestal-oval',
     colorRole: 'secondary',
     finishColors: { primary: '#CBB9A3', secondary: '#B3A088', accent: '#7E725E', wood: '#9E896F' },
-    styleIds: ['minimalist', 'mediterranean', 'contemporary'],
+    styleIds: ['minimalism', 'brutalism', 'neoclassicism', 'contemporary'],
     materialNote: 'Monumental travertine stone oval top atop twin stacked carved columns',
+    ...makeSlots('top', 'marble-stone', 'columns', 'marble-stone', 'accent', 'metal-brass', undefined, ['marble-stone', 'concrete', 'wood-medium']),
   },
   {
     id: 'dining-57-raw-timber-trestle',
@@ -752,8 +849,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'trestle',
     colorRole: 'wood',
     finishColors: { primary: '#BA946C', secondary: '#DFC9AA', accent: '#C8B79E', wood: '#B38D65' },
-    styleIds: ['japandi', 'scandinavian', 'rustic-farmhouse'],
+    styleIds: ['scandinavian-modern', 'minimalism', 'bauhaus'],
     materialNote: 'Flush-joint raw oak dining slab paired with rattan cane side chairs',
+    ...makeSlots('top', 'wood-light', 'trestle', 'wood-light', 'chairs', 'cane-rattan', undefined, ['wood-light', 'cane-rattan', 'linen-weave']),
   },
   {
     id: 'dining-59-industrial-black-metal',
@@ -769,8 +867,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'rectangular',
     colorRole: 'wood',
     finishColors: { primary: '#956138', secondary: '#EAE3D8', accent: '#363636', wood: '#895631' },
-    styleIds: ['industrial', 'modern', 'bohemian'],
+    styleIds: ['bauhaus', 'de-stijl', 'brutalism', 'international-style', 'modernism'],
     materialNote: 'Warm walnut dining top supported by crisp black metal post legs',
+    ...makeSlots('top', 'wood-medium', 'legs', 'metal-black', 'chairs', 'linen-weave', undefined, ['wood-medium', 'metal-black', 'metal-chrome']),
   },
   {
     id: 'dining-60-diagonal-brace-teak',
@@ -786,8 +885,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'trestle',
     colorRole: 'wood',
     finishColors: { primary: '#945B32', secondary: '#D0B48F', accent: '#2E2C2A', wood: '#8A522D' },
-    styleIds: ['mid-century-modern', 'bohemian', 'contemporary'],
+    styleIds: ['mid-century-modern', 'memphis-design', 'postmodernism', 'contemporary'],
     materialNote: 'Splayed black-steel truss frame carrying a chamfered teak dining deck',
+    ...makeSlots('top', 'wood-medium', 'truss', 'metal-black', 'chairs', 'cane-rattan', undefined, ['wood-medium', 'metal-black', 'cane-rattan']),
   },
   {
     id: 'dining-62-round-marble-fluted-drum',
@@ -803,8 +903,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'round-marble',
     colorRole: 'secondary',
     finishColors: { primary: '#EAE6DF', secondary: '#A76A39', accent: '#D8CFC1', wood: '#9F6434' },
-    styleIds: ['bohemian', 'mid-century-modern', 'contemporary'],
+    styleIds: ['art-deco', 'rococo', 'contemporary', 'postmodernism'],
     materialNote: 'Calacatta marble circular dining top on reeded warm walnut drum column',
+    ...makeSlots('top', 'marble-stone', 'drum', 'wood-medium', 'trim', 'metal-brass', undefined, ['marble-stone', 'wood-medium', 'wood-dark']),
   },
 
   // ===================== STUDY TABLE (7) =====================
@@ -822,8 +923,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'floating',
     colorRole: 'accent',
     finishColors: { primary: '#3D7872', secondary: '#CBBFB2', accent: '#9DA5A2', wood: '#3D7872' },
-    styleIds: ['minimalist', 'modern', 'contemporary'],
+    styleIds: ['minimalism', 'bauhaus', 'de-stijl', 'pop-art', 'memphis-design'],
     materialNote: 'Wall-mounted slate-teal drawer console desk with slim brushed legs',
+    ...makeSlots('desktop', 'lacquer', 'legs', 'metal-chrome', 'hardware', 'metal-chrome', undefined, ['lacquer', 'metal-chrome', 'wood-painted']),
   },
   {
     id: 'study-23-modern-walnut-executive',
@@ -839,8 +941,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'pedestal',
     colorRole: 'wood',
     finishColors: { primary: '#563724', secondary: '#EAE4DA', accent: '#2D302F', wood: '#4D311F' },
-    styleIds: ['modern', 'contemporary', 'dark-academia'],
+    styleIds: ['modernism', 'international-style', 'art-deco', 'brutalism', 'contemporary'],
     materialNote: 'Waterfall walnut grain executive desk with side cabinet & slim chair',
+    ...makeSlots('desktop', 'wood-dark', 'pedestal', 'wood-dark', 'hardware', 'metal-black', undefined, ['wood-dark', 'metal-black', 'leather']),
   },
   {
     id: 'study-26-built-in-corner-shelf',
@@ -856,8 +959,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'floating',
     colorRole: 'wood',
     finishColors: { primary: '#A77B51', secondary: '#DFD9CF', accent: '#3B3A38', wood: '#996D45' },
-    styleIds: ['modern', 'minimalist', 'japandi'],
+    styleIds: ['minimalism', 'international-style', 'modernism', 'mid-century-modern'],
     materialNote: 'Compact walnut ledge study desk suspended below overhead shelving rails',
+    ...makeSlots('desktop', 'wood-medium', 'rails', 'metal-black', 'shelving', 'wood-medium', undefined, ['wood-medium', 'metal-black', 'lacquer']),
   },
   {
     id: 'study-61-cottage-white-locker',
@@ -873,8 +977,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'minimal',
     colorRole: 'secondary',
     finishColors: { primary: '#EDEBE6', secondary: '#D5B88E', accent: '#557A48', wood: '#CEAF84' },
-    styleIds: ['cottagecore', 'scandinavian', 'minimalist'],
+    styleIds: ['scandinavian-modern', 'rococo', 'bauhaus'],
     materialNote: 'Crisp matte-white tapered wood desk styled beside open vertical shelving',
+    ...makeSlots('desktop', 'wood-painted', 'legs', 'wood-light', 'shelf', 'wood-painted', undefined, ['wood-painted', 'wood-light']),
   },
   {
     id: 'study-63-industrial-hairpin-desk',
@@ -890,8 +995,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'hairpin',
     colorRole: 'wood',
     finishColors: { primary: '#A9784F', secondary: '#34363A', accent: '#4D7845', wood: '#9E6D44' },
-    styleIds: ['industrial', 'eclectic', 'bohemian'],
+    styleIds: ['brutalism', 'mid-century-modern', 'postmodernism', 'memphis-design'],
     materialNote: 'Twin open steel-cubby walnut desktop perched on black iron hairpin legs',
+    ...makeSlots('desktop', 'wood-medium', 'legs', 'metal-black', 'cubbies', 'metal-black', undefined, ['wood-medium', 'metal-black']),
   },
   {
     id: 'study-64-scandi-ash-trestle',
@@ -907,8 +1013,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'minimal',
     colorRole: 'wood',
     finishColors: { primary: '#D8B185', secondary: '#F2EDE4', accent: '#5E8552', wood: '#CEA476' },
-    styleIds: ['scandinavian', 'bohemian', 'cottagecore'],
+    styleIds: ['scandinavian-modern', 'arts-and-crafts', 'art-nouveau'],
     materialNote: 'Slim honey-ash writing table with exposed finger joints & open apron',
+    ...makeSlots('desktop', 'wood-light', 'legs', 'wood-light', 'apron', 'wood-light', undefined, ['wood-light', 'wood-medium', 'linen-weave']),
   },
   {
     id: 'study-65-traditional-carved-rosewood',
@@ -924,8 +1031,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'pedestal',
     colorRole: 'wood',
     finishColors: { primary: '#6F4428', secondary: '#8A5635', accent: '#D5C3AA', wood: '#663D22' },
-    styleIds: ['traditional', 'dark-academia', 'rustic-farmhouse'],
+    styleIds: ['renaissance', 'baroque', 'victorian', 'neoclassicism', 'arts-and-crafts'],
     materialNote: 'Sheesham hardwood desk with latticework cabinet & carved dining chair',
+    ...makeSlots('desktop', 'wood-dark', 'legs', 'wood-dark', 'lattice', 'wood-medium', undefined, ['wood-dark', 'wood-medium', 'leather']),
   },
 
   // ===================== VANITY (9) =====================
@@ -943,8 +1051,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'wide-mirror',
     colorRole: 'wood',
     finishColors: { primary: '#6C4227', secondary: '#DED3C5', accent: '#B89D7A', wood: '#613B22' },
-    styleIds: ['mid-century-modern', 'contemporary', 'transitional'],
+    styleIds: ['mid-century-modern', 'neoclassicism', 'renaissance', 'baroque'],
     materialNote: 'Six-drawer walnut dressing table with frameless rectangular mirror & bench',
+    ...makeSlots('cabinet', 'wood-dark', 'frame', 'wood-dark', 'mirror', 'glass', { slotName: 'bench', material: 'linen-weave' }, ['wood-dark', 'wood-medium', 'glass', 'linen-weave']),
   },
   {
     id: 'vanity-25-contemporary-cream-extendable',
@@ -960,8 +1069,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'l-chest',
     colorRole: 'secondary',
     finishColors: { primary: '#DCD4C7', secondary: '#C4B8A8', accent: '#F2E7CA', wood: '#57463B' },
-    styleIds: ['contemporary', 'modern', 'minimalist'],
+    styleIds: ['contemporary', 'modernism', 'international-style', 'minimalism'],
     materialNote: 'Sleek cream drawer chest nested below cantilevered walnut vanity & halo mirror',
+    ...makeSlots('chest', 'lacquer', 'desk', 'wood-dark', 'mirror', 'metal-brass', undefined, ['lacquer', 'wood-dark', 'metal-brass']),
   },
   {
     id: 'vanity-27-brass-halo-ring',
@@ -977,8 +1087,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'ring-mirror',
     colorRole: 'accent',
     finishColors: { primary: '#DFD6C7', secondary: '#C4A05A', accent: '#D8B767', wood: '#876B50' },
-    styleIds: ['art-deco', 'contemporary', 'modern'],
+    styleIds: ['art-deco', 'postmodernism', 'contemporary'],
     materialNote: 'Pill-shaped stone surface on champagne pedestal & swept gold frame with X-stool',
+    ...makeSlots('top', 'marble-stone', 'frame', 'metal-brass', 'stool', 'velvet', undefined, ['marble-stone', 'metal-brass', 'velvet']),
   },
   {
     id: 'vanity-28-rattan-wardrobe-nook',
@@ -994,8 +1105,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'arch-mirror',
     colorRole: 'wood',
     finishColors: { primary: '#B8946B', secondary: '#CEAF86', accent: '#DFD2C0', wood: '#B18B62' },
-    styleIds: ['japandi', 'mediterranean', 'bohemian'],
+    styleIds: ['art-nouveau', 'scandinavian-modern', 'arts-and-crafts'],
     materialNote: 'Cantilevered warm oak vanity with full arch mirror & textured drum pouf',
+    ...makeSlots('desk', 'wood-medium', 'frame', 'cane-rattan', 'pouf', 'boucle', undefined, ['wood-medium', 'cane-rattan', 'boucle']),
   },
   {
     id: 'vanity-29-bay-black-iron-boucle',
@@ -1011,8 +1123,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'ring-mirror',
     colorRole: 'secondary',
     finishColors: { primary: '#DCCFBC', secondary: '#27282A', accent: '#B89958', wood: '#CEB696' },
-    styleIds: ['transitional', 'modern', 'industrial'],
+    styleIds: ['bauhaus', 'de-stijl', 'brutalism', 'international-style'],
     materialNote: 'Matte black steel frame, twin linen-front drawers & ivory boucle swivel barrel',
+    ...makeSlots('drawers', 'linen-weave', 'frame', 'metal-black', 'stool', 'boucle', undefined, ['linen-weave', 'metal-black', 'boucle']),
   },
   {
     id: 'vanity-66-boho-fairy-arch-mirror',
@@ -1028,8 +1141,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'arch-mirror',
     colorRole: 'wood',
     finishColors: { primary: '#C19066', secondary: '#E5DDD1', accent: '#F6E2AE', wood: '#B38259' },
-    styleIds: ['bohemian', 'cottagecore', 'shabby-chic'],
+    styleIds: ['rococo', 'art-nouveau', 'victorian'],
     materialNote: 'Slim angled oak dressing desk paired with glowing arch mirror & sheepskin stool',
+    ...makeSlots('desk', 'wood-medium', 'legs', 'wood-medium', 'stool', 'boucle', undefined, ['wood-medium', 'wood-light', 'boucle']),
   },
   {
     id: 'vanity-67-midcentury-walnut-strap',
@@ -1045,8 +1159,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'ring-mirror',
     colorRole: 'wood',
     finishColors: { primary: '#83512E', secondary: '#CBBAA6', accent: '#486C4B', wood: '#7D4B28' },
-    styleIds: ['mid-century-modern', 'scandinavian', 'japandi'],
+    styleIds: ['mid-century-modern', 'scandinavian-modern', 'bauhaus'],
     materialNote: 'Tapered walnut 2-drawer vanity + round wooden mirror & curved bentwood chair',
+    ...makeSlots('desk', 'wood-medium', 'mirror-frame', 'wood-medium', 'chair', 'wood-medium', undefined, ['wood-medium', 'wood-light', 'linen-weave']),
   },
   {
     id: 'vanity-68-minimal-white-gold-oval',
@@ -1062,8 +1177,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'arch-mirror',
     colorRole: 'primary',
     finishColors: { primary: '#EFECE6', secondary: '#C8A570', accent: '#D8B767', wood: '#BA9462' },
-    styleIds: ['minimalist', 'bohemian', 'contemporary'],
+    styleIds: ['minimalism', 'neoclassicism', 'rococo', 'contemporary'],
     materialNote: 'White flat-front 2-drawer dressing console + gold oval mirror & woven stool',
+    ...makeSlots('console', 'lacquer', 'legs', 'wood-light', 'mirror-frame', 'metal-brass', undefined, ['lacquer', 'wood-light', 'metal-brass']),
   },
   {
     id: 'vanity-69-cane-rattan-emerald-pouf',
@@ -1079,8 +1195,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'ring-mirror',
     colorRole: 'wood',
     finishColors: { primary: '#D8BF9E', secondary: '#254736', accent: '#2E5C45', wood: '#CEB28E' },
-    styleIds: ['bohemian', 'coastal', 'eclectic'],
+    styleIds: ['art-deco', 'pop-art', 'memphis-design', 'postmodernism'],
     materialNote: 'Pale oak dressing table with woven cane cabinet door & forest velvet pouf',
+    ...makeSlots('desk', 'wood-light', 'door', 'cane-rattan', 'pouf', 'velvet', undefined, ['wood-light', 'cane-rattan', 'velvet']),
   },
 
   // ===================== WARDROBE (6) =====================
@@ -1098,8 +1215,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'shaker',
     colorRole: 'wood',
     finishColors: { primary: '#96704B', secondary: '#B68E64', accent: '#486E47', wood: '#8D6744' },
-    styleIds: ['rustic-farmhouse', 'cottagecore', 'traditional'],
+    styleIds: ['arts-and-crafts', 'renaissance', 'neoclassicism'],
     materialNote: 'Framed rustic plank solid oak double-door wardrobe with lower drawers',
+    ...makeSlots('cabinetry', 'wood-medium', 'frame', 'wood-medium', 'hardware', 'metal-black', undefined, ['wood-medium', 'wood-dark', 'metal-black']),
   },
   {
     id: 'wardrobe-33-dark-carved-victorian',
@@ -1115,8 +1233,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'carved',
     colorRole: 'wood',
     finishColors: { primary: '#562E19', secondary: '#3A1E0F', accent: '#A64D3E', wood: '#4D2815' },
-    styleIds: ['dark-academia', 'traditional', 'shabby-chic'],
+    styleIds: ['victorian', 'baroque', 'rococo', 'renaissance'],
     materialNote: 'Ornate scrolled-crown dark mahogany wardrobe with interior filigree doors',
+    ...makeSlots('cabinetry', 'wood-dark', 'crown', 'wood-dark', 'hardware', 'metal-brass', undefined, ['wood-dark', 'metal-brass']),
   },
   {
     id: 'wardrobe-70-teak-open-closet-chest',
@@ -1132,8 +1251,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'open-closet',
     colorRole: 'wood',
     finishColors: { primary: '#B37338', secondary: '#D8C9B5', accent: '#4F7A4D', wood: '#A86931' },
-    styleIds: ['bohemian', 'scandinavian', 'eclectic'],
+    styleIds: ['mid-century-modern', 'bauhaus', 'de-stijl', 'pop-art'],
     materialNote: 'Four-drawer teak dresser integrated seamlessly beneath open black garment bar',
+    ...makeSlots('chest', 'wood-medium', 'frame', 'wood-medium', 'rail', 'metal-black', undefined, ['wood-medium', 'metal-black', 'wood-light']),
   },
   {
     id: 'wardrobe-71-eclectic-stained-mosaic',
@@ -1149,8 +1269,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'mosaic',
     colorRole: 'wood',
     finishColors: { primary: '#3A2218', secondary: '#573628', accent: '#C66D36', wood: '#3A2218' },
-    styleIds: ['eclectic', 'bohemian', 'traditional'],
+    styleIds: ['postmodernism', 'memphis-design', 'art-deco', 'art-nouveau'],
     materialNote: 'Dark walnut wardrobe punctuated by colorful stained-tile mosaic strip & mirror',
+    ...makeSlots('cabinetry', 'wood-dark', 'frame', 'wood-dark', 'mosaic', 'terracotta-clay', undefined, ['wood-dark', 'terracotta-clay', 'lacquer']),
   },
   {
     id: 'wardrobe-72-boho-carved-mango',
@@ -1166,8 +1287,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'carved',
     colorRole: 'wood',
     finishColors: { primary: '#AE7F57', secondary: '#D7C3AE', accent: '#8E6846', wood: '#A4754D' },
-    styleIds: ['bohemian', 'shabby-chic', 'mediterranean'],
+    styleIds: ['rococo', 'art-nouveau', 'arts-and-crafts'],
     materialNote: 'Limed carved geometric relief mango wood doors with brass latches',
+    ...makeSlots('doors', 'wood-medium', 'frame', 'wood-light', 'latches', 'metal-brass', undefined, ['wood-medium', 'wood-light', 'metal-brass']),
   },
   {
     id: 'wardrobe-76-minimal-pill-cane',
@@ -1183,8 +1305,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'cane',
     colorRole: 'wood',
     finishColors: { primary: '#CCA472', secondary: '#DFC59F', accent: '#8D5836', wood: '#C49A66' },
-    styleIds: ['japandi', 'minimalist', 'scandinavian'],
+    styleIds: ['minimalism', 'scandinavian-modern', 'modernism', 'international-style', 'brutalism', 'contemporary'],
     materialNote: 'Rounded birch frame featuring flush woven burlap-cane doors & leather pulls',
+    ...makeSlots('doors', 'cane-rattan', 'frame', 'wood-light', 'pulls', 'leather', undefined, ['cane-rattan', 'wood-light', 'leather']),
   },
 
   // ===================== KITCHEN (7) =====================
@@ -1202,8 +1325,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'wood',
     finishColors: { primary: '#8C7A68', secondary: '#DFDAD2', accent: '#A64D3E', wood: '#876447' },
-    styleIds: ['rustic-farmhouse', 'transitional', 'traditional'],
+    styleIds: ['neoclassicism', 'arts-and-crafts', 'contemporary'],
     materialNote: 'Warm greige Shaker cabinetry & cross-braced stone countertop prep island',
+    ...makeSlots('cabinetry', 'wood-painted', 'bracing', 'wood-medium', 'hardware', 'metal-brass', { slotName: 'countertop', material: 'marble-stone' }, ['wood-painted', 'wood-medium', 'marble-stone']),
   },
   {
     id: 'kitchen-32-mediterranean-terracotta-arch',
@@ -1219,8 +1343,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'accent',
     finishColors: { primary: '#B46A3D', secondary: '#E5D3BA', accent: '#3B6378', wood: '#995C2B' },
-    styleIds: ['mediterranean', 'rustic-farmhouse', 'bohemian'],
+    styleIds: ['renaissance', 'baroque', 'art-nouveau'],
     materialNote: 'Plaster arched range alcove paired with knotty timber island & woven stools',
+    ...makeSlots('alcove', 'terracotta-clay', 'island', 'wood-medium', 'stools', 'cane-rattan', { slotName: 'countertop', material: 'marble-stone' }, ['terracotta-clay', 'wood-medium', 'cane-rattan', 'marble-stone']),
   },
   {
     id: 'kitchen-34-walnut-rustic-island',
@@ -1236,8 +1361,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'wood',
     finishColors: { primary: '#694731', secondary: '#ECE8E0', accent: '#486E82', wood: '#63412B' },
-    styleIds: ['rustic-farmhouse', 'traditional', 'industrial'],
+    styleIds: ['victorian', 'art-deco', 'modernism', 'international-style'],
     materialNote: 'Rich walnut panel cabinetry crowned with crisp white quartz breakfast bar',
+    ...makeSlots('cabinetry', 'wood-dark', 'panel', 'wood-dark', 'hardware', 'metal-brass', { slotName: 'countertop', material: 'marble-stone' }, ['wood-dark', 'marble-stone', 'metal-brass']),
   },
   {
     id: 'kitchen-35-sage-brick-skylight',
@@ -1253,8 +1379,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'secondary',
     finishColors: { primary: '#83A795', secondary: '#C6CCC4', accent: '#9B4F39', wood: '#8F6A4A' },
-    styleIds: ['cottagecore', 'shabby-chic', 'rustic-farmhouse'],
+    styleIds: ['rococo', 'arts-and-crafts', 'scandinavian-modern'],
     materialNote: 'Seafoam patina Beadboard island set under warm skylit brick vault',
+    ...makeSlots('cabinetry', 'wood-painted', 'trim', 'wood-medium', 'hardware', 'metal-brass', { slotName: 'countertop', material: 'marble-stone' }, ['wood-painted', 'wood-medium', 'marble-stone']),
   },
   {
     id: 'kitchen-74-boho-sage-butcher-island',
@@ -1270,8 +1397,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'secondary',
     finishColors: { primary: '#68765E', secondary: '#E5DDD0', accent: '#9E4B32', wood: '#B07B4B' },
-    styleIds: ['bohemian', 'cottagecore', 'japandi'],
+    styleIds: ['scandinavian-modern', 'minimalism', 'bauhaus'],
     materialNote: 'Muted sage base cabinets with butcher-block prep island & rattan barstools',
+    ...makeSlots('cabinetry', 'wood-painted', 'butcher-block', 'wood-light', 'stools', 'cane-rattan', { slotName: 'countertop', material: 'wood-light' }, ['wood-painted', 'wood-light', 'cane-rattan']),
   },
   {
     id: 'kitchen-75-terracotta-charcoal-galley',
@@ -1287,8 +1415,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'galley',
     colorRole: 'accent',
     finishColors: { primary: '#26282A', secondary: '#A94F32', accent: '#C68C4E', wood: '#99643B' },
-    styleIds: ['industrial', 'eclectic', 'mediterranean'],
+    styleIds: ['brutalism', 'de-stijl', 'modernism', 'international-style', 'contemporary'],
     materialNote: 'Sleek matte charcoal galley counter run beside earthy terracotta wall & oak shelves',
+    ...makeSlots('cabinetry', 'lacquer', 'shelves', 'wood-medium', 'hardware', 'metal-black', { slotName: 'countertop', material: 'concrete' }, ['lacquer', 'concrete', 'wood-medium', 'metal-black']),
   },
   {
     id: 'kitchen-77-coastal-aqua-shaker',
@@ -1304,8 +1433,9 @@ export const FURNITURE_REFERENCES: FurnitureReferenceOption[] = [
     variantTag: 'island',
     colorRole: 'accent',
     finishColors: { primary: '#56939F', secondary: '#E8E3D9', accent: '#9D4831', wood: '#936846' },
-    styleIds: ['coastal', 'mediterranean', 'eclectic'],
+    styleIds: ['pop-art', 'memphis-design', 'postmodernism', 'mid-century-modern'],
     materialNote: 'Vibrant aqua-teal glass-front Shaker cabinets paired with walnut butcher island',
+    ...makeSlots('cabinetry', 'wood-painted', 'island', 'wood-medium', 'glass-doors', 'glass', { slotName: 'countertop', material: 'marble-stone' }, ['wood-painted', 'wood-medium', 'glass', 'marble-stone']),
   },
 ];
 
@@ -1314,7 +1444,47 @@ export function getReferenceById(id?: string | null): FurnitureReferenceOption |
   return FURNITURE_REFERENCES.find((r) => r.id === id);
 }
 
-export function getReferenceOptionsByGroup(group: FurnitureReferenceGroup): FurnitureReferenceOption[] {
+export function inferBedSubGroup(item: {
+  subGroup?: BedFurnitureSubGroup;
+  referenceId?: string;
+  shape?: FurnitureShape;
+  catalogId?: string;
+  name?: string;
+}): BedFurnitureSubGroup | null {
+  if (item.subGroup === 'Bed' || item.subGroup === 'Nightstand') {
+    return item.subGroup;
+  }
+  const s = `${item.name ?? ''} ${item.catalogId ?? ''} ${item.referenceId ?? ''}`.toLowerCase();
+  if (
+    item.shape === 'nightstand' ||
+    item.catalogId === 'side-table' ||
+    item.catalogId === 'nightstand' ||
+    item.referenceId?.startsWith('nightstand-') ||
+    /nightstand|bedside|side[- ]?table/.test(s)
+  ) {
+    return 'Nightstand';
+  }
+  if (
+    item.shape === 'bed' ||
+    item.catalogId === 'queen-bed' ||
+    item.catalogId === 'single-daybed' ||
+    item.referenceId?.startsWith('bed-') ||
+    /bed|headboard|daybed/.test(s)
+  ) {
+    return 'Bed';
+  }
+  return null;
+}
+
+export function getReferenceOptionsByGroup(
+  group: FurnitureReferenceGroup | BedFurnitureSubGroup,
+): FurnitureReferenceOption[] {
+  if (group === 'Bed') {
+    return FURNITURE_REFERENCES.filter((r) => r.shape === 'bed');
+  }
+  if (group === 'Nightstand') {
+    return FURNITURE_REFERENCES.filter((r) => r.shape === 'nightstand');
+  }
   return FURNITURE_REFERENCES.filter((r) => r.group === group);
 }
 
@@ -1332,12 +1502,29 @@ export function inferReferenceGroupStrict(item: {
   if (item.shape === 'dining-table' || (/dining/.test(s) && !/chair/.test(s))) return 'Dining Table';
   if (item.shape === 'coffee-table' || /coffee|center table/.test(s)) return 'Coffee Table';
   if (item.shape === 'wardrobe' || /wardrobe|closet|armoire|almirah/.test(s)) return 'Wardrobe';
-  if (item.shape === 'bed' || item.shape === 'nightstand' || /bed|nightstand|bedside|headboard|side table/.test(s)) {
+  if (
+    item.shape === 'nightstand' ||
+    item.shape === 'bed' ||
+    /nightstand|bedside|side[- ]?table|bed|headboard|daybed/.test(s)
+  ) {
     return 'Bed Furniture';
   }
   if (item.shape === 'sofa' || /sofa|couch|sectional|settee/.test(s)) return 'Sofa';
   if (item.shape === 'table') return /dining/.test(s) ? 'Dining Table' : 'Coffee Table';
   return null;
+}
+
+export function inferReferenceSelectionGroup(item: {
+  referenceGroup?: FurnitureReferenceGroup;
+  subGroup?: BedFurnitureSubGroup;
+  referenceId?: string;
+  shape?: FurnitureShape;
+  catalogId?: string;
+  name?: string;
+}): FurnitureReferenceGroup | BedFurnitureSubGroup | null {
+  const bedSub = inferBedSubGroup(item);
+  if (bedSub) return bedSub;
+  return inferReferenceGroupStrict(item);
 }
 
 export function inferReferenceGroupFromItem(item: {
@@ -1351,10 +1538,14 @@ export function inferReferenceGroupFromItem(item: {
 
 export function getReferenceOptionsForItem(item: {
   referenceGroup?: FurnitureReferenceGroup;
+  subGroup?: BedFurnitureSubGroup;
+  referenceId?: string;
   shape?: FurnitureShape;
   catalogId?: string;
   name?: string;
 }): FurnitureReferenceOption[] {
+  const sub = inferBedSubGroup(item);
+  if (sub) return getReferenceOptionsByGroup(sub);
   const group = inferReferenceGroupStrict(item);
   return group ? getReferenceOptionsByGroup(group) : [];
 }
@@ -1364,6 +1555,7 @@ export function getDefaultReferenceFor(
   styleId?: string,
 ): FurnitureReferenceOption | undefined {
   const normalized = groupOrCatalogId.toLowerCase();
+  const canonicalStyleId = styleId ? resolveMovementId(styleId) : undefined;
   let group: FurnitureReferenceGroup | null = null;
   if (normalized.includes('kitchen')) group = 'Kitchen';
   else if (normalized.includes('vanity')) group = 'Vanity';
@@ -1371,18 +1563,18 @@ export function getDefaultReferenceFor(
   else if (normalized.includes('dining')) group = 'Dining Table';
   else if (normalized.includes('coffee') || normalized === 'table') group = 'Coffee Table';
   else if (normalized.includes('wardrobe')) group = 'Wardrobe';
-  else if (normalized.includes('nightstand')) {
+  else if (normalized.includes('nightstand') || normalized === 'side-table') {
     const ns = FURNITURE_REFERENCES.filter((r) => r.shape === 'nightstand');
-    return (styleId ? ns.find((r) => r.styleIds.includes(styleId)) : undefined) ?? ns[0];
+    return (canonicalStyleId ? ns.find((r) => r.styleIds.includes(canonicalStyleId)) : undefined) ?? ns[0];
   } else if (normalized.includes('bed')) {
     const beds = FURNITURE_REFERENCES.filter((r) => r.shape === 'bed');
-    return (styleId ? beds.find((r) => r.styleIds.includes(styleId)) : undefined) ?? beds[0];
+    return (canonicalStyleId ? beds.find((r) => r.styleIds.includes(canonicalStyleId)) : undefined) ?? beds[0];
   } else if (normalized.includes('sofa')) group = 'Sofa';
 
   if (!group) return undefined;
   const pool = getReferenceOptionsByGroup(group);
-  if (styleId) {
-    const matched = pool.find((r) => r.styleIds.includes(styleId));
+  if (canonicalStyleId) {
+    const matched = pool.find((r) => r.styleIds.includes(canonicalStyleId));
     if (matched) return matched;
   }
   return pool[0];

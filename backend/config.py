@@ -49,6 +49,12 @@ DEFAULT_EPOCHS = int(os.getenv("DEFAULT_EPOCHS", "50"))
 DEFAULT_IMGSZ = int(os.getenv("DEFAULT_IMGSZ", "640"))
 DEFAULT_BATCH_SIZE = int(os.getenv("DEFAULT_BATCH_SIZE", "16"))
 
+# Optional Server-Side AI Adapters (graceful deterministic fallback when absent)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip() or None
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip() or None
+HF_TOKEN = os.getenv("HF_TOKEN", "").strip() or None
+ENABLE_PAID_3D_GENERATION = os.getenv("ENABLE_PAID_3D_GENERATION", "false").lower() == "true"
+
 ROOMFIT_CLASSES = [
     "wall",
     "door",

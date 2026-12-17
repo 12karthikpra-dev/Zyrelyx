@@ -2,10 +2,12 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { useParams } from 'react-router-dom';
 import { projectToBackendRecord } from '../../api/adapters';
 import { apiClient } from '../../api/client';
+import type { RedesignProposal } from '../../api/types';
 import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
+import { interpretNLUInstructionLocally } from '../../utils/aiRedesign';
 import { assembleHouseLayouts } from '../../utils/houseBuilder';
 
 const LazyRoomScene = lazy(() => import('../../components/3d/RoomScene'));
@@ -80,6 +82,10 @@ export const Editor: React.FC = () => {
     rotateEditorItem,
     toggleLockEditorItem,
     setTimeOfDayHours,
+    setWallColorOverride,
+    setFloorFinishOverride,
+    requestRedesignProposal,
+    applyRedesignProposal,
     deleteEditorItem,
     selectActiveRoom,
     applyAISuggestion,
@@ -111,6 +117,10 @@ export const Editor: React.FC = () => {
   const [ghostSuggestion, setGhostSuggestion] = useState<AISuggestion | null>(null);
   const [sketchSeed, setSketchSeed] = useState(0);
   const [editorStylePrompt, setEditorStylePrompt] = useState('');
+  const [beforeSnapshotItems, setBeforeSnapshotItems] = useState<PlacedFurnitureItem[] | undefined>(undefined);
+  const [redesignProposal, setRedesignProposal] = useState<RedesignProposal | null>(null);
+  const [redesignLoading, setRedesignLoading] = useState(false);
+  const [scoreDetailsOpen, setScoreDetailsOpen] = useState(false);
   const [pickerState, setPickerState] = useState<{
     open: boolean;
     mode: 'swap' | 'add';
@@ -274,9 +284,20 @@ export const Editor: React.FC = () => {
   ]);
 
   const handleReoptimize = () => {
+    setBeforeSnapshotItems(state.editorItems.map((it) => ({ ...it })));
     beginInteracting();
     reoptimizeEditor();
     window.setTimeout(() => endInteracting(), 450);
+  };
+
+  const handleAIRedesignClick = async () => {
+    setRedesignLoading(true);
+    try {
+      const proposal = await requestRedesignProposal(editorStylePrompt.trim() || undefined);
+      setRedesignProposal(proposal);
+    } finally {
+      setRedesignLoading(false);
+    }
   };
 
   const metricBadgeVariant =
@@ -553,6 +574,17 @@ export const Editor: React.FC = () => {
 
               <button
                 type="button"
+                data-testid="ai-redesign-btn"
+                onClick={handleAIRedesignClick}
+                disabled={redesignLoading}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-forest text-white hover:opacity-95 font-mono text-[10px] font-bold cursor-pointer min-h-[30px]"
+                title="Analyze placement, colours, lighting, and circulation and propose a harmonized interior redesign"
+              >
+                <span>{redesignLoading ? 'Analyzing…' : 'AI Redesign My Room'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setMovementModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white hover:bg-rf-cream font-mono text-[10px] font-semibold text-app-line cursor-pointer min-h-[30px]"
                 title="Change interior design style"
@@ -632,7 +664,12 @@ export const Editor: React.FC = () => {
                     dimensions={state.dimensions}
                     openings={state.openings}
                     items={state.editorItems}
+                    beforeItems={beforeSnapshotItems}
                     movement={selectedMovement}
+                    wallColorOverride={state.wallColorOverride}
+                    floorFinishOverride={state.floorFinishOverride}
+                    onChangeWallColor={setWallColorOverride}
+                    onChangeFloorFinish={setFloorFinishOverride}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                     onChangeItems={(items, commit) => updateEditorItems(items, commit)}
@@ -864,20 +901,66 @@ export const Editor: React.FC = () => {
                 </div>
               )}
 
-              {/* 56px Light Space Grotesk Tabular Score */}
-              <div className="p-3 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white flex items-center justify-between gap-2">
-                <div>
-                  <span className="font-slab text-[9px] uppercase text-app-muted block">
-                    Live Ergonomic Score
-                  </span>
-                  <div className="flex items-baseline gap-1 mt-0.5">
-                    <span className="rf-v2-score text-app-line">{liveMetrics.total}</span>
-                    <span className="font-mono text-[12px] text-app-muted">/100</span>
+              {/* 56px Light Space Grotesk Tabular Score + 8-Criterion Breakdown */}
+              <div className="p-3 rounded-[6px] border-[1.5px] border-rf-ink bg-rf-white flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-slab text-[9px] uppercase text-app-muted block">
+                      Live Design Score (8-Factor)
+                    </span>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="rf-v2-score text-app-line">{liveMetrics.total}</span>
+                      <span className="font-mono text-[12px] text-app-muted">/100</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <Pill variant={metricBadgeVariant} dot>
+                      {liveMetrics.badge}
+                    </Pill>
+                    {liveMetrics.explainable && (
+                      <button
+                        type="button"
+                        onClick={() => setScoreDetailsOpen((v) => !v)}
+                        className="font-mono text-[9.5px] underline text-rf-forest cursor-pointer"
+                      >
+                        {scoreDetailsOpen ? 'Hide weights ▲' : '8-factor weights ▼'}
+                      </button>
+                    )}
                   </div>
                 </div>
-                <Pill variant={metricBadgeVariant} dot>
-                  {liveMetrics.badge}
-                </Pill>
+
+                {scoreDetailsOpen && liveMetrics.explainable && (
+                  <div className="pt-2 border-t border-rf-sage flex flex-col gap-1 font-mono text-[9.5px]">
+                    {(
+                      [
+                        ['placement', 'Placement (20%)'],
+                        ['ergonomics', 'Ergonomics (15%)'],
+                        ['colorHarmony', 'Colour Harmony (15%)'],
+                        ['movementAccuracy', 'Movement Fit (15%)'],
+                        ['spaceUtilization', 'Space Use (10%)'],
+                        ['naturalLighting', 'Daylight (10%)'],
+                        ['materialCompatibility', 'Materials (10%)'],
+                        ['visualBalance', 'Balance (5%)'],
+                      ] as const
+                    ).map(([k, lbl]) => {
+                      const d = liveMetrics.explainable!.breakdown[k];
+                      return (
+                        <div key={k} className="flex items-center justify-between gap-1 text-app-line">
+                          <span>
+                            {lbl}{' '}
+                            <span className="text-[8.5px] text-app-muted">({d.kind})</span>
+                          </span>
+                          <strong>{d.score}</strong>
+                        </div>
+                      );
+                    })}
+                    {liveMetrics.explainable.explanations.length > 0 && (
+                      <p className="mt-1 pt-1 border-t border-rf-ink/15 text-[9.5px] text-app-muted leading-snug">
+                        {liveMetrics.explainable.explanations[0]}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Sub-metrics interactive hover highlights */}
@@ -962,8 +1045,33 @@ export const Editor: React.FC = () => {
                       return;
                     }
 
+                    if (/\b(make|warmer|luxur|spacious|wall colou?r|match.*sofa|natural light|brighter|keep.*bed|redesign)\b/.test(lower)) {
+                      const { patch, summary } = interpretNLUInstructionLocally(
+                        rawPrompt,
+                        state.editorItems,
+                        selectedMovement,
+                        state.dimensions,
+                      );
+                      if (patch.lockedItemIds?.length || patch.wallColor || patch.lightingHours || patch.movementId || patch.itemUpdates?.length) {
+                        setBeforeSnapshotItems(state.editorItems.map((it) => ({ ...it })));
+                        if (patch.wallColor) setWallColorOverride(patch.wallColor);
+                        if (patch.lightingHours) setTimeOfDayHours(patch.lightingHours);
+                        if (patch.lockedItemIds?.length) {
+                          patch.lockedItemIds.forEach((lid) => {
+                            const it = state.editorItems.find((x) => x.id === lid);
+                            if (it && !it.locked) toggleLockEditorItem(lid);
+                          });
+                        }
+                        if (patch.movementId) {
+                          applyDesignRequirement(rawPrompt);
+                        }
+                        pushToast({ title: summary, tone: 'good' });
+                        return;
+                      }
+                    }
+
                     // Phase 6: "keep / lock <item>" pin support before redesign
-                    const keepMatch = lower.match(/\b(?:keep|lock|pin|fix)\s+(?:my\s+|the\s+|existing\s+)?([a-z\s-]+?)(?:\s+(?:fixed|in place|and|$))/);
+                    const keepMatch = lower.match(/\b(?:keep|lock|pin|fix)\s+(?:(?:my|the|existing|current)\s+)*([a-z\s-]+?)(?:\s+(?:fixed|in place|and|$))/);
                     if (keepMatch) {
                       const targetWord = keepMatch[1].trim();
                       const matchItem = state.editorItems.find((it) =>
@@ -1148,6 +1256,86 @@ export const Editor: React.FC = () => {
           }
         }}
       />
+
+      {redesignProposal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI Redesign My Room"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="rf-app-card bg-rf-white border-2 border-rf-ink rounded-[8px] max-w-[540px] w-full p-5 flex flex-col gap-3 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-rf-forest font-bold">
+                  AI Interior Designer Audit
+                </p>
+                <h2 className="font-display text-lg font-bold text-app-line">
+                  {redesignProposal.title}
+                </h2>
+              </div>
+              <Pill variant={redesignProposal.fallbackUsed ? 'sun' : 'good'}>
+                {redesignProposal.fallbackUsed ? 'Deterministic Analyzer' : redesignProposal.provider.toUpperCase()}
+              </Pill>
+            </div>
+
+            <p className="font-body text-xs text-app-muted leading-relaxed">
+              {redesignProposal.summary}
+            </p>
+
+            <div className="p-2.5 rounded-[5px] border border-rf-ink/30 bg-rf-cream space-y-1">
+              <p className="font-mono text-[10px] font-bold uppercase text-app-line">
+                Issues Detected
+              </p>
+              <ul className="list-disc pl-4 font-body text-[11px] text-app-line space-y-0.5">
+                {redesignProposal.issuesDetected.map((issue, idx) => (
+                  <li key={idx}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="p-2.5 rounded-[5px] border border-rf-ink/30 bg-rf-white space-y-1">
+              <p className="font-mono text-[10px] font-bold uppercase text-rf-forest">
+                Recommended Improvements
+                {typeof redesignProposal.projectedScoreDelta === 'number' &&
+                  redesignProposal.projectedScoreDelta !== 0 &&
+                  ` (${redesignProposal.projectedScoreDelta > 0 ? `+${redesignProposal.projectedScoreDelta}` : redesignProposal.projectedScoreDelta} score)`}
+              </p>
+              <ul className="list-disc pl-4 font-body text-[11px] text-app-line space-y-0.5">
+                {redesignProposal.rationale.map((r, idx) => (
+                  <li key={idx}>{r}</li>
+                ))}
+              </ul>
+            </div>
+
+            {redesignProposal.fallbackUsed && redesignProposal.fallbackReason && (
+              <p className="font-mono text-[9.5px] text-app-muted">
+                Note: {redesignProposal.fallbackReason}
+              </p>
+            )}
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <Slab variant="secondary" size="sm" onClick={() => setRedesignProposal(null)}>
+                Cancel
+              </Slab>
+              <Slab
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setBeforeSnapshotItems(state.editorItems.map((it) => ({ ...it })));
+                  applyRedesignProposal(redesignProposal);
+                  setRedesignProposal(null);
+                  if (viewMode === '2d' || viewMode === '3d') {
+                    setViewMode('realistic');
+                  }
+                }}
+              >
+                Apply Redesign
+              </Slab>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -63,7 +63,7 @@ export const MovementList: React.FC = () => {
     <section id="movements" aria-labelledby="movements-list-heading" className="py-12 sm:py-16">
       <div className="flex items-center justify-between mb-6">
         <h2 id="movements-list-heading" className="font-sans text-[11px] uppercase tracking-[0.06em] text-rf-ink opacity-75">
-          SEVENTEEN DESIGN MOVEMENTS
+          TWENTY DESIGN MOVEMENTS
         </h2>
         <button
           type="button"

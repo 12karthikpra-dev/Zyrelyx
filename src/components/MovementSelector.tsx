@@ -46,7 +46,7 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
   }, [familyFilter, query]);
 
   const quickMovements = DESIGN_MOVEMENTS.filter((m) =>
-    ['minimalist', 'scandinavian', 'japandi', 'mid-century-modern', 'industrial', 'dark-academia'].includes(m.id)
+    ['minimalism', 'scandinavian-modern', 'mid-century-modern', 'art-deco', 'bauhaus', 'contemporary'].includes(m.id)
   );
 
   return (

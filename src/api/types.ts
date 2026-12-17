@@ -80,6 +80,15 @@ export interface BackendProjectRecord {
   editor_items: Array<Record<string, unknown>>;
   created_at?: string;
   updated_at?: string;
+  rooms?: Array<Record<string, unknown>>;
+  active_room_id?: string | null;
+  wall_finish?: string | null;
+  ceiling_finish?: string | null;
+  curtain_style?: string | null;
+  artwork_style?: string | null;
+  time_of_day_hours?: number | null;
+  theme_intensity?: string | null;
+  schema_version?: number;
 }
 
 export interface BackendLayoutResponseItem {
@@ -180,7 +189,11 @@ export interface PromptEditResponse {
   anchor_keyword: string | null;
   relation: 'next_to' | 'in_front_of' | 'corner' | 'near_window' | 'auto';
   recommended_movement_id: string;
-  controlnet_conditioning: {
+  patch?: AIParameterPatch;
+  provider?: 'gemini' | 'openai' | 'huggingface' | 'deterministic-fallback';
+  fallbackUsed?: boolean;
+  fallbackReason?: string;
+  controlnet_conditioning?: {
     seg_model: string;
     layout_model: string;
     prompt_dataset: string;
@@ -212,4 +225,67 @@ export interface TrainingRun {
   error_message: string | null;
   created_at: string;
   finished_at: string | null;
+}
+
+export interface AIParameterPatch {
+  movementId?: string;
+  wallColor?: string;
+  wallFinish?: string;
+  ceilingFinish?: string;
+  floorFinish?: string;
+  curtainStyle?: string;
+  rugPattern?: string;
+  artworkStyle?: string;
+  lightingHours?: number;
+  lockedItemIds?: string[];
+  itemUpdates?: Array<{
+    id: string;
+    x?: number;
+    y?: number;
+    rotation?: number;
+    catalogId?: string;
+    referenceId?: string;
+    customColors?: { primary: string; secondary: string; accent: string; wood: string };
+    finishSlot?: string;
+  }>;
+  addItems?: Array<{
+    catalogId: string;
+    referenceId?: string;
+    x?: number;
+    y?: number;
+    rotation?: number;
+  }>;
+  removeItemIds?: string[];
+}
+
+export interface RedesignProposal {
+  id: string;
+  title: string;
+  summary: string;
+  issuesDetected: string[];
+  rationale: string[];
+  patch: AIParameterPatch;
+  projectedScoreDelta?: number;
+  provider: 'gemini' | 'openai' | 'huggingface' | 'deterministic-fallback';
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+}
+
+export interface Cc0AssetRecord {
+  id: string;
+  name: string;
+  provider: 'polyhaven' | 'ambientcg' | 'bundled-fallback';
+  assetType: 'texture' | 'hdri' | 'model';
+  license: 'CC0';
+  attribution: string;
+  previewUrl?: string;
+  maps?: {
+    map?: string;
+    normalMap?: string;
+    roughnessMap?: string;
+    aoMap?: string;
+  };
+  hdriUrl?: string;
+  modelUrl?: string;
+  tags?: string[];
 }

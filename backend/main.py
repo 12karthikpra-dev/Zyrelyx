@@ -39,6 +39,7 @@ from backend.drive_service import (
     inspect_drive_folder,
 )
 from backend.optimizer import generate_layout_alternatives, score_layout
+from backend.ai_service import analyze_and_propose_redesign, parse_prompt_edit_deterministic
 from ml.dataset_prep import prepare_dataset
 from ml.infer_yolo import run_floorplan_inference
 from ml.train_yolo import (
@@ -87,6 +88,8 @@ class GenerateLayoutsRequest(BaseModel):
     dimensions: Dict[str, float]
     openings: List[Dict[str, Any]]
     movement_bias: Optional[Dict[str, int]] = None
+    movement_id: Optional[str] = None
+    room_type: Optional[str] = None
 
 
 class ScoreLayoutRequest(BaseModel):
@@ -94,6 +97,21 @@ class ScoreLayoutRequest(BaseModel):
     dimensions: Dict[str, float]
     openings: List[Dict[str, Any]]
     movement_bias: Optional[Dict[str, int]] = None
+    movement_id: Optional[str] = None
+
+
+class PromptEditRequest(BaseModel):
+    prompt: str
+    items: List[Dict[str, Any]] = []
+    movement_id: Optional[str] = None
+
+
+class RedesignRequest(BaseModel):
+    items: List[Dict[str, Any]] = []
+    dimensions: Dict[str, float] = {"width": 4.8, "length": 3.9}
+    openings: List[Dict[str, Any]] = []
+    movement_id: Optional[str] = None
+    instruction: Optional[str] = None
 
 
 class ProjectPayload(BaseModel):
@@ -332,17 +350,40 @@ def layouts_generate(payload: GenerateLayoutsRequest) -> Dict[str, Any]:
         dimensions=payload.dimensions,
         openings=payload.openings,
         movement_bias=payload.movement_bias,
+        movement_id=payload.movement_id,
+        room_type=payload.room_type,
     )
     return {"layouts": alts}
 
 
 @app.post("/api/layouts/score")
-def layouts_score(payload: ScoreLayoutRequest) -> Dict[str, int]:
+def layouts_score(payload: ScoreLayoutRequest) -> Dict[str, Any]:
     return score_layout(
         items=payload.items,
         dimensions=payload.dimensions,
         openings=payload.openings,
         movement_bias=payload.movement_bias,
+        movement_id=payload.movement_id,
+    )
+
+
+@app.post("/api/ai/prompt-edit")
+def ai_prompt_edit(payload: PromptEditRequest) -> Dict[str, Any]:
+    return parse_prompt_edit_deterministic(
+        prompt=payload.prompt,
+        items=payload.items,
+        movement_id=payload.movement_id,
+    )
+
+
+@app.post("/api/ai/redesign")
+def ai_redesign(payload: RedesignRequest) -> Dict[str, Any]:
+    return analyze_and_propose_redesign(
+        items=payload.items,
+        dimensions=payload.dimensions,
+        openings=payload.openings,
+        movement_id=payload.movement_id,
+        instruction=payload.instruction,
     )
 
 

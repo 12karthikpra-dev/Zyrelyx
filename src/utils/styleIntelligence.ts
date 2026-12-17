@@ -16,20 +16,21 @@ export interface RequirementMatchResult {
 
 /**
  * Interprets free-form user requirements (style names, materials, atmosphere, layout preferences)
- * against the 17 design styles and explains why that style was chosen.
+ * against all 20 design movements and explains why that movement was chosen.
  */
 export function interpretStyleRequirement(rawRequirement: string): RequirementMatchResult {
   const query = rawRequirement.trim().toLowerCase();
+  const scandiDefault = DESIGN_MOVEMENTS.find((m) => m.id === 'scandinavian-modern') ?? DESIGN_MOVEMENTS[0];
   if (!query) {
     return {
-      movement: DESIGN_MOVEMENTS[1],
+      movement: scandiDefault,
       score: 1,
       matchedSignals: [],
-      reasoning: 'Defaulted to Scandinavian bright, practical layout.',
+      reasoning: 'Defaulted to Scandinavian Modern bright, practical layout.',
     };
   }
 
-  let bestMovement = DESIGN_MOVEMENTS[1];
+  let bestMovement = scandiDefault;
   let bestScore = -1;
   let bestSignals: string[] = [];
 
@@ -135,32 +136,32 @@ export function adaptItemsToStyleGrammar(
         rotation = side < 0 ? 45 : 315;
       }
     } else if (profile.organicAngleDeg > 0) {
-      // Mid-Century, Boho, Eclectic, Cottagecore, Mediterranean: conversational or organic angling
+      // Mid-Century, Art Nouveau, Postmodernism: conversational or organic angling
       if (it.shape === 'chair') {
         const sign = chairCount % 2 === 0 ? 1 : -1;
         chairCount++;
         rotation = ((sign * profile.organicAngleDeg) % 360 + 360) % 360;
-      } else if (movement.id === 'bohemian' || movement.id === 'eclectic') {
+      } else if (movement.id === 'art-nouveau' || movement.id === 'postmodernism' || movement.id === 'memphis-design') {
         if (it.shape === 'table' && idx % 2 === 1) rotation = 15;
       }
     } else {
-      // Minimalist, Japandi, Modern, Industrial: clean orthogonal lines
+      // Minimalism, International Style, Modernism, Bauhaus, Brutalism: clean orthogonal lines
       rotation = Math.round(rotation / 90) * 90;
     }
 
-    // Industrial loft: push heavy storage cleanly toward perimeter walls for an open center
+    // Brutalism / International loft: push heavy storage cleanly toward perimeter walls for an open center
     if (profile.loftOpenCenter && (it.category === 'Storage' || it.shape === 'desk')) {
       x = idx % 2 === 0 ? w - margin - hw : margin + hw;
       rotation = 90;
     }
 
-    // Minimalist / Japandi: keep extra center breathing room on peripheral tables & seating
+    // Minimalism / De Stijl: keep extra center breathing room on peripheral tables & seating
     if (profile.declutterBias && it.category === 'Storage') {
       x = x < w / 2 ? margin + hw : w - margin - hw;
     }
 
-    // Dark Academia: keep bookshelves & desks in an accessible study zone
-    if (movement.id === 'dark-academia' && (it.shape === 'shelf' || it.shape === 'desk')) {
+    // Victorian / Renaissance library study: keep bookshelves & desks in an accessible study zone
+    if ((movement.id === 'victorian' || movement.id === 'arts-and-crafts') && (it.shape === 'shelf' || it.shape === 'desk')) {
       x = clampX(w * 0.8, hw);
       y = clampY(it.shape === 'shelf' ? l * 0.28 : l * 0.62, hd);
       rotation = it.shape === 'shelf' ? 0 : 90;
@@ -245,14 +246,14 @@ export function generateStyleSpecificSuggestion(
     }
   }
 
-  // Dark Academia reading & study corner
-  if (movement.id === 'dark-academia') {
+  // Victorian / Arts & Crafts reading & study corner
+  if (movement.id === 'victorian' || movement.id === 'arts-and-crafts') {
     const deskOrChair = items.find((i) => i.shape === 'desk' || i.shape === 'chair');
     if (deskOrChair && deskOrChair.rotation === 0 && deskOrChair.shape === 'chair') {
       return {
         id: `sug-style-acad-${deskOrChair.id}`,
-        title: 'Turn reading chair toward bookshelf alcove',
-        description: 'Dark Academia pairs moody paneled bookcases with an angled scholarly reading nook.',
+        title: `Turn reading chair toward ${movement.name} bookshelf alcove`,
+        description: `${movement.name} pairs warm timber bookcases with an angled scholarly reading nook.`,
         targetItemId: deskOrChair.id,
         proposedX: deskOrChair.x,
         proposedY: deskOrChair.y,

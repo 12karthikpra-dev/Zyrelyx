@@ -11,6 +11,7 @@ import type {
   KaggleModelsResponse,
   PrepareDatasetResponse,
   PromptEditResponse,
+  RedesignProposal,
   TrainingRun,
 } from './types';
 
@@ -258,12 +259,30 @@ export const apiClient = {
 
   interpretPromptEdit: (
     prompt: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    context?: { items?: Array<Record<string, unknown>>; movement_id?: string }
   ): Promise<PromptEditResponse> =>
     requestJson('/api/ai/prompt-edit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, items: context?.items ?? [], movement_id: context?.movement_id }),
+      signal,
+    }),
+
+  aiRedesignRoom: (
+    payload: {
+      items: Array<Record<string, unknown>>;
+      dimensions: { width: number; length: number; height?: number };
+      openings: Array<Record<string, unknown>>;
+      movement_id?: string;
+      instruction?: string;
+    },
+    signal?: AbortSignal
+  ): Promise<RedesignProposal> =>
+    requestJson('/api/ai/redesign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
       signal,
     }),
 };

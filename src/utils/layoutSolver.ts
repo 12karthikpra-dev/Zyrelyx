@@ -1,12 +1,14 @@
 import type {
   DesignMovement,
+  FloorFinish,
   LayoutOption,
   PlacedFurnitureItem,
   RoomDimensions,
   RoomOpening,
+  RoomType,
 } from '../types/roomfit';
-import { DOOR_CLEARANCE_M, ITEM_PROXIMITY_GAP_M, WALL_MARGIN_M, WINDOW_PROXIMITY_M, WINDOW_SPAN_FACTOR } from './constants';
-import { computeLayoutMetrics, getBoundingBox, getOpeningCenter, type BoundingBox } from './scoring';
+import { DOOR_CLEARANCE_M, DOOR_SWING_RADIUS_M, ITEM_PROXIMITY_GAP_M, WALL_MARGIN_M, WINDOW_PROXIMITY_M, WINDOW_SPAN_FACTOR } from './constants';
+import { computeLayoutMetrics, getBoundingBox, getOpeningCenter, validateLayoutGeometry, type BoundingBox } from './scoring';
 
 type ItemRole =
   | 'hero-sofa'
@@ -358,11 +360,33 @@ function buildRoleCandidates(
   }
 
   if (role === 'desk-vanity') {
-    const winWall = windows[0]?.wall;
+    const primaryWin = windows[0];
+    // For study desks: perpendicular (side-lit) placement along adjacent walls reduces screen glare
+    const cands: CandidatePose[] = [];
+    if (primaryWin && item.shape === 'desk') {
+      const wc = getOpeningCenter(primaryWin, dims);
+      const isTopOrBotWin = primaryWin.wall === 'top' || primaryWin.wall === 'bottom';
+      if (isTopOrBotWin) {
+        const yPos = clampCoord(primaryWin.wall === 'top' ? Math.min(l * 0.45, pad + item.widthM / 2 + 0.55) : Math.max(l * 0.55, l - pad - item.widthM / 2 - 0.55), item.widthM / 2, l, pad);
+        cands.push(
+          { x: Number((pad + item.depthM / 2 + 0.04).toFixed(2)), y: yPos, rotation: 270, wallHugging: true, priorityBonus: 28 },
+          { x: Number((w - pad - item.depthM / 2 - 0.04).toFixed(2)), y: yPos, rotation: 90, wallHugging: true, priorityBonus: 28 },
+          { x: clampCoord(wc.x, item.widthM / 2, w, pad), y: Number((primaryWin.wall === 'top' ? pad + item.depthM / 2 + 0.08 : l - pad - item.depthM / 2 - 0.08).toFixed(2)), rotation: primaryWin.wall === 'top' ? 0 : 180, wallHugging: true, priorityBonus: 18 },
+        );
+      } else {
+        const xPos = clampCoord(primaryWin.wall === 'left' ? Math.min(w * 0.45, pad + item.widthM / 2 + 0.55) : Math.max(w * 0.55, w - pad - item.widthM / 2 - 0.55), item.widthM / 2, w, pad);
+        cands.push(
+          { x: xPos, y: Number((pad + item.depthM / 2 + 0.04).toFixed(2)), rotation: 0, wallHugging: true, priorityBonus: 28 },
+          { x: xPos, y: Number((l - pad - item.depthM / 2 - 0.04).toFixed(2)), rotation: 180, wallHugging: true, priorityBonus: 28 },
+          { x: Number((primaryWin.wall === 'left' ? pad + item.depthM / 2 + 0.08 : w - pad - item.depthM / 2 - 0.08).toFixed(2)), y: clampCoord(wc.y, item.widthM / 2, l, pad), rotation: primaryWin.wall === 'left' ? 270 : 90, wallHugging: true, priorityBonus: 18 },
+        );
+      }
+    }
+    const winWall = primaryWin?.wall;
     const orderedWalls: WallSide[] = winWall
       ? [winWall, ...(['top', 'right', 'bottom', 'left'] as WallSide[]).filter((wl) => wl !== winWall)]
       : ['top', 'right', 'left', 'bottom'];
-    return wallAlignedCandidates(item, dims, orderedWalls, pad + 0.04, openings, false);
+    return [...cands, ...wallAlignedCandidates(item, dims, orderedWalls, pad + 0.04, openings, false)];
   }
 
   if (role === 'coffee-table' && placedSofa) {
@@ -594,7 +618,8 @@ function chooseBestCandidate(
   const primaryDoor = doors[0] ? getOpeningCenter(doors[0], dims) : null;
   const primaryWin = windows[0] ? getOpeningCenter(windows[0], dims) : null;
 
-  for (const minGap of [0.24, ITEM_PROXIMITY_GAP_M + 0.01, 0.06, -0.02]) {
+  // Enforce strict positive minimum gap (>= 0.04m); never force overlapping placements
+  for (const minGap of [0.24, ITEM_PROXIMITY_GAP_M + 0.01, 0.04]) {
     let bestProbe: PlacedFurnitureItem | null = null;
     let bestScore = -Infinity;
 
@@ -616,7 +641,7 @@ function chooseBestCandidate(
       }
 
       // Check separation against all placed items
-      const effectiveMinGap = role === 'nightstand' ? Math.min(minGap, 0.05) : minGap;
+      const effectiveMinGap = role === 'nightstand' ? Math.min(minGap, 0.04) : minGap;
       let collisionFail = false;
       for (const other of placed) {
         if (boxesGap(box, getBoundingBox(other)) < effectiveMinGap) {
@@ -627,24 +652,58 @@ function chooseBestCandidate(
       if (collisionFail) continue;
 
       const doorDist = doors.length > 0 ? doorMinDist(box, doors, dims) : Infinity;
-      if (doorDist < DOOR_CLEARANCE_M + 0.04 && minGap > 0.06) continue;
+      const reqDoor = Math.max(DOOR_SWING_RADIUS_M, DOOR_CLEARANCE_M);
+      if (doorDist < reqDoor && minGap >= 0.04) continue;
+
+      // Wardrobe 0.55m front door-opening clearance check
+      if (item.shape === 'wardrobe' || /wardrobe|closet/i.test(item.name)) {
+        const rad = (probe.rotation * Math.PI) / 180;
+        const fx = -Math.sin(rad);
+        const fy = Math.cos(rad);
+        const frontX = probe.x + fx * (probe.depthM / 2 + 0.35);
+        const frontY = probe.y + fy * (probe.depthM / 2 + 0.35);
+        if (frontX < 0.15 || frontY < 0.15 || frontX > dims.widthM - 0.15 || frontY > dims.lengthM - 0.15) {
+          continue;
+        }
+        const frontBlocked = placed.some((o) => {
+          const ob = getBoundingBox(o);
+          return frontX > ob.minX - 0.05 && frontX < ob.maxX + 0.05 && frontY > ob.minY - 0.05 && frontY < ob.maxY + 0.05;
+        });
+        if (frontBlocked && minGap >= 0.04) continue;
+      }
+
+      // Kitchen operational work-aisle clearance (1.0m in front of counter/island)
+      if (role === 'kitchen') {
+        const rad = (probe.rotation * Math.PI) / 180;
+        const fx = -Math.sin(rad);
+        const fy = Math.cos(rad);
+        const workX = probe.x + fx * (probe.depthM / 2 + 0.55);
+        const workY = probe.y + fy * (probe.depthM / 2 + 0.55);
+        if (workX < 0.25 || workY < 0.25 || workX > dims.widthM - 0.25 || workY > dims.lengthM - 0.25) {
+          continue;
+        }
+      }
 
       const blocksWin = blocksWindow(box, windows, dims, false, isTall);
-      if (isTall && blocksWin && minGap > 0.06) continue;
+      if (isTall && blocksWin && minGap > 0.04) continue;
 
       const tempItems = [...placed, probe];
-      const metrics = computeLayoutMetrics(tempItems, dims, openings, movement?.metricBias);
+      const metrics = computeLayoutMetrics(tempItems, dims, openings, movement?.metricBias, movement);
 
       let archBonus = cand.priorityBonus ?? 0;
       const wallDist = distanceToNearestWall(box, dims);
 
-      // Tall storage & desks MUST hug walls, never float mid-room or occlude foreground isometric sightlines
-      if (role === 'tall-storage' || role === 'desk-vanity') {
+      // Tall storage & desks & TV consoles MUST hug walls cleanly
+      if (role === 'tall-storage' || role === 'desk-vanity' || item.catalogId === 'tv-console') {
         archBonus += wallDist < 0.25 ? 24 : -wallDist * 40;
       }
       if (role === 'tall-storage') {
         const inForegroundCorner = probe.x > dims.widthM * 0.54 && probe.y > dims.lengthM * 0.45;
         archBonus += inForegroundCorner ? -32 : 10;
+      }
+      // Dining chairs prefer tucked proximity to dining table with outer pull-out margin
+      if (role === 'dining-chair' && wallDist < 0.55) {
+        archBonus -= 18;
       }
 
       // Open-flow penalizes items sitting directly along the door->window sightline
@@ -661,7 +720,7 @@ function chooseBestCandidate(
         metrics.light * 1.1 +
         metrics.space * 1.0 +
         archBonus -
-        (doorDist < DOOR_CLEARANCE_M ? 35 : 0) -
+        (doorDist < reqDoor ? 35 : 0) -
         (isTall && blocksWin ? 40 : 0);
 
       if (objScore > bestScore) {
@@ -687,6 +746,12 @@ function solveStrategy(
   openings: RoomOpening[],
   movementBias?: { movement?: number; light?: number; space?: number },
   movement?: DesignMovement,
+  options?: {
+    roomType?: RoomType;
+    polygon?: Array<{ x: number; y: number }>;
+    wallColorOverride?: string;
+    floorFinishOverride?: FloorFinish;
+  },
 ): LayoutOption {
   const hasDiningTable = baseItems.some(
     (i) => i.shape === 'dining-table' || (i.shape === 'table' && /dining/.test(i.name.toLowerCase())),
@@ -722,28 +787,59 @@ function solveStrategy(
       ...buildRoleCandidates(cur, role, others, strategy.id, dims, openings, movement),
     ];
     const improved = chooseBestCandidate(cur, role, others, cands, dims, openings, movement, strategy.id);
-    const curMetrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias);
+    const curMetrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias, movement, options);
     const nextList = finalItems.map((it) => (it.id === cur.id ? improved : it));
-    const nextMetrics = computeLayoutMetrics(nextList, dims, openings, movementBias ?? movement?.metricBias);
-    if (nextMetrics.total > curMetrics.total || (nextMetrics.total === curMetrics.total && nextMetrics.movement > curMetrics.movement)) {
+    const nextMetrics = computeLayoutMetrics(nextList, dims, openings, movementBias ?? movement?.metricBias, movement, options);
+    const nextValid = validateLayoutGeometry(nextList, dims, openings, {
+      polygon: options?.polygon,
+      lockedReferenceItems: baseItems,
+      roomType: options?.roomType,
+    });
+    const curValid = validateLayoutGeometry(finalItems, dims, openings, {
+      polygon: options?.polygon,
+      lockedReferenceItems: baseItems,
+      roomType: options?.roomType,
+    });
+    if (
+      (nextValid.valid && !curValid.valid) ||
+      (nextValid.valid === curValid.valid &&
+        (nextMetrics.total > curMetrics.total || (nextMetrics.total === curMetrics.total && nextMetrics.movement > curMetrics.movement)))
+    ) {
       finalItems = nextList;
     }
   }
 
-  const metrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias);
+  const validation = validateLayoutGeometry(finalItems, dims, openings, {
+    polygon: options?.polygon,
+    lockedReferenceItems: baseItems,
+    roomType: options?.roomType,
+  });
+  const metrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias, movement, options);
   return {
     id: strategy.id,
     name: strategy.name,
     strategy: strategy.strategy,
-    description: strategy.description,
+    description: validation.valid
+      ? strategy.description
+      : `${strategy.description} (Constraint conflict: ${validation.blockingConstraints[0]?.message || validation.violations[0]?.message || 'insufficient clearance'})`,
     items: finalItems,
     metrics,
+    explainable: metrics.explainable,
+    violations: validation.violations,
+    valid: validation.valid,
   };
 }
 
+function layoutSignature(items: PlacedFurnitureItem[]): string {
+  return [...items]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((i) => `${i.id}:${Math.round(i.x * 6)}:${Math.round(i.y * 6)}:${Math.round(i.rotation / 15) * 15}`)
+    .join('|');
+}
+
 /**
- * Generates 4 ergonomically scored, opening-aware architectural layout concepts
- * for any detected furniture list and room geometry.
+ * Generates up to 4 ergonomically scored, opening-aware architectural layout concepts
+ * (filtering geometrically invalid candidates and deduplicating identical poses).
  */
 export function generateArchitecturalLayouts(
   baseItems: PlacedFurnitureItem[],
@@ -751,10 +847,29 @@ export function generateArchitecturalLayouts(
   openings: RoomOpening[],
   movementBias?: { movement?: number; light?: number; space?: number },
   movement?: DesignMovement,
+  options?: {
+    roomType?: RoomType;
+    polygon?: Array<{ x: number; y: number }>;
+    wallColorOverride?: string;
+    floorFinishOverride?: FloorFinish;
+  },
 ): LayoutOption[] {
-  return LAYOUT_STRATEGIES.map((strategy) =>
-    solveStrategy(baseItems, strategy, dimensions, openings, movementBias, movement),
-  ).sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement);
+  const candidates = LAYOUT_STRATEGIES.map((strategy) =>
+    solveStrategy(baseItems, strategy, dimensions, openings, movementBias, movement, options),
+  );
+  const validOnly = candidates.filter((c) => c.valid !== false);
+  const pool = validOnly.length > 0 ? validOnly : candidates;
+
+  const seen = new Set<string>();
+  const deduped: LayoutOption[] = [];
+  for (const opt of pool.sort((a, b) => b.metrics.total - a.metrics.total || b.metrics.movement - a.metrics.movement)) {
+    const sig = layoutSignature(opt.items);
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      deduped.push(opt);
+    }
+  }
+  return deduped;
 }
 
 /**

@@ -2,29 +2,29 @@ import React from 'react';
 import { DESIGN_MOVEMENTS } from '../data/movements';
 
 const FEATURED_IDS = [
-  'minimalist',
-  'scandinavian',
-  'japandi',
+  'minimalism',
+  'scandinavian-modern',
   'mid-century-modern',
-  'industrial',
-  'mediterranean',
-  'bohemian',
   'art-deco',
-  'cottagecore',
-  'dark-academia',
+  'bauhaus',
+  'renaissance',
+  'art-nouveau',
+  'brutalism',
+  'memphis-design',
+  'contemporary',
 ];
 
 const FLAVOURS: Record<string, string> = {
-  minimalist: 'font-sans font-light tracking-[0.26em] uppercase',
-  scandinavian: 'font-sans font-light tracking-wide',
-  japandi: 'font-serif tracking-wider',
+  minimalism: 'font-sans font-light tracking-[0.26em] uppercase',
+  'scandinavian-modern': 'font-sans font-light tracking-wide',
   'mid-century-modern': 'font-display font-semibold tracking-tight',
-  industrial: 'font-mono font-bold tracking-widest uppercase',
-  mediterranean: 'font-serif italic tracking-wide',
-  bohemian: 'font-slab tracking-wider',
   'art-deco': 'font-grotesk tracking-[0.22em] uppercase',
-  cottagecore: 'font-serif italic',
-  'dark-academia': 'font-serif tracking-widest uppercase',
+  bauhaus: 'font-grotesk font-bold tracking-wider uppercase',
+  renaissance: 'font-serif italic tracking-wide',
+  'art-nouveau': 'font-serif italic',
+  brutalism: 'font-mono font-bold tracking-widest uppercase',
+  'memphis-design': 'font-slab tracking-wider',
+  contemporary: 'font-display tracking-wide',
 };
 
 export const MovementWordmarks: React.FC = () => {
@@ -38,7 +38,7 @@ export const MovementWordmarks: React.FC = () => {
         id="s1-caption"
         className="text-center font-sans text-[11px] uppercase tracking-[0.08em] text-rf-ink opacity-75 mb-12"
       >
-        SEVENTEEN INTERIOR DESIGN LANGUAGES
+        TWENTY INTERIOR DESIGN LANGUAGES
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-12 sm:gap-y-24 gap-x-6 items-center justify-items-center">

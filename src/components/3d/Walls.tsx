@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DesignMovement, RoomDimensions, RoomOpening, WallSide } from '../../types/roomfit';
+import type { DesignMovement, RoomDimensions, RoomOpening, WallSide, WallTreatment } from '../../types/roomfit';
 import { getWallTexture } from './pbrTextures';
 
 export const WALL_THICKNESS_M = 0.15;
@@ -38,12 +38,16 @@ function addSegBox(
 /**
  * Builds all 4 architectural walls of a room with real 0.15m wall thickness,
  * cut-out doorways (with frames + ajar door leaf), cut-out windows (with sills,
- * mullions & transparent glass), and skirting baseboards.
+ * mullions, transparent glass & movement curtains), artwork, and skirting baseboards.
  */
 export function buildWallsGroup(
   dimensions: RoomDimensions,
   openings: RoomOpening[],
   movement: DesignMovement,
+  overrides?: {
+    wallColorOverride?: string;
+    wallTreatmentOverride?: WallTreatment;
+  },
 ): WallGroupHandle {
   const { widthM: W, lengthM: L, heightM: H } = dimensions;
   const pal = movement.palette;
@@ -52,35 +56,50 @@ export function buildWallsGroup(
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(pal.wood),
-    roughness: 0.48,
-    metalness: 0.08,
+    roughness: 0.52,
+    metalness: 0.05,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(pal.surface),
-    roughness: 0.58,
+    roughness: 0.62,
   });
   const doorLeafMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(pal.wood),
-    roughness: 0.44,
-    metalness: 0.05,
+    roughness: 0.48,
+    metalness: 0.04,
   });
   const handleMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#C8A252'),
-    roughness: 0.25,
-    metalness: 0.85,
+    roughness: 0.3,
+    metalness: 0.82,
+  });
+  const curtainMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.secondary),
+    roughness: 0.88,
+    metalness: 0.01,
+  });
+  const artworkMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.accent),
+    roughness: 0.72,
+  });
+  const matboardMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.surface),
+    roughness: 0.86,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#CBE8EE'),
     transparent: true,
-    opacity: 0.34,
-    roughness: 0.08,
-    metalness: 0.05,
-    reflectivity: 0.9,
+    opacity: 0.32,
+    roughness: 0.1,
+    metalness: 0.02,
+    reflectivity: 0.75,
     ior: 1.5,
   });
 
   const sides: WallSide[] = ['top', 'right', 'bottom', 'left'];
   const wallContainers = {} as Record<WallSide, THREE.Group>;
+  const wallTreatment = overrides?.wallTreatmentOverride ?? movement.wallTreatment;
+  let placedArtwork = false;
 
   for (const wall of sides) {
     const wallGroup = new THREE.Group();
@@ -90,9 +109,12 @@ export function buildWallsGroup(
 
     const isHoriz = wall === 'top' || wall === 'bottom';
     const span = isHoriz ? W : L;
+    const baseWallColor =
+      overrides?.wallColorOverride ||
+      (wall === 'right' || wall === 'bottom' ? pal.wallShade : pal.wall);
     const wallTex = getWallTexture(
-      movement.wallTreatment,
-      wall === 'right' || wall === 'bottom' ? pal.wallShade : pal.wall,
+      wallTreatment,
+      baseWallColor,
       pal.accent,
       pal.wood,
       span,
@@ -100,12 +122,13 @@ export function buildWallsGroup(
     );
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
-      roughness: 0.85,
-      metalness: 0.02,
+      roughness: 0.88,
+      metalness: 0.01,
     });
 
     // Local coordinate group oriented so +X runs along the wall [0..span], +Y up [0..H], +Z perpendicular outward
     const localWall = new THREE.Group();
+    const inwardSign = wall === 'top' || wall === 'left' ? 1 : -1;
     if (wall === 'top') {
       localWall.position.set(0, 0, -WALL_THICKNESS_M / 2);
     } else if (wall === 'bottom') {
@@ -151,17 +174,14 @@ export function buildWallsGroup(
 
       if (op.kind === 'door') {
         const doorTop = Math.min(H - 0.15, DOOR_HEIGHT_M);
-        // Lintel above door
         const headH = H - doorTop;
         if (headH > 0.04) {
           addSegBox(localWall, opW, headH, WALL_THICKNESS_M, ox, doorTop + headH / 2, 0, wallMat);
         }
-        // Timber door jambs & header casing
         addSegBox(localWall, 0.05, doorTop, WALL_THICKNESS_M + 0.025, op.start + 0.025, doorTop / 2, 0, frameMat);
         addSegBox(localWall, 0.05, doorTop, WALL_THICKNESS_M + 0.025, op.end - 0.025, doorTop / 2, 0, frameMat);
         addSegBox(localWall, opW + 0.06, 0.05, WALL_THICKNESS_M + 0.03, ox, doorTop - 0.025, 0, frameMat);
 
-        // Hinged door leaf slightly ajar (42 deg into room) so entry is open & realistic
         const leafGroup = new THREE.Group();
         const isInteriorEdge = wall === 'top' || wall === 'right';
         leafGroup.position.set(op.start + 0.04, 0, 0);
@@ -171,12 +191,10 @@ export function buildWallsGroup(
         addSegBox(leafGroup, 0.11, 0.024, 0.09, leafW - 0.09, 0.98, 0, handleMat);
         localWall.add(leafGroup);
       } else {
-        // Window cutout between WINDOW_SILL_M and WINDOW_TOP_M
         const sillH = Math.min(H - 0.5, WINDOW_SILL_M);
         const topEdge = Math.min(H - 0.15, WINDOW_TOP_M);
         const winH = Math.max(0.4, topEdge - sillH);
 
-        // Sill wall below window & lintel above window
         addSegBox(localWall, opW, sillH, WALL_THICKNESS_M, ox, sillH / 2, 0, wallMat);
         addSegBox(localWall, opW, 0.09, WALL_THICKNESS_M + 0.018, ox, 0.045, 0, trimMat, false);
         const headH = H - (sillH + winH);
@@ -184,7 +202,6 @@ export function buildWallsGroup(
           addSegBox(localWall, opW, headH, WALL_THICKNESS_M, ox, sillH + winH + headH / 2, 0, wallMat);
         }
 
-        // Oak/ink window casing + protruding sill + center mullion + reflective glazing pane
         addSegBox(localWall, opW + 0.06, 0.04, WALL_THICKNESS_M + 0.05, ox, sillH + 0.02, 0, frameMat);
         addSegBox(localWall, opW + 0.04, 0.04, WALL_THICKNESS_M + 0.02, ox, sillH + winH - 0.02, 0, frameMat);
         addSegBox(localWall, 0.045, winH, WALL_THICKNESS_M + 0.02, op.start + 0.022, sillH + winH / 2, 0, frameMat);
@@ -193,6 +210,13 @@ export function buildWallsGroup(
           addSegBox(localWall, 0.032, winH - 0.06, 0.045, ox, sillH + winH / 2, 0, frameMat);
         }
         addSegBox(localWall, opW - 0.06, winH - 0.06, 0.016, ox, sillH + winH / 2, 0, glassMat, false);
+
+        // Tailored floor-to-top pleated drapery flanking window on interior side
+        const curtainTopY = Math.min(H - 0.1, topEdge + 0.14);
+        const drapeOffsetZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.045);
+        addSegBox(localWall, opW + 0.42, 0.022, 0.022, ox, curtainTopY, drapeOffsetZ, handleMat, false);
+        addSegBox(localWall, 0.18, curtainTopY - 0.04, 0.065, Math.max(0.14, op.start - 0.05), (curtainTopY - 0.04) / 2, drapeOffsetZ, curtainMat);
+        addSegBox(localWall, 0.18, curtainTopY - 0.04, 0.065, Math.min(span - 0.14, op.end + 0.05), (curtainTopY - 0.04) / 2, drapeOffsetZ, curtainMat);
       }
       cursor = op.end;
     }
@@ -202,6 +226,18 @@ export function buildWallsGroup(
       const cx = cursor + segW / 2;
       addSegBox(localWall, segW, H, WALL_THICKNESS_M, cx, H / 2, 0, wallMat);
       addSegBox(localWall, segW, 0.09, WALL_THICKNESS_M + 0.018, cx, 0.045, 0, trimMat, false);
+    }
+
+    // Mount framed focal artwork on clean back/side wall when free of openings
+    if (!placedArtwork && wallOps.length === 0 && (wall === 'top' || wall === 'left' || wall === 'right') && span >= 2.2) {
+      placedArtwork = true;
+      const artZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.018);
+      const artW = Math.min(1.1, span * 0.3);
+      const artH = 0.72;
+      const artY = Math.min(H - 0.55, 1.48);
+      addSegBox(localWall, artW + 0.08, artH + 0.08, 0.026, span * 0.5, artY, artZ, frameMat, false);
+      addSegBox(localWall, artW + 0.02, artH + 0.02, 0.029, span * 0.5, artY, artZ + inwardSign * 0.004, matboardMat, false);
+      addSegBox(localWall, artW * 0.76, artH * 0.74, 0.032, span * 0.5, artY, artZ + inwardSign * 0.007, artworkMat, false);
     }
   }
 

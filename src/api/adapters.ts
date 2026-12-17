@@ -174,7 +174,7 @@ export function fromBackendLayout(
 export function detectionsToRoomGeometry(
   detections: InferDetectionBox[],
   dims: RoomDimensions,
-  movementId = 'scandinavian',
+  movementId = 'scandinavian-modern',
   idPrefix = ''
 ): { openings: RoomOpening[]; detectedItems: DetectedItem[] } {
   const openings: RoomOpening[] = [];
@@ -274,7 +274,7 @@ export function inferResponseToReviewData(res: InferResponse): {
     const { openings, detectedItems } = detectionsToRoomGeometry(
       res.detections,
       dims,
-      res.recommended_movement_id ?? 'scandinavian'
+      res.recommended_movement_id ?? 'scandinavian-modern'
     );
     return {
       dimensions: dims,
@@ -380,7 +380,7 @@ export function buildRoomZoneFromData(params: {
 
 export function extractedRegionsToRoomZones(
   res: InferResponse,
-  fallbackMovementId = 'scandinavian',
+  fallbackMovementId = 'scandinavian-modern',
   fileName?: string
 ): RoomZone[] {
   const regions: ExtractedRoomRegion[] = res.rooms ?? [];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { RoomDimensions, RoomOpening } from '../../types/roomfit';
+import type { DesignMovement, RoomDimensions, RoomOpening } from '../../types/roomfit';
 import type { CeilingHandle } from './Ceiling';
 import type { BuiltFurnitureResult } from './FurnitureModel';
 
@@ -209,6 +209,7 @@ export function applyTimeOfDay(
   hour: number,
   ceiling?: CeilingHandle | null,
   lampLights: BuiltFurnitureResult['lampLights'] = [],
+  movement?: DesignMovement,
 ): LightingPreset {
   const preset = interpolateLightingPreset(hour);
   const cx = dimensions.widthM / 2;
@@ -238,18 +239,25 @@ export function applyTimeOfDay(
   rig.sun.color.set(preset.sunColor);
   rig.sun.intensity = preset.sunIntensity;
 
-  rig.hemi.color.set(preset.hemiSky);
+  const hemiColor = new THREE.Color(preset.hemiSky);
+  if (movement?.aesthetics?.lighting?.ambientTint) {
+    hemiColor.lerp(new THREE.Color(movement.aesthetics.lighting.ambientTint), 0.28);
+  }
+  rig.hemi.color.copy(hemiColor);
   rig.hemi.groundColor.set(preset.hemiGround);
-  rig.hemi.intensity = preset.hemiIntensity;
+  rig.hemi.intensity = preset.hemiIntensity * (movement?.aesthetics?.lighting?.intensity ? 0.85 + movement.aesthetics.lighting.intensity * 0.22 : 1);
 
   scene.background = new THREE.Color(preset.skyHex);
-  scene.environmentIntensity = lerpNum(0.62, 0.22, preset.nightFactor);
+  scene.environmentIntensity = lerpNum(0.55, 0.2, preset.nightFactor);
   renderer.toneMappingExposure = preset.exposure;
 
   // Ramps warm practical room lights on smoothly from afternoon through 10 PM night
   const lampPower = Math.pow(preset.nightFactor, 0.85);
   if (ceiling) {
     ceiling.pendantLight.intensity = 0.25 + lampPower * 2.4;
+    if (movement?.aesthetics?.lighting?.ambientTint) {
+      ceiling.pendantLight.color.set('#FFCF91').lerp(new THREE.Color(movement.aesthetics.lighting.ambientTint), 0.3);
+    }
     ceiling.pendantShadeMat.emissiveIntensity = 0.25 + lampPower * 1.35;
     ceiling.coveMat.emissiveIntensity = 0.15 + lampPower * 1.1;
   }

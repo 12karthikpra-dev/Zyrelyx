@@ -474,7 +474,7 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
     name: '3-Room Residence',
     subtitle: 'Living + Bedroom + Kitchen (Edit separately or assemble house)',
     dimensions: { widthM: 5.4, lengthM: 4.4, heightM: 2.85 },
-    defaultMovementId: 'scandinavian',
+    defaultMovementId: 'scandinavian-modern',
     openings: [
       { id: 'apt-door-1', kind: 'door', wall: 'bottom', offsetM: 0.9, widthM: 0.95 },
       { id: 'apt-win-1', kind: 'window', wall: 'top', offsetM: 1.4, widthM: 2.2 },
@@ -692,7 +692,7 @@ export function createMultiRoomSampleZones(
           { id: 'apt-bed-door', kind: 'door', wall: 'left', offsetM: 1.4, widthM: 0.9 },
           { id: 'apt-bed-win', kind: 'window', wall: 'top', offsetM: 1.3, widthM: 1.8 },
         ],
-        movementId: 'japandi',
+        movementId: 'minimalism',
         items: [
           { id: 'apt-bed-1', catalogId: 'queen-bed', widthM: 1.65, depthM: 2.08, x: 2.2, y: 1.65, rotation: 0, included: true, confidence: 0.96 },
           { id: 'apt-bed-2', catalogId: 'side-table', widthM: 0.5, depthM: 0.44, x: 3.35, y: 0.95, rotation: 0, included: true, confidence: 0.91 },
@@ -714,7 +714,7 @@ export function createMultiRoomSampleZones(
           { id: 'apt-kit-door', kind: 'door', wall: 'top', offsetM: 0.85, widthM: 0.9 },
           { id: 'apt-kit-win', kind: 'window', wall: 'right', offsetM: 1.1, widthM: 1.5 },
         ],
-        movementId: 'modern',
+        movementId: 'modernism',
         items: [
           { id: 'apt-kit-1', catalogId: 'kitchen-island', widthM: 2.55, depthM: 0.95, x: 1.8, y: 1.15, rotation: 0, included: true, confidence: 0.95 },
           { id: 'apt-kit-2', catalogId: 'dining-table', widthM: 1.85, depthM: 0.95, x: 3.15, y: 2.7, rotation: 0, included: true, confidence: 0.94 },

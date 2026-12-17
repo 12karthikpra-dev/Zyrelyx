@@ -225,6 +225,8 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
                   openings={activeRoom?.openings ?? rooms[0]?.openings ?? []}
                   items={activeRoom?.editorItems ?? rooms[0]?.editorItems ?? []}
                   movement={selectedMovement}
+                  wallColorOverride={state.wallColorOverride}
+                  floorFinishOverride={state.floorFinishOverride}
                   mode={houseView}
                   onModeChange={(m) => setHouseView(m)}
                   housePlacements={activeIdea.placements}

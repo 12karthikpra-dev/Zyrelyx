@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DesignMovement, PlacedFurnitureItem, RoomDimensions } from '../../types/roomfit';
+import type { DesignMovement, FloorFinish, PlacedFurnitureItem, RoomDimensions } from '../../types/roomfit';
 import { getFloorPBRMaps, getRugTexture } from './pbrTextures';
 import { WALL_THICKNESS_M } from './Walls';
 
@@ -11,20 +11,24 @@ export function buildFloorAndRugGroup(
   dimensions: RoomDimensions,
   items: PlacedFurnitureItem[],
   movement: DesignMovement,
+  overrides?: {
+    floorFinishOverride?: FloorFinish;
+  },
 ): THREE.Group {
   const { widthM: W, lengthM: L } = dimensions;
   const pal = movement.palette;
+  const floorFinish = overrides?.floorFinishOverride ?? movement.floorFinish;
   const group = new THREE.Group();
   group.name = 'room-floor-and-rug';
 
-  const maps = getFloorPBRMaps(movement.floorFinish, pal.floor, pal.wood, W, L);
+  const maps = getFloorPBRMaps(floorFinish, pal.floor, pal.wood, W, L);
   const floorMat = new THREE.MeshStandardMaterial({
     map: maps.map,
     roughnessMap: maps.roughnessMap,
     bumpMap: maps.bumpMap,
     bumpScale: 0.008,
-    roughness: 0.68,
-    metalness: 0.04,
+    roughness: floorFinish === 'marble' ? 0.42 : 0.76,
+    metalness: 0.02,
   });
 
   const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(W, 0.08, L), floorMat);

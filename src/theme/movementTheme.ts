@@ -1,4 +1,5 @@
-import type { DesignMovement, ThemeIntensity } from '../types/roomfit';
+import { resolveMovementId } from '../data/movements';
+import type { DesignMovement, MovementId, ThemeIntensity } from '../types/roomfit';
 
 export interface MovementPersonality {
   radiusSm: string;
@@ -8,24 +9,27 @@ export interface MovementPersonality {
   lineStyle: 'solid' | 'dashed' | 'double';
 }
 
-const PERSONALITIES: Record<string, MovementPersonality> = {
-  minimalist: { radiusSm: '0px', radiusMd: '2px', radiusLg: '2px', hairline: '2px', lineStyle: 'solid' },
-  scandinavian: { radiusSm: '4px', radiusMd: '8px', radiusLg: '12px', hairline: '2px', lineStyle: 'solid' },
-  japandi: { radiusSm: '3px', radiusMd: '6px', radiusLg: '10px', hairline: '1.5px', lineStyle: 'solid' },
-  modern: { radiusSm: '2px', radiusMd: '2px', radiusLg: '4px', hairline: '2px', lineStyle: 'solid' },
-  contemporary: { radiusSm: '4px', radiusMd: '8px', radiusLg: '14px', hairline: '2px', lineStyle: 'solid' },
-  'mid-century-modern': { radiusSm: '6px', radiusMd: '10px', radiusLg: '14px', hairline: '2px', lineStyle: 'solid' },
-  transitional: { radiusSm: '4px', radiusMd: '6px', radiusLg: '10px', hairline: '2px', lineStyle: 'solid' },
-  industrial: { radiusSm: '0px', radiusMd: '2px', radiusLg: '2px', hairline: '2px', lineStyle: 'solid' },
-  'rustic-farmhouse': { radiusSm: '3px', radiusMd: '6px', radiusLg: '10px', hairline: '2px', lineStyle: 'solid' },
-  mediterranean: { radiusSm: '6px', radiusMd: '10px', radiusLg: '16px', hairline: '2px', lineStyle: 'solid' },
-  bohemian: { radiusSm: '6px', radiusMd: '12px', radiusLg: '16px', hairline: '2px', lineStyle: 'dashed' },
+const PERSONALITIES: Record<MovementId, MovementPersonality> = {
+  renaissance: { radiusSm: '3px', radiusMd: '5px', radiusLg: '9px', hairline: '2px', lineStyle: 'double' },
+  baroque: { radiusSm: '4px', radiusMd: '8px', radiusLg: '12px', hairline: '2px', lineStyle: 'double' },
+  rococo: { radiusSm: '8px', radiusMd: '14px', radiusLg: '18px', hairline: '2px', lineStyle: 'solid' },
+  neoclassicism: { radiusSm: '2px', radiusMd: '4px', radiusLg: '6px', hairline: '2px', lineStyle: 'double' },
+  victorian: { radiusSm: '2px', radiusMd: '4px', radiusLg: '6px', hairline: '2px', lineStyle: 'double' },
+  'arts-and-crafts': { radiusSm: '3px', radiusMd: '6px', radiusLg: '10px', hairline: '2px', lineStyle: 'solid' },
+  'art-nouveau': { radiusSm: '8px', radiusMd: '14px', radiusLg: '18px', hairline: '2px', lineStyle: 'solid' },
   'art-deco': { radiusSm: '0px', radiusMd: '0px', radiusLg: '2px', hairline: '2px', lineStyle: 'double' },
-  traditional: { radiusSm: '3px', radiusMd: '4px', radiusLg: '8px', hairline: '2px', lineStyle: 'double' },
-  eclectic: { radiusSm: '4px', radiusMd: '8px', radiusLg: '12px', hairline: '2px', lineStyle: 'dashed' },
-  cottagecore: { radiusSm: '8px', radiusMd: '12px', radiusLg: '18px', hairline: '2px', lineStyle: 'solid' },
-  'shabby-chic': { radiusSm: '8px', radiusMd: '14px', radiusLg: '18px', hairline: '2px', lineStyle: 'solid' },
-  'dark-academia': { radiusSm: '2px', radiusMd: '4px', radiusLg: '6px', hairline: '2px', lineStyle: 'double' },
+  bauhaus: { radiusSm: '0px', radiusMd: '2px', radiusLg: '2px', hairline: '2px', lineStyle: 'solid' },
+  'de-stijl': { radiusSm: '0px', radiusMd: '0px', radiusLg: '0px', hairline: '2px', lineStyle: 'solid' },
+  modernism: { radiusSm: '2px', radiusMd: '2px', radiusLg: '4px', hairline: '2px', lineStyle: 'solid' },
+  'international-style': { radiusSm: '0px', radiusMd: '2px', radiusLg: '2px', hairline: '2px', lineStyle: 'solid' },
+  'scandinavian-modern': { radiusSm: '4px', radiusMd: '8px', radiusLg: '12px', hairline: '2px', lineStyle: 'solid' },
+  'mid-century-modern': { radiusSm: '6px', radiusMd: '10px', radiusLg: '14px', hairline: '2px', lineStyle: 'solid' },
+  brutalism: { radiusSm: '0px', radiusMd: '1px', radiusLg: '2px', hairline: '2px', lineStyle: 'solid' },
+  'pop-art': { radiusSm: '4px', radiusMd: '10px', radiusLg: '16px', hairline: '2px', lineStyle: 'dashed' },
+  minimalism: { radiusSm: '0px', radiusMd: '2px', radiusLg: '2px', hairline: '1.5px', lineStyle: 'solid' },
+  postmodernism: { radiusSm: '4px', radiusMd: '10px', radiusLg: '16px', hairline: '2px', lineStyle: 'dashed' },
+  'memphis-design': { radiusSm: '2px', radiusMd: '8px', radiusLg: '14px', hairline: '2px', lineStyle: 'dashed' },
+  contemporary: { radiusSm: '4px', radiusMd: '8px', radiusLg: '14px', hairline: '2px', lineStyle: 'solid' },
 };
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -67,7 +71,7 @@ export function pickAccessibleInk(bgHex: string, preferredHex?: string): string 
 }
 
 export function getMovementPersonality(movementId: string): MovementPersonality {
-  return PERSONALITIES[movementId] ?? PERSONALITIES.contemporary;
+  return PERSONALITIES[resolveMovementId(movementId)] ?? PERSONALITIES.contemporary;
 }
 
 export function computeThemeVars(

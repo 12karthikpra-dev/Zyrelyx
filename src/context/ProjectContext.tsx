@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { buildRoomZoneFromData, extractedRegionsToRoomZones } from '../api/adapters';
-import type { ExtractedRoomRegion } from '../api/types';
+import type { ExtractedRoomRegion, RedesignProposal } from '../api/types';
 import {
   getDefaultReferenceFor,
   inferReferenceGroupStrict,
@@ -16,6 +16,7 @@ import type {
   AISuggestion,
   DesignMovement,
   DetectedItem,
+  FloorFinish,
   FurnitureCategory,
   FurnitureCustomColors,
   FurnitureReferenceGroup,
@@ -31,6 +32,8 @@ import type {
   RoomZone,
   ThemeIntensity,
 } from '../types/roomfit';
+import { rethemeItemsToMovement } from '../utils/aestheticMatcher';
+import { applyRedesignPatchToItems, requestHybridRedesignProposal } from '../utils/aiRedesign';
 import { DEFAULT_OVERLAYS, STORAGE_KEY } from '../utils/constants';
 import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import {
@@ -131,6 +134,17 @@ interface ProjectContextValue {
   rotateEditorItem: (id: string, deltaDeg: number) => void;
   toggleLockEditorItem: (id: string) => void;
   setTimeOfDayHours: (hours: number) => void;
+  setWallColorOverride: (hex?: string) => void;
+  setFloorFinishOverride: (finish?: FloorFinish) => void;
+  setRoomFinishMeta: (patch: {
+    wallFinish?: string;
+    ceilingFinish?: string;
+    curtainStyle?: string;
+    artworkStyle?: string;
+    carpetStyle?: string;
+  }) => void;
+  requestRedesignProposal: (instruction?: string) => Promise<RedesignProposal>;
+  applyRedesignProposal: (proposal: RedesignProposal) => void;
   deleteEditorItem: (id: string) => void;
   applyAISuggestion: (suggestionId: string) => void;
   dismissAISuggestion: (suggestionId: string) => void;
@@ -386,6 +400,13 @@ function syncActiveRoomSnapshot(prev: ProjectState, next: ProjectState): Project
             selectedMovementId: next.selectedMovementId,
             editorItems: next.editorItems,
             appliedSuggestions: next.appliedSuggestions,
+            wallFinish: next.wallFinish,
+            ceilingFinish: next.ceilingFinish,
+            curtainStyle: next.curtainStyle,
+            artworkStyle: next.artworkStyle,
+            carpetStyle: next.carpetStyle,
+            wallColorOverride: next.wallColorOverride,
+            floorFinishOverride: next.floorFinishOverride,
           }
         : r
     ),
@@ -505,9 +526,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         state.editorItems,
         state.dimensions,
         state.openings,
-        selectedMovement.metricBias
+        selectedMovement.metricBias,
+        selectedMovement,
+        {
+          wallColorOverride: state.wallColorOverride,
+          floorFinishOverride: state.floorFinishOverride,
+          roomType: activeRoom?.roomType ?? state.roomType,
+        },
       ),
-    [state.editorItems, state.dimensions, state.openings, selectedMovement.metricBias]
+    [
+      state.editorItems,
+      state.dimensions,
+      state.openings,
+      selectedMovement,
+      state.wallColorOverride,
+      state.floorFinishOverride,
+      activeRoom?.roomType,
+      state.roomType,
+    ]
   );
 
   const aiSuggestions = useMemo(
@@ -1139,8 +1175,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     (movementId: string) => {
       const movement = getMovementById(movementId);
       setState((prev) => {
+        pushHistory(prev.editorItems);
         const adaptedLayouts = prev.layouts.map((l) => {
-          const styledItems = solveAutoArrangeLayout(l.items, prev.dimensions, prev.openings, movement, l.id);
+          const themed = rethemeItemsToMovement(l.items, movement, { preserveLocked: true });
+          const styledItems = solveAutoArrangeLayout(themed, prev.dimensions, prev.openings, movement, l.id);
           return {
             ...l,
             items: styledItems,
@@ -1148,12 +1186,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
               styledItems,
               prev.dimensions,
               prev.openings,
-              movement.metricBias
+              movement.metricBias,
+              movement,
             ),
           };
         });
+        const themedEditor = rethemeItemsToMovement(prev.editorItems, movement, { preserveLocked: true });
         const adaptedEditor = solveAutoArrangeLayout(
-          prev.editorItems,
+          themedEditor,
           prev.dimensions,
           prev.openings,
           movement,
@@ -1164,12 +1204,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           selectedMovementId: movement.id,
           layouts: adaptedLayouts,
           editorItems: adaptedEditor,
+          wallColorOverride: undefined,
+          floorFinishOverride: undefined,
+          wallFinish: movement.wallFinish,
+          ceilingFinish: movement.ceilingFinish,
+          curtainStyle: movement.curtainStyle,
+          artworkStyle: movement.artworkStyle,
+          carpetStyle: movement.aesthetics?.carpetStyle,
           savedAt: new Date().toISOString(),
         };
       });
-      showToast(`Applied ${movement.name} (${movement.family})`);
+      showToast(`Applied ${movement.name} (${movement.family}) — walls, floor & finishes updated`);
     },
-    [showToast]
+    [pushHistory, showToast]
   );
 
   const applyDesignRequirement = useCallback(
@@ -1434,6 +1481,89 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const setWallColorOverride = useCallback((hex?: string) => {
+    setState((prev) => ({
+      ...prev,
+      wallColorOverride: hex || undefined,
+      savedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const setFloorFinishOverride = useCallback((finish?: FloorFinish) => {
+    setState((prev) => ({
+      ...prev,
+      floorFinishOverride: finish || undefined,
+      savedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const setRoomFinishMeta = useCallback(
+    (patch: {
+      wallFinish?: string;
+      ceilingFinish?: string;
+      curtainStyle?: string;
+      artworkStyle?: string;
+      carpetStyle?: string;
+    }) => {
+      setState((prev) => ({
+        ...prev,
+        ...patch,
+        savedAt: new Date().toISOString(),
+      }));
+    },
+    [],
+  );
+
+  const requestRedesignProposal = useCallback(
+    (instruction?: string) =>
+      requestHybridRedesignProposal({
+        items: state.editorItems,
+        dimensions: state.dimensions,
+        openings: state.openings,
+        movement: selectedMovement,
+        roomType: activeRoom?.roomType ?? state.roomType,
+        wallColorOverride: state.wallColorOverride,
+        floorFinishOverride: state.floorFinishOverride,
+        instruction,
+      }),
+    [
+      activeRoom?.roomType,
+      selectedMovement,
+      state.dimensions,
+      state.editorItems,
+      state.floorFinishOverride,
+      state.openings,
+      state.roomType,
+      state.wallColorOverride,
+    ],
+  );
+
+  const applyRedesignProposal = useCallback(
+    (proposal: RedesignProposal) => {
+      const p = proposal.patch;
+      setState((prev) => {
+        pushHistory(prev.editorItems);
+        const targetMove = p.movementId ? getMovementById(p.movementId) : getMovementById(prev.selectedMovementId);
+        const nextItems = applyRedesignPatchToItems(prev.editorItems, p, prev.dimensions);
+        return {
+          ...prev,
+          selectedMovementId: targetMove.id,
+          editorItems: nextItems,
+          wallColorOverride: p.wallColor ?? prev.wallColorOverride,
+          floorFinishOverride: (p.floorFinish as FloorFinish | undefined) ?? prev.floorFinishOverride,
+          wallFinish: p.wallFinish ?? targetMove.wallFinish ?? prev.wallFinish,
+          ceilingFinish: p.ceilingFinish ?? targetMove.ceilingFinish ?? prev.ceilingFinish,
+          curtainStyle: p.curtainStyle ?? targetMove.curtainStyle ?? prev.curtainStyle,
+          artworkStyle: p.artworkStyle ?? targetMove.artworkStyle ?? prev.artworkStyle,
+          timeOfDayHours: p.lightingHours ?? prev.timeOfDayHours,
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast(`Applied ${proposal.title}`);
+    },
+    [pushHistory, showToast],
+  );
+
   const deleteEditorItem = useCallback(
     (id: string) => {
       setState((prev) => {
@@ -1641,6 +1771,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     rotateEditorItem,
     toggleLockEditorItem,
     setTimeOfDayHours,
+    setWallColorOverride,
+    setFloorFinishOverride,
+    setRoomFinishMeta,
+    requestRedesignProposal,
+    applyRedesignProposal,
     deleteEditorItem,
     applyAISuggestion,
     dismissAISuggestion,

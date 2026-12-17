@@ -350,3 +350,27 @@ export function getFabricTexture(baseHex: string): THREE.CanvasTexture {
   simpleTexCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Feathered radial ambient-occlusion contact shadow texture for grounding furniture on floors.
+ */
+export function getContactShadowTexture(): THREE.CanvasTexture {
+  const key = 'contact-ao-shadow-v1';
+  const cached = simpleTexCache.get(key);
+  if (cached) return cached;
+
+  const size = 128;
+  const [c, ctx] = makeCanvas(size);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.48);
+  grad.addColorStop(0, 'rgba(18, 22, 20, 0.42)');
+  grad.addColorStop(0.55, 'rgba(18, 22, 20, 0.16)');
+  grad.addColorStop(1, 'rgba(18, 22, 20, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  simpleTexCache.set(key, tex);
+  return tex;
+}

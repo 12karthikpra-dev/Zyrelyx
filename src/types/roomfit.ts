@@ -28,6 +28,9 @@ export type FurnitureReferenceGroup =
   | 'Wardrobe'
   | 'Kitchen';
 
+export type BedFurnitureSubGroup = 'Bed' | 'Nightstand';
+export type FurniturePickerGroup = FurnitureReferenceGroup | BedFurnitureSubGroup | 'All';
+
 export type FurnitureShape =
   | 'sofa'
   | 'chair'
@@ -51,9 +54,54 @@ export interface FurnitureCustomColors {
   wood: string;
 }
 
+export type MaterialFamily =
+  | 'wood-light'
+  | 'wood-medium'
+  | 'wood-dark'
+  | 'wood-painted'
+  | 'linen-weave'
+  | 'boucle'
+  | 'velvet'
+  | 'leather'
+  | 'cane-rattan'
+  | 'marble-stone'
+  | 'concrete'
+  | 'metal-brass'
+  | 'metal-black'
+  | 'metal-chrome'
+  | 'lacquer'
+  | 'glass'
+  | 'terracotta-clay'
+  | 'foliage';
+
+export type FinishSlot =
+  | 'upholstery'
+  | 'timber'
+  | 'metal'
+  | 'stone'
+  | 'lacquer'
+  | 'woven-cane'
+  | 'glass'
+  | 'ceramic';
+
+export interface FinishSlotBinding {
+  slotName: string;
+  material: MaterialFamily;
+  rethemable: boolean;
+  compatibleMaterials?: MaterialFamily[];
+}
+
+export interface FurnitureFinishSlots {
+  primary: FinishSlotBinding;
+  secondary?: FinishSlotBinding;
+  wood?: FinishSlotBinding;
+  accent?: FinishSlotBinding;
+}
+
 export interface FurnitureReferenceOption {
   id: string;
   group: FurnitureReferenceGroup;
+  subGroup?: BedFurnitureSubGroup;
   catalogId: string;
   category: FurnitureCategory;
   name: string;
@@ -68,6 +116,8 @@ export interface FurnitureReferenceOption {
   styleIds: string[];
   materialNote: string;
   modelUrl?: string;
+  finishSlots?: FurnitureFinishSlots;
+  compatibleMaterials?: MaterialFamily[];
 }
 
 export interface FurnitureCatalogItem {
@@ -84,6 +134,8 @@ export interface FurnitureCatalogItem {
   referenceImageUrl?: string;
   variantTag?: string;
   modelUrl?: string;
+  finishSlots?: FurnitureFinishSlots;
+  compatibleMaterials?: MaterialFamily[];
 }
 
 export interface DetectedItem {
@@ -106,6 +158,9 @@ export interface DetectedItem {
   variantTag?: string;
   customColors?: FurnitureCustomColors;
   modelUrl?: string;
+  finishSlot?: string;
+  finishSlots?: FurnitureFinishSlots;
+  roomType?: RoomType;
 }
 
 export interface PlacedFurnitureItem {
@@ -128,6 +183,83 @@ export interface PlacedFurnitureItem {
   variantTag?: string;
   customColors?: FurnitureCustomColors;
   modelUrl?: string;
+  finishSlot?: string;
+  finishSlots?: FurnitureFinishSlots;
+  elevationM?: number;
+  roomType?: RoomType;
+}
+
+export type GeometryViolationCode =
+  | 'OUT_OF_BOUNDS'
+  | 'WALL_INTERSECTION'
+  | 'SOLID_OVERLAP'
+  | 'FLOATING_ITEM'
+  | 'DOOR_SWING_BLOCKED'
+  | 'WINDOW_OBSTRUCTED'
+  | 'CIRCULATION_BLOCKED'
+  | 'WARDROBE_SWING_BLOCKED'
+  | 'LOCKED_ITEM_MODIFIED'
+  | 'ROOM_RULE_VIOLATION';
+
+export interface GeometryViolation {
+  code: GeometryViolationCode;
+  itemIds: string[];
+  message: string;
+  severity?: 'blocking' | 'warning';
+}
+
+export interface BlockingConstraint {
+  code: GeometryViolationCode | 'ROOM_TOO_SMALL' | 'INSUFFICIENT_CLEARANCE';
+  itemIds: string[];
+  message: string;
+  requiredM?: number;
+  availableM?: number;
+}
+
+export type ScoreCriterion =
+  | 'placement'
+  | 'ergonomics'
+  | 'colorHarmony'
+  | 'movementAccuracy'
+  | 'spaceUtilization'
+  | 'naturalLighting'
+  | 'materialCompatibility'
+  | 'visualBalance';
+
+export const DEFAULT_SCORE_WEIGHTS: Record<ScoreCriterion, number> = {
+  placement: 0.20,
+  ergonomics: 0.15,
+  colorHarmony: 0.15,
+  movementAccuracy: 0.15,
+  spaceUtilization: 0.10,
+  naturalLighting: 0.10,
+  materialCompatibility: 0.10,
+  visualBalance: 0.05,
+};
+
+export const EXPLAINABLE_SCORE_WEIGHTS = DEFAULT_SCORE_WEIGHTS;
+
+export interface ScoreCriterionDetail {
+  score: number;
+  weight: number;
+  weighted: number;
+  kind: 'geometric' | 'estimated';
+  summary: string;
+}
+
+export interface ScoreSwapDiff {
+  areaDeltaM2: number;
+  previousAreaM2: number;
+  nextAreaM2: number;
+  scoreDelta: number;
+  summary: string;
+}
+
+export interface ExplainableScore {
+  total: number;
+  breakdown: Record<ScoreCriterion, ScoreCriterionDetail>;
+  explanations: string[];
+  swapDiff?: ScoreSwapDiff;
 }
 
 export interface LayoutMetrics {
@@ -136,6 +268,7 @@ export interface LayoutMetrics {
   space: number;
   total: number;
   badge: 'Optimal' | 'Balanced' | 'Needs space';
+  explainable?: ExplainableScore;
 }
 
 export interface LayoutOption {
@@ -145,6 +278,9 @@ export interface LayoutOption {
   description: string;
   items: PlacedFurnitureItem[];
   metrics: LayoutMetrics;
+  explainable?: ExplainableScore;
+  violations?: GeometryViolation[];
+  valid?: boolean;
 }
 
 export interface AISuggestion {
@@ -158,6 +294,50 @@ export interface AISuggestion {
   impactLabel: string;
   category: 'movement' | 'light' | 'space';
 }
+
+export const CANONICAL_MOVEMENT_IDS = [
+  'renaissance',
+  'baroque',
+  'rococo',
+  'neoclassicism',
+  'victorian',
+  'arts-and-crafts',
+  'art-nouveau',
+  'art-deco',
+  'bauhaus',
+  'de-stijl',
+  'modernism',
+  'international-style',
+  'scandinavian-modern',
+  'mid-century-modern',
+  'brutalism',
+  'pop-art',
+  'minimalism',
+  'postmodernism',
+  'memphis-design',
+  'contemporary',
+] as const;
+
+export type MovementId = (typeof CANONICAL_MOVEMENT_IDS)[number];
+
+export type LegacyMovementId =
+  | 'minimalist'
+  | 'scandinavian'
+  | 'japandi'
+  | 'modern'
+  | 'industrial'
+  | 'bohemian'
+  | 'traditional'
+  | 'eclectic'
+  | 'transitional'
+  | 'rustic-farmhouse'
+  | 'mediterranean'
+  | 'cottagecore'
+  | 'shabby-chic'
+  | 'dark-academia'
+  | 'coastal';
+
+export type AnyMovementId = MovementId | LegacyMovementId;
 
 export type FloorFinish =
   | 'oak-planks'
@@ -192,12 +372,19 @@ export type RugPattern =
   | 'floral-quilt'
   | 'boho-layered';
 
+export type StyleFamilyId =
+  | 'classical-ornate'
+  | 'craft-organic'
+  | 'modernist-functional'
+  | 'mid-century-minimal'
+  | 'expressive-contemporary';
+
 export type StyleFamily =
-  | 'Clean & Calm'
-  | 'Sleek & Modern'
-  | 'Warm, Earthy & Raw'
-  | 'Expressive & Bold'
-  | 'Cozy, Rural & Nostalgic';
+  | 'Classical & Ornate'
+  | 'Craft & Organic'
+  | 'Modernist & Functional'
+  | 'Mid-Century & Minimal'
+  | 'Expressive & Contemporary';
 
 export interface StyleSpatialProfile {
   targetCoverage: number;
@@ -227,8 +414,44 @@ export interface MovementPalette {
   rugAccent: string;
 }
 
+export interface MovementLightingConfig {
+  kelvin: number;
+  intensity: number;
+  ambientTint: string;
+  fixtureCues: string[];
+}
+
+export interface MovementSixtyThirtyTen {
+  dominant60: string;
+  secondary30: string;
+  accent10: string;
+  undertone: 'warm' | 'cool' | 'neutral';
+}
+
+export interface MovementAestheticSpec {
+  wallFinish: string;
+  wallTexture: string;
+  ceilingFinish: string;
+  flooringMaterial: string;
+  upholsteryMaterial: string;
+  curtainStyle: string;
+  carpetStyle: string;
+  artworkStyle: string;
+  decorativeElements: string[];
+  indoorPlants: string[];
+  textureCombinations: string[];
+  architecturalCharacteristics: string[];
+  materialLibrary: string[];
+  furnitureRecommendations: string[];
+  placementPreferences: string[];
+  lighting: MovementLightingConfig;
+  colorRule: MovementSixtyThirtyTen;
+}
+
 export interface DesignMovement {
-  id: string;
+  id: MovementId;
+  familyId?: StyleFamilyId;
+  backdropUrl?: string;
   name: string;
   family: StyleFamily;
   period: string;
@@ -245,6 +468,11 @@ export interface DesignMovement {
     space?: number;
   };
   palette: MovementPalette;
+  aesthetics?: MovementAestheticSpec;
+  wallFinish?: string;
+  ceilingFinish?: string;
+  curtainStyle?: string;
+  artworkStyle?: string;
 }
 
 export interface OverlaySettings {
@@ -280,6 +508,14 @@ export interface RoomZone {
   editorItems: PlacedFurnitureItem[];
   appliedSuggestions: string[];
   dynamicsNote?: string;
+  wallFinish?: string;
+  ceilingFinish?: string;
+  curtainStyle?: string;
+  artworkStyle?: string;
+  carpetStyle?: string;
+  wallColorOverride?: string;
+  floorFinishOverride?: FloorFinish;
+  polygon?: Array<{ x: number; y: number }>;
 }
 
 export interface ProjectState {
@@ -302,6 +538,15 @@ export interface ProjectState {
   themeIntensity?: ThemeIntensity;
   overlays?: OverlaySettings;
   timeOfDayHours?: number;
+  roomType?: RoomType;
+  wallFinish?: string;
+  ceilingFinish?: string;
+  curtainStyle?: string;
+  artworkStyle?: string;
+  carpetStyle?: string;
+  wallColorOverride?: string;
+  floorFinishOverride?: FloorFinish;
+  polygon?: Array<{ x: number; y: number }>;
 }
 
 export interface SamplePreset {

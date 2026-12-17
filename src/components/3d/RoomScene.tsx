@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type {
   DesignMovement,
+  FloorFinish,
   OverlaySettings,
   PlacedFurnitureItem,
   RoomDimensions,
@@ -22,7 +23,12 @@ export interface RoomSceneProps {
   dimensions: RoomDimensions;
   openings: RoomOpening[];
   items: PlacedFurnitureItem[];
+  beforeItems?: PlacedFurnitureItem[];
   movement: DesignMovement;
+  wallColorOverride?: string;
+  floorFinishOverride?: FloorFinish;
+  onChangeWallColor?: (hex?: string) => void;
+  onChangeFloorFinish?: (finish?: FloorFinish) => void;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
   onChangeItems?: (items: PlacedFurnitureItem[], commit?: boolean) => void;
@@ -43,7 +49,12 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   dimensions,
   openings,
   items,
+  beforeItems,
   movement,
+  wallColorOverride,
+  floorFinishOverride,
+  onChangeWallColor,
+  onChangeFloorFinish,
   selectedId = null,
   onSelect,
   onChangeItems,
@@ -59,12 +70,18 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onRenderSnapshotReady,
   className = '',
 }) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [localHour, setLocalHour] = useState<number>(timeOfDayHours);
   const [roofReveal, setRoofReveal] = useState<number>(0.92);
   const [cutawayEnabled, setCutawayEnabled] = useState<boolean>(true);
   const [floorLevel, setFloorLevel] = useState<'ground' | 'all'>('ground');
+  const [showBefore, setShowBefore] = useState<boolean>(false);
+  const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const displayedItems = showBefore && beforeItems && beforeItems.length > 0 ? beforeItems : items;
 
   useEffect(() => {
     setLocalHour(timeOfDayHours);
@@ -272,6 +289,16 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       const maxY = Math.max(minY, dimensions.lengthM - box.effD / 2 - 0.08);
       const cx = Number(Math.max(minX, Math.min(maxX, hitPoint.x + drag.offsetX)).toFixed(2));
       const cy = Number(Math.max(minY, Math.min(maxY, hitPoint.z + drag.offsetZ)).toFixed(2));
+      const movedBox = getBoundingBox({ ...targetItem, x: cx, y: cy });
+      const collides = drag.workingItems.some((o) => {
+        if (o.id === drag.itemId) return false;
+        const ob = getBoundingBox(o);
+        return (
+          Math.min(movedBox.maxX, ob.maxX) - Math.max(movedBox.minX, ob.minX) > 0.03 &&
+          Math.min(movedBox.maxY, ob.maxY) - Math.max(movedBox.minY, ob.minY) > 0.03
+        );
+      });
+      if (collides) return;
       const next = drag.workingItems.map((it) =>
         it.id === drag.itemId ? { ...it, x: cx, y: cy } : it,
       );
@@ -416,11 +443,15 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         const rmMove = getMovementById(p.room.selectedMovementId || movement.id);
         const rmItems = p.room.id === activeRoomId ? items : p.room.editorItems;
 
-        const floorGrp = buildFloorAndRugGroup(rmDims, rmItems, rmMove);
+        const floorGrp = buildFloorAndRugGroup(rmDims, rmItems, rmMove, {
+          floorFinishOverride: p.room.id === activeRoomId ? floorFinishOverride : p.room.floorFinishOverride,
+        });
         floorGrp.traverse((n) => {
           n.userData = { ...n.userData, houseRoomId: p.room.id };
         });
-        const wallH = buildWallsGroup(rmDims, p.room.openings, rmMove);
+        const wallH = buildWallsGroup(rmDims, p.room.openings, rmMove, {
+          wallColorOverride: p.room.id === activeRoomId ? wallColorOverride : p.room.wallColorOverride,
+        });
         const ceilH = buildCeilingGroup(rmDims, rmMove);
         wallsList.push(wallH);
         ceilingsList.push(ceilH);
@@ -443,8 +474,8 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         shell.add(rmGroup);
       }
     } else {
-      const floorGrp = buildFloorAndRugGroup(dimensions, items, movement);
-      const wallH = buildWallsGroup(dimensions, openings, movement);
+      const floorGrp = buildFloorAndRugGroup(dimensions, displayedItems, movement, { floorFinishOverride });
+      const wallH = buildWallsGroup(dimensions, openings, movement, { wallColorOverride });
       const ceilH = buildCeilingGroup(dimensions, movement);
       wallsList.push(wallH);
       ceilingsList.push(ceilH);
@@ -468,7 +499,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     wallHandlesRef.current = wallsList;
     ceilingHandlesRef.current = ceilingsList;
     scene.add(shell);
-  }, [activeRoomId, dimensions, floorLevel, housePlacements, isHouseMode, items, movement, openings]);
+  }, [activeRoomId, dimensions, displayedItems, floorFinishOverride, floorLevel, housePlacements, isHouseMode, movement, openings, wallColorOverride]);
 
   // Rebuild furniture layer whenever items / selection / movement / hour changes
   useEffect(() => {
@@ -482,7 +513,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         const roomLayer = new THREE.Group();
         roomLayer.position.set(p.x, 0, p.y);
         const rmMove = getMovementById(p.room.selectedMovementId || movement.id);
-        const rmItems = p.room.id === activeRoomId ? items : p.room.editorItems;
+        const rmItems = p.room.id === activeRoomId ? displayedItems : p.room.editorItems;
         for (const it of rmItems) {
           const built = buildFurnitureGroup(it, rmMove, {
             selected: p.room.id === activeRoomId && it.id === selectedId,
@@ -495,7 +526,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         fg.add(roomLayer);
       }
     } else {
-      for (const it of items) {
+      for (const it of displayedItems) {
         const built = buildFurnitureGroup(it, movement, {
           selected: it.id === selectedId,
           nightFactor: lightingPreset.nightFactor,
@@ -505,7 +536,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       }
     }
     lampLightsRef.current = collectedLamps;
-  }, [activeRoomId, housePlacements, isHouseMode, items, lightingPreset.nightFactor, movement, selectedId]);
+  }, [activeRoomId, displayedItems, housePlacements, isHouseMode, lightingPreset.nightFactor, movement, selectedId]);
 
   // Rebuild 3D ergonomic overlays (walkway corridor path + door swing arcs)
   useEffect(() => {
@@ -578,8 +609,9 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       effectiveHour,
       ceilingHandlesRef.current[0] ?? null,
       lampLightsRef.current,
+      movement,
     );
-  }, [effectiveDims, effectiveHour, openings, items]);
+  }, [effectiveDims, effectiveHour, openings, items, movement]);
 
   // Sync walkthrough entry pose when switching into walkthrough mode
   useEffect(() => {
@@ -610,6 +642,16 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     walkthroughRef.current.keys[key] = down;
   };
 
+  const toggleFullscreen = () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => null);
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => null);
+    }
+  };
+
   if (webglError) {
     return (
       <div className={`w-full h-full flex items-center justify-center p-6 bg-rf-cream font-mono text-xs text-rf-ink ${className}`}>
@@ -620,6 +662,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
 
   return (
     <div
+      ref={wrapperRef}
       data-testid="room-scene-3d"
       className={`relative w-full h-full overflow-hidden rounded-[6px] select-none ${className}`}
     >
@@ -669,9 +712,10 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           <button
             type="button"
             onClick={() => triggerPreset('overview')}
+            title="Reset 3D overview camera"
             className="px-2 py-1 rounded border border-rf-ink/45 bg-rf-cream hover:bg-rf-sun font-mono text-[9.5px] font-bold text-rf-ink cursor-pointer"
           >
-            Overview
+            Reset Camera
           </button>
           <button
             type="button"
@@ -698,7 +742,110 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           >
             {mode === 'walkthrough' ? 'Exit Walk' : 'Walkthrough'}
           </button>
+          {beforeItems && beforeItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowBefore((b) => !b)}
+              className={`px-2 py-1 rounded border border-rf-ink font-mono text-[9.5px] font-bold cursor-pointer ${
+                showBefore ? 'bg-rf-sun text-rf-ink' : 'bg-rf-white text-rf-ink'
+              }`}
+              title="Compare before vs after at identical camera angle"
+            >
+              {showBefore ? 'Viewing: Before' : 'Before / After'}
+            </button>
+          )}
+          {(onChangeWallColor || onChangeFloorFinish) && (
+            <button
+              type="button"
+              onClick={() => setMaterialsOpen((v) => !v)}
+              className={`px-2 py-1 rounded border border-rf-ink font-mono text-[9.5px] font-bold cursor-pointer ${
+                materialsOpen ? 'bg-rf-sun text-rf-ink' : 'bg-rf-cream text-rf-ink'
+              }`}
+              title="Customize wall colour & floor material live"
+            >
+              Finishes
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title="Toggle full-screen 3D visualization"
+            className="px-2 py-1 rounded border border-rf-ink/45 bg-rf-cream hover:bg-rf-sun font-mono text-[9.5px] font-bold text-rf-ink cursor-pointer"
+          >
+            {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+          </button>
         </div>
+
+        {materialsOpen && (onChangeWallColor || onChangeFloorFinish) && (
+          <div className="rf-app-card px-2.5 py-2 flex flex-col gap-1.5 bg-rf-white/95 font-mono text-[9.5px] text-rf-ink max-w-[285px]">
+            {onChangeWallColor && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold">Wall Paint</span>
+                <div className="flex items-center gap-1">
+                  {[
+                    movement.palette.wall,
+                    movement.palette.surface,
+                    '#EFECE6',
+                    '#E5DDD0',
+                    '#1F3D37',
+                    '#2E3540',
+                  ].map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Set wall paint ${hex}`}
+                      onClick={() => onChangeWallColor(hex)}
+                      style={{ backgroundColor: hex }}
+                      className={`w-4 h-4 rounded-full border cursor-pointer ${
+                        wallColorOverride === hex ? 'border-rf-ink scale-110 ring-1 ring-rf-ink' : 'border-rf-ink/40'
+                      }`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    aria-label="Custom wall colour picker"
+                    value={wallColorOverride || movement.palette.wall}
+                    onChange={(e) => onChangeWallColor(e.target.value)}
+                    className="w-5 h-4 p-0 border border-rf-ink/40 rounded cursor-pointer"
+                  />
+                </div>
+              </div>
+            )}
+            {onChangeFloorFinish && (
+              <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                <span className="font-bold">Floor</span>
+                <div className="flex flex-wrap gap-1">
+                  {(['oak-planks', 'parquet', 'marble', 'terracotta', 'concrete'] as FloorFinish[]).map((fl) => (
+                    <button
+                      key={fl}
+                      type="button"
+                      onClick={() => onChangeFloorFinish(fl)}
+                      className={`px-1.5 py-0.5 rounded border text-[9px] cursor-pointer ${
+                        (floorFinishOverride ?? movement.floorFinish) === fl
+                          ? 'bg-rf-ink text-white border-rf-ink'
+                          : 'bg-rf-cream text-rf-ink border-rf-ink/35'
+                      }`}
+                    >
+                      {fl.replace('-planks', '')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(wallColorOverride || floorFinishOverride) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeWallColor?.(undefined);
+                  onChangeFloorFinish?.(undefined);
+                }}
+                className="self-end text-[9px] underline text-rf-forest cursor-pointer"
+              >
+                Reset to {movement.name}
+              </button>
+            )}
+          </div>
+        )}
 
         {mode !== 'walkthrough' && (
           <div className="rf-app-card px-2.5 py-1.5 flex items-center gap-2 bg-rf-white/95 font-mono text-[9.5px] font-semibold text-rf-ink">

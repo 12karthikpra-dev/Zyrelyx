@@ -1,11 +1,21 @@
-import type {
-  AISuggestion,
-  DesignMovement,
-  LayoutMetrics,
-  PlacedFurnitureItem,
-  RoomDimensions,
-  RoomOpening,
+import {
+  DEFAULT_SCORE_WEIGHTS,
+  type AISuggestion,
+  type BlockingConstraint,
+  type DesignMovement,
+  type ExplainableScore,
+  type FloorFinish,
+  type GeometryViolation,
+  type LayoutMetrics,
+  type PlacedFurnitureItem,
+  type RoomDimensions,
+  type RoomOpening,
+  type RoomType,
+  type ScoreCriterion,
+  type ScoreCriterionDetail,
+  type ScoreSwapDiff,
 } from '../types/roomfit';
+import { evaluateRoomAesthetics } from './aestheticMatcher';
 import { adaptItemsToStyleGrammar, generateStyleSpecificSuggestion } from './styleIntelligence';
 import {
   DOOR_CLEARANCE_M,
@@ -66,8 +76,549 @@ export function getOpeningCenter(
   }
 }
 
-function clampScore(v: number): number {
-  return Math.max(45, Math.min(99, Math.round(v)));
+function clampScore(v: number, min = 25): number {
+  return Math.max(min, Math.min(99, Math.round(v)));
+}
+
+function pointInPolygon(px: number, py: number, poly: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export interface GeometryValidationResult {
+  valid: boolean;
+  violations: GeometryViolation[];
+  blockingConstraints: BlockingConstraint[];
+}
+
+function forwardVector(rotationDeg: number): { fx: number; fy: number } {
+  const rad = (rotationDeg * Math.PI) / 180;
+  return { fx: -Math.sin(rad), fy: Math.cos(rad) };
+}
+
+function isSupportingSurface(it: PlacedFurnitureItem): boolean {
+  return (
+    it.shape === 'table' ||
+    it.shape === 'coffee-table' ||
+    it.shape === 'dining-table' ||
+    it.shape === 'desk' ||
+    it.shape === 'vanity' ||
+    it.shape === 'nightstand' ||
+    it.shape === 'kitchen' ||
+    it.shape === 'shelf'
+  );
+}
+
+/**
+ * Validates spatial geometry strictly against room bounds, irregular polygons,
+ * solid overlaps, floating elevations, door & wardrobe swing clearances, window blocking,
+ * walkable circulation, and locked item immutability.
+ */
+export function validateLayoutGeometry(
+  items: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  options: {
+    polygon?: Array<{ x: number; y: number }>;
+    lockedReferenceItems?: PlacedFurnitureItem[];
+    roomType?: RoomType;
+  } = {},
+): GeometryValidationResult {
+  const violations: GeometryViolation[] = [];
+  const blockingConstraints: BlockingConstraint[] = [];
+  const boxes = items.map((item) => ({ item, box: getBoundingBox(item) }));
+  const W = dimensions.widthM;
+  const L = dimensions.lengthM;
+
+  // 1. Bounds & wall intersections & irregular polygon check
+  for (const { item, box } of boxes) {
+    if (box.minX < -0.005 || box.minY < -0.005 || box.maxX > W + 0.005 || box.maxY > L + 0.005) {
+      violations.push({
+        code: 'OUT_OF_BOUNDS',
+        itemIds: [item.id],
+        message: `${item.name} extends outside the ${W.toFixed(1)}×${L.toFixed(1)}m room boundary.`,
+        severity: 'blocking',
+      });
+      blockingConstraints.push({
+        code: 'OUT_OF_BOUNDS',
+        itemIds: [item.id],
+        message: `${item.name} (${item.widthM.toFixed(2)}×${item.depthM.toFixed(2)}m) does not fit inside room boundaries.`,
+      });
+      continue;
+    }
+
+    if (options.polygon && options.polygon.length >= 3) {
+      const testPts = [
+        { x: item.x, y: item.y },
+        { x: box.minX + 0.02, y: box.minY + 0.02 },
+        { x: box.maxX - 0.02, y: box.minY + 0.02 },
+        { x: box.minX + 0.02, y: box.maxY - 0.02 },
+        { x: box.maxX - 0.02, y: box.maxY - 0.02 },
+      ];
+      if (testPts.some((pt) => !pointInPolygon(pt.x, pt.y, options.polygon!))) {
+        violations.push({
+          code: 'WALL_INTERSECTION',
+          itemIds: [item.id],
+          message: `${item.name} clips across an irregular room wall corner.`,
+          severity: 'blocking',
+        });
+      }
+    }
+
+    // Check elevation / floating objects without supporting surface underneath
+    const elev = item.elevationM ?? 0;
+    if (elev > 0.02) {
+      const hasSupport = boxes.some(({ item: other, box: oBox }) => {
+        if (other.id === item.id || !isSupportingSurface(other)) return false;
+        return item.x >= oBox.minX && item.x <= oBox.maxX && item.y >= oBox.minY && item.y <= oBox.maxY;
+      });
+      if (!hasSupport) {
+        violations.push({
+          code: 'FLOATING_ITEM',
+          itemIds: [item.id],
+          message: `${item.name} is floating ${elev.toFixed(2)}m above the floor without a supporting surface.`,
+          severity: 'blocking',
+        });
+      }
+    }
+  }
+
+  // 2. Solid overlaps (reject overlaps > 1.5cm unless one sits elevated atop a supporting surface)
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlapX = Math.min(a.box.maxX, b.box.maxX) - Math.max(a.box.minX, b.box.minX);
+      const overlapY = Math.min(a.box.maxY, b.box.maxY) - Math.max(a.box.minY, b.box.minY);
+      if (overlapX > 0.02 && overlapY > 0.02) {
+        const oneElevatedOnOther =
+          ((a.item.elevationM ?? 0) > 0.25 && isSupportingSurface(b.item)) ||
+          ((b.item.elevationM ?? 0) > 0.25 && isSupportingSurface(a.item));
+        if (!oneElevatedOnOther) {
+          violations.push({
+            code: 'SOLID_OVERLAP',
+            itemIds: [a.item.id, b.item.id],
+            message: `${a.item.name} overlaps ${b.item.name} by ${Math.min(overlapX, overlapY).toFixed(2)}m.`,
+            severity: 'blocking',
+          });
+          blockingConstraints.push({
+            code: 'SOLID_OVERLAP',
+            itemIds: [a.item.id, b.item.id],
+            message: `${a.item.name} and ${b.item.name} collide (${overlapX.toFixed(2)}×${overlapY.toFixed(2)}m).`,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Door swing clearances
+  const doors = openings.filter((o) => o.kind === 'door');
+  for (const door of doors) {
+    const dc = getOpeningCenter(door, dimensions);
+    const clearRadius = Math.max(DOOR_SWING_RADIUS_M, Math.min(1.05, door.widthM));
+    for (const { item, box } of boxes) {
+      const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
+      const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
+      const dist = Math.hypot(dc.x - nx, dc.y - ny);
+      if (dist < clearRadius) {
+        violations.push({
+          code: 'DOOR_SWING_BLOCKED',
+          itemIds: [item.id],
+          message: `${item.name} blocks the ${clearRadius.toFixed(2)}m entry door swing zone.`,
+          severity: 'blocking',
+        });
+        blockingConstraints.push({
+          code: 'DOOR_SWING_BLOCKED',
+          itemIds: [item.id],
+          requiredM: clearRadius,
+          availableM: Number(dist.toFixed(2)),
+          message: `Door swing needs ${clearRadius.toFixed(2)}m clearance (${dist.toFixed(2)}m available next to ${item.name}).`,
+        });
+      }
+    }
+  }
+
+  // 4. Wardrobe door swing clearance (0.55m front zone)
+  for (const { item } of boxes) {
+    if (item.shape === 'wardrobe' || /wardrobe|closet|armoire/i.test(item.name)) {
+      const { fx, fy } = forwardVector(item.rotation);
+      const swingReach = 0.55;
+      const probeX = item.x + fx * (item.depthM / 2 + swingReach * 0.5);
+      const probeY = item.y + fy * (item.depthM / 2 + swingReach * 0.5);
+      if (probeX < 0.1 || probeY < 0.1 || probeX > W - 0.1 || probeY > L - 0.1) {
+        violations.push({
+          code: 'WARDROBE_SWING_BLOCKED',
+          itemIds: [item.id],
+          message: `${item.name} faces directly into a wall, leaving no space to open its doors.`,
+          severity: 'blocking',
+        });
+      } else {
+        const hitItem = boxes.find(({ item: other, box: oBox }) => {
+          if (other.id === item.id) return false;
+          return probeX > oBox.minX - 0.05 && probeX < oBox.maxX + 0.05 && probeY > oBox.minY - 0.05 && probeY < oBox.maxY + 0.05;
+        });
+        if (hitItem) {
+          violations.push({
+            code: 'WARDROBE_SWING_BLOCKED',
+            itemIds: [item.id, hitItem.item.id],
+            message: `${hitItem.item.name} blocks ${item.name}'s ${swingReach.toFixed(2)}m door opening clearance.`,
+            severity: 'blocking',
+          });
+          blockingConstraints.push({
+            code: 'WARDROBE_SWING_BLOCKED',
+            itemIds: [item.id, hitItem.item.id],
+            requiredM: swingReach,
+            message: `${item.name} needs ${swingReach.toFixed(2)}m front clearance (blocked by ${hitItem.item.name}).`,
+          });
+        }
+      }
+    }
+  }
+
+  // 5. Tall window obstruction warning/blocking
+  const windows = openings.filter((o) => o.kind === 'window');
+  for (const { item, box } of boxes) {
+    if ((item.heightM >= 1.35 || item.shape === 'wardrobe' || item.shape === 'shelf') && isTallBlockingWindow(item, box, windows, dimensions)) {
+      violations.push({
+        code: 'WINDOW_OBSTRUCTED',
+        itemIds: [item.id],
+        message: `${item.name} (${item.heightM.toFixed(2)}m tall) obstructs natural daylight at a window.`,
+        severity: 'warning',
+      });
+    }
+  }
+
+  // 6. Locked item preservation check
+  if (options.lockedReferenceItems && options.lockedReferenceItems.length > 0) {
+    for (const ref of options.lockedReferenceItems) {
+      if (!ref.locked) continue;
+      const cur = items.find((i) => i.id === ref.id);
+      if (
+        !cur ||
+        Math.abs(cur.x - ref.x) > 0.02 ||
+        Math.abs(cur.y - ref.y) > 0.02 ||
+        Math.abs(((cur.rotation - ref.rotation + 540) % 360) - 180) > 1
+      ) {
+        violations.push({
+          code: 'LOCKED_ITEM_MODIFIED',
+          itemIds: [ref.id],
+          message: `Locked ${ref.name} must remain fixed at (${ref.x.toFixed(2)}m, ${ref.y.toFixed(2)}m).`,
+          severity: 'blocking',
+        });
+      }
+    }
+  }
+
+  // 7. Walkable path check from primary door to room interior / key zones (0.25m grid BFS)
+  if (doors.length > 0 && items.length > 0) {
+    const step = 0.25;
+    const cols = Math.max(4, Math.floor(W / step));
+    const rows = Math.max(4, Math.floor(L / step));
+    const blocked = new Uint8Array(cols * rows);
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const px = (gx + 0.5) * step;
+        const py = (gy + 0.5) * step;
+        if (options.polygon && options.polygon.length >= 3 && !pointInPolygon(px, py, options.polygon)) {
+          blocked[gy * cols + gx] = 1;
+          continue;
+        }
+        const pad = 0.14;
+        if (
+          boxes.some(
+            ({ box }) => px >= box.minX - pad && px <= box.maxX + pad && py >= box.minY - pad && py <= box.maxY + pad,
+          )
+        ) {
+          blocked[gy * cols + gx] = 1;
+        }
+      }
+    }
+    const dc = getOpeningCenter(doors[0], dimensions);
+    const sx = Math.max(0, Math.min(cols - 1, Math.floor(dc.x / step)));
+    const sy = Math.max(0, Math.min(rows - 1, Math.floor(dc.y / step)));
+    const visited = new Uint8Array(cols * rows);
+    const q: Array<[number, number]> = [[sx, sy]];
+    visited[sy * cols + sx] = 1;
+    let reachableCells = 0;
+    let head = 0;
+    while (head < q.length) {
+      const [cx, cy] = q[head++];
+      reachableCells++;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const idx = ny * cols + nx;
+        if (!visited[idx] && !blocked[idx]) {
+          visited[idx] = 1;
+          q.push([nx, ny]);
+        }
+      }
+    }
+    const totalFree = blocked.reduce((acc, v) => acc + (v === 0 ? 1 : 0), 0);
+    if (totalFree >= 8 && reachableCells / Math.max(1, totalFree) < 0.42) {
+      violations.push({
+        code: 'CIRCULATION_BLOCKED',
+        itemIds: items.map((i) => i.id),
+        message: 'Furniture blocks the primary walkable path from the entry door into the room.',
+        severity: 'blocking',
+      });
+      blockingConstraints.push({
+        code: 'CIRCULATION_BLOCKED',
+        itemIds: items.map((i) => i.id),
+        message: 'Primary doorway path into the main room area is sealed off by furniture.',
+      });
+    }
+  }
+
+  const hasBlocking = violations.some((v) => v.severity !== 'warning');
+  return {
+    valid: !hasBlocking,
+    violations,
+    blockingConstraints,
+  };
+}
+
+export function computeSwapDiff(
+  previousItems: PlacedFurnitureItem[],
+  nextItems: PlacedFurnitureItem[],
+  prevScore?: number,
+  nextScore?: number,
+): ScoreSwapDiff {
+  const previousAreaM2 = Number(
+    previousItems.reduce((sum, it) => sum + it.widthM * it.depthM, 0).toFixed(2),
+  );
+  const nextAreaM2 = Number(
+    nextItems.reduce((sum, it) => sum + it.widthM * it.depthM, 0).toFixed(2),
+  );
+  const areaDeltaM2 = Number((nextAreaM2 - previousAreaM2).toFixed(2));
+  const scoreDelta =
+    prevScore !== undefined && nextScore !== undefined ? Math.round(nextScore - prevScore) : 0;
+
+  const parts: string[] = [];
+  if (Math.abs(areaDeltaM2) >= 0.05) {
+    parts.push(
+      areaDeltaM2 < 0
+        ? `Frees ${Math.abs(areaDeltaM2).toFixed(2)} m² of open floor area`
+        : `Uses ${areaDeltaM2.toFixed(2)} m² more floor area`,
+    );
+  }
+  if (scoreDelta !== 0) {
+    parts.push(scoreDelta > 0 ? `+${scoreDelta} overall design score` : `${scoreDelta} design score`);
+  }
+  return {
+    areaDeltaM2,
+    previousAreaM2,
+    nextAreaM2,
+    scoreDelta,
+    summary: parts.length > 0 ? parts.join(' · ') : 'Footprint and design score unchanged',
+  };
+}
+
+export function computeExplainableScore(
+  items: PlacedFurnitureItem[],
+  dimensions: RoomDimensions,
+  openings: RoomOpening[],
+  options: {
+    movement?: DesignMovement;
+    wallColorOverride?: string;
+    floorFinishOverride?: FloorFinish;
+    roomType?: RoomType;
+    weights?: Partial<Record<ScoreCriterion, number>>;
+    previousItems?: PlacedFurnitureItem[];
+  } = {},
+): ExplainableScore {
+  const wCfg: Record<ScoreCriterion, number> = {
+    ...DEFAULT_SCORE_WEIGHTS,
+    ...(options.weights ?? {}),
+  };
+  const totalWeight = Object.values(wCfg).reduce((a, b) => a + b, 0) || 1;
+  const boxes = items.map((item) => ({ item, box: getBoundingBox(item) }));
+  const W = Math.max(1, dimensions.widthM);
+  const L = Math.max(1, dimensions.lengthM);
+  const doors = openings.filter((o) => o.kind === 'door');
+  const windows = openings.filter((o) => o.kind === 'window');
+  const explanations: string[] = [];
+
+  // 1. Placement (20% geometric)
+  let placementRaw = 92;
+  const sofa = items.find((i) => i.shape === 'sofa');
+  const coffee = items.find((i) => i.shape === 'coffee-table' || (i.shape === 'table' && !/dining/.test(i.name.toLowerCase())));
+  const bed = items.find((i) => i.shape === 'bed');
+  const desk = items.find((i) => i.shape === 'desk' || i.shape === 'vanity');
+
+  if (sofa && coffee) {
+    const reachGap = boxesGap(getBoundingBox(sofa), getBoundingBox(coffee));
+    if (reachGap >= 0.35 && reachGap <= 0.65) {
+      placementRaw += 4;
+      explanations.push(`Coffee table is within comfortable reach (${reachGap.toFixed(2)}m) of the ${sofa.name}.`);
+    } else if (reachGap > 0.85 || reachGap < 0) {
+      placementRaw -= 14;
+      explanations.push(`Coffee table reach from ${sofa.name} is ${reachGap < 0 ? 'overlapping' : `${reachGap.toFixed(2)}m (target 0.40–0.60m)`}.`);
+    }
+  }
+  if (bed) {
+    const bBox = getBoundingBox(bed);
+    const wallGap = Math.min(bBox.minX, W - bBox.maxX, bBox.minY, L - bBox.maxY);
+    if (wallGap > 0.45) {
+      placementRaw -= 12;
+      explanations.push(`${bed.name} headboard should anchor closer to a solid wall (${wallGap.toFixed(2)}m gap).`);
+    } else {
+      explanations.push(`${bed.name} anchors cleanly against a supporting perimeter wall.`);
+    }
+  }
+  for (const { item, box } of boxes) {
+    if (item.shape === 'wardrobe' || item.shape === 'shelf') {
+      const wg = Math.min(box.minX, W - box.maxX, box.minY, L - box.maxY);
+      if (wg > 0.35) {
+        placementRaw -= 10;
+        explanations.push(`${item.name} sits ${wg.toFixed(2)}m away from walls instead of hugging the perimeter.`);
+      }
+    }
+  }
+  const placement = clampScore(placementRaw);
+
+  // 2. Ergonomics (15% geometric)
+  let ergoRaw = 95;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const g = boxesGap(boxes[i].box, boxes[j].box);
+      if (g < 0) ergoRaw -= 18;
+      else if (g < ITEM_PROXIMITY_GAP_M) ergoRaw -= 5;
+    }
+  }
+  for (const door of doors) {
+    const dc = getOpeningCenter(door, dimensions);
+    for (const { item, box } of boxes) {
+      const nx = Math.max(box.minX, Math.min(dc.x, box.maxX));
+      const ny = Math.max(box.minY, Math.min(dc.y, box.maxY));
+      const d = Math.hypot(dc.x - nx, dc.y - ny);
+      if (d < DOOR_CLEARANCE_M) {
+        ergoRaw -= 14;
+        explanations.push(`${item.name} crowds the entry doorway (${d.toFixed(2)}m clearance vs ${DOOR_CLEARANCE_M.toFixed(2)}m target).`);
+      }
+    }
+  }
+  const ergonomics = clampScore(ergoRaw);
+
+  // 3, 4, 7 Aesthetic criteria from colour theory & material matrix
+  const aes = options.movement
+    ? evaluateRoomAesthetics(items, options.movement, {
+        wallColorOverride: options.wallColorOverride,
+        floorFinishOverride: options.floorFinishOverride,
+      })
+    : {
+        colourHarmonyScore: 84,
+        materialCompatibilityScore: 85,
+        movementAccuracyScore: 82,
+        sixtyThirtyTenSummary: '',
+        issues: [],
+        recommendations: [],
+      };
+  if (aes.recommendations[0] && explanations.length < 4) {
+    explanations.push(aes.recommendations[0]);
+  }
+
+  // 5. Space Utilization (10% geometric)
+  const roomArea = W * L;
+  const targetRatio = options.movement?.spatialProfile.targetCoverage ?? TARGET_COVERAGE_RATIO;
+  const usedArea = items.reduce((sum, it) => sum + it.widthM * it.depthM, 0);
+  const ratio = usedArea / roomArea;
+  let spaceRaw = 96 - Math.abs(ratio - targetRatio) * 90;
+  for (const { box } of boxes) {
+    if (box.minX < WALL_MARGIN_M || box.minY < WALL_MARGIN_M || W - box.maxX < WALL_MARGIN_M || L - box.maxY < WALL_MARGIN_M) {
+      spaceRaw -= 7;
+    }
+  }
+  const spaceUtilization = clampScore(spaceRaw);
+
+  // 6. Natural Lighting (10% geometric)
+  let lightRaw = 93;
+  for (const win of windows) {
+    const wc = getOpeningCenter(win, dimensions);
+    for (const { item, box } of boxes) {
+      const blocked = isTallBlockingWindow(item, box, [win], dimensions);
+      if (blocked) {
+        lightRaw -= 18;
+        explanations.push(`${item.name} is positioned across the window and reduces natural daylight.`);
+      }
+      if (desk && item.id === desk.id) {
+        const distWin = Math.hypot(item.x - wc.x, item.y - wc.y);
+        if (distWin < 2.2) lightRaw += 4;
+      }
+    }
+  }
+  const naturalLighting = clampScore(lightRaw);
+
+  // 8. Visual Balance (5% geometric — furniture centroid vs room centroid)
+  let balanceRaw = 94;
+  if (items.length > 0) {
+    let mass = 0;
+    let wx = 0;
+    let wy = 0;
+    for (const it of items) {
+      const area = Math.max(0.2, it.widthM * it.depthM);
+      mass += area;
+      wx += it.x * area;
+      wy += it.y * area;
+    }
+    const cx = wx / mass;
+    const cy = wy / mass;
+    const offRatio = Math.hypot((cx - W / 2) / W, (cy - L / 2) / L);
+    balanceRaw -= offRatio * 48;
+  }
+  const visualBalance = clampScore(balanceRaw);
+
+  const mkDetail = (
+    score: number,
+    weight: number,
+    kind: 'geometric' | 'estimated',
+    summary: string,
+  ): ScoreCriterionDetail => ({
+    score,
+    weight,
+    weighted: Number(((score * weight) / totalWeight).toFixed(2)),
+    kind,
+    summary,
+  });
+
+  const breakdown: Record<ScoreCriterion, ScoreCriterionDetail> = {
+    placement: mkDetail(placement, wCfg.placement / totalWeight, 'geometric', 'Focal alignment, wall anchoring & zone pairing'),
+    ergonomics: mkDetail(ergonomics, wCfg.ergonomics / totalWeight, 'geometric', 'Clear walkways, door swings & pull-out clearances'),
+    colorHarmony: mkDetail(aes.colourHarmonyScore, wCfg.colorHarmony / totalWeight, 'estimated', aes.sixtyThirtyTenSummary || 'Estimated HSL & 60-30-10 tonal balance'),
+    movementAccuracy: mkDetail(aes.movementAccuracyScore, wCfg.movementAccuracy / totalWeight, 'estimated', options.movement ? `Alignment with ${options.movement.name}` : 'Style alignment'),
+    spaceUtilization: mkDetail(spaceUtilization, wCfg.spaceUtilization / totalWeight, 'geometric', `${Math.round(ratio * 100)}% floor coverage vs ${Math.round(targetRatio * 100)}% target`),
+    naturalLighting: mkDetail(naturalLighting, wCfg.naturalLighting / totalWeight, 'geometric', 'Window daylight reach & glare avoidance'),
+    materialCompatibility: mkDetail(aes.materialCompatibilityScore, wCfg.materialCompatibility / totalWeight, 'estimated', 'Timber, fabric & hardware finish compatibility'),
+    visualBalance: mkDetail(visualBalance, wCfg.visualBalance / totalWeight, 'geometric', 'Room center-of-mass equilibrium'),
+  };
+
+  const total = Math.max(
+    1,
+    Math.min(
+      99,
+      Math.round(Object.values(breakdown).reduce((sum, d) => sum + d.weighted, 0)),
+    ),
+  );
+
+  const swapDiff = options.previousItems
+    ? computeSwapDiff(options.previousItems, items, undefined, total)
+    : undefined;
+
+  return {
+    total,
+    breakdown,
+    explanations: explanations.slice(0, 5),
+    swapDiff,
+  };
 }
 
 function boxesGap(a: BoundingBox, b: BoundingBox): number {
@@ -81,7 +632,9 @@ export function computeLayoutMetrics(
   items: PlacedFurnitureItem[],
   dimensions: RoomDimensions,
   openings: RoomOpening[],
-  movementBias?: { movement?: number; light?: number; space?: number }
+  movementBias?: { movement?: number; light?: number; space?: number },
+  movement?: DesignMovement,
+  overrides?: { wallColorOverride?: string; floorFinishOverride?: FloorFinish; roomType?: RoomType },
 ): LayoutMetrics {
   const roomArea = Math.max(1, dimensions.widthM * dimensions.lengthM);
   const boxes = items.map((item) => ({ item, box: getBoundingBox(item) }));
@@ -102,14 +655,14 @@ export function computeLayoutMetrics(
   }
 
   // 2. Movement score
-  let movement = 94;
+  let movementScore = 94;
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const gap = boxesGap(boxes[i].box, boxes[j].box);
       if (gap < 0) {
-        movement -= 14;
+        movementScore -= 14;
       } else if (gap < ITEM_PROXIMITY_GAP_M) {
-        movement -= 4;
+        movementScore -= 4;
       }
     }
   }
@@ -122,7 +675,7 @@ export function computeLayoutMetrics(
       const nearestY = Math.max(box.minY, Math.min(dc.y, box.maxY));
       const dist = Math.hypot(dc.x - nearestX, dc.y - nearestY);
       if (dist < DOOR_CLEARANCE_M) {
-        movement -= 10;
+        movementScore -= 10;
       }
     }
   }
@@ -163,10 +716,16 @@ export function computeLayoutMetrics(
     }
   }
 
-  const finalMovement = clampScore(movement + (movementBias?.movement ?? 0));
-  const finalLight = clampScore(light + (movementBias?.light ?? 0));
-  const finalSpace = clampScore(space + (movementBias?.space ?? 0));
-  const total = Math.round((finalMovement + finalLight + finalSpace) / 3);
+  const finalMovement = clampScore(movementScore + (movementBias?.movement ?? 0), 45);
+  const finalLight = clampScore(light + (movementBias?.light ?? 0), 45);
+  const finalSpace = clampScore(space + (movementBias?.space ?? 0), 45);
+  const explainable = computeExplainableScore(items, dimensions, openings, {
+    movement,
+    wallColorOverride: overrides?.wallColorOverride,
+    floorFinishOverride: overrides?.floorFinishOverride,
+    roomType: overrides?.roomType,
+  });
+  const total = movement ? explainable.total : Math.round((finalMovement + finalLight + finalSpace) / 3);
   const badge: LayoutMetrics['badge'] =
     total >= 88 ? 'Optimal' : total >= 75 ? 'Balanced' : 'Needs space';
 
@@ -176,6 +735,7 @@ export function computeLayoutMetrics(
     space: finalSpace,
     total,
     badge,
+    explainable,
   };
 }
 

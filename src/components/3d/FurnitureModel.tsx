@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DesignMovement, PlacedFurnitureItem } from '../../types/roomfit';
-import { getFabricTexture } from './pbrTextures';
+import { getContactShadowTexture, getFabricTexture } from './pbrTextures';
 
 const glbCache = new Map<string, Promise<THREE.Group | null>>();
 const gltfLoader = new GLTFLoader();
@@ -107,13 +107,13 @@ export function buildFurnitureGroup(
   const woodHex = item.customColors?.wood ?? pal.wood;
 
   const fabricTex = getFabricTexture(primaryHex);
-  const primaryMat = makeMat(primaryHex, 0.78, 0.04, fabricTex);
-  const secondaryMat = makeMat(secondaryHex, 0.68, 0.06);
-  const accentMat = makeMat(accentHex, 0.55, 0.12);
-  const woodMat = makeMat(woodHex, 0.52, 0.06);
-  const darkMetalMat = makeMat(pal.ink, 0.32, 0.75);
-  const brassMat = makeMat('#C8A252', 0.25, 0.85);
-  const creamMat = makeMat('#F7F4EC', 0.82, 0.02);
+  const primaryMat = makeMat(primaryHex, 0.84, 0.02, fabricTex);
+  const secondaryMat = makeMat(secondaryHex, 0.72, 0.04);
+  const accentMat = makeMat(accentHex, 0.62, 0.08);
+  const woodMat = makeMat(woodHex, 0.56, 0.04);
+  const darkMetalMat = makeMat(pal.ink, 0.36, 0.72);
+  const brassMat = makeMat('#C8A252', 0.28, 0.82);
+  const creamMat = makeMat('#F7F4EC', 0.86, 0.01);
 
   const w = item.widthM;
   const d = item.depthM;
@@ -362,6 +362,19 @@ export function buildFurnitureGroup(
       }
     });
   }
+
+  // Grounding contact shadow / soft ambient occlusion underlay so furniture sits firmly on the floor
+  const contactGeo = new THREE.PlaneGeometry(w * 1.18, d * 1.18);
+  const contactMat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const contactPlane = new THREE.Mesh(contactGeo, contactMat);
+  contactPlane.rotation.x = -Math.PI / 2;
+  contactPlane.position.y = 0.004;
+  root.add(contactPlane);
 
   // Selection ring & Lock badge on floor plane
   if (options.selected || item.locked) {
