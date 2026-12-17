@@ -619,7 +619,10 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   }
 
   return (
-    <div className={`relative w-full h-full overflow-hidden rounded-[6px] select-none ${className}`}>
+    <div
+      data-testid="room-scene-3d"
+      className={`relative w-full h-full overflow-hidden rounded-[6px] select-none ${className}`}
+    >
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Top-Left Lighting & Time-of-Day Control Bar (Phase 4 Day-to-Night Slider) */}
@@ -789,7 +792,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           </div>
         </div>
       ) : (
-        <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 px-2 py-0.5 rounded bg-rf-white/85 border border-rf-ink/30 font-mono text-[9.5px] text-rf-ink">
+        <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 px-2.5 py-0.5 rounded rf-app-card bg-[#FCFBF9] border border-rf-ink font-mono text-[9.5px] font-semibold text-rf-ink shadow-sm">
           {isHouseMode
             ? 'Whole House 3D · Click any room floor to edit · Drag items · Orbit to inspect'
             : `${movement.name} · ${dimensions.widthM.toFixed(1)}×${dimensions.lengthM.toFixed(1)}m · Drag item to move · Double-click to focus`}
