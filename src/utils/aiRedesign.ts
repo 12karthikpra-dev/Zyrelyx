@@ -244,16 +244,24 @@ export function buildDeterministicRedesignProposal(params: {
   // Solve re-arranged valid items respecting locked items (including NLU lockedItemIds)
   const lockedSet = new Set(nlu.patch.lockedItemIds ?? []);
   const workingItems = items.map((it) => (lockedSet.has(it.id) ? { ...it, locked: true } : it));
+  const rethemedWorking = rethemeItemsToMovement(workingItems, targetMovement, { preserveLocked: true });
   const bestLayouts = generateArchitecturalLayouts(
-    rethemeItemsToMovement(workingItems, targetMovement, { preserveLocked: true }),
+    rethemedWorking,
     dimensions,
     openings,
     targetMovement.metricBias,
     targetMovement,
     { roomType },
   );
-  const best = bestLayouts[0];
-  const candidateItems = best ? best.items : workingItems;
+  const validCandidates = bestLayouts.filter((l) => l.valid !== false);
+  const best = validCandidates[0] ?? bestLayouts[0];
+  const keepCurrentCoords =
+    validation.valid &&
+    (!best ||
+      best.valid === false ||
+      (best.metrics.total < currentMetrics.total &&
+        validateLayoutGeometry(rethemedWorking, dimensions, openings, { roomType }).valid));
+  const candidateItems = keepCurrentCoords ? rethemedWorking : best ? best.items : rethemedWorking;
   const candidateScore = computeLayoutMetrics(candidateItems, dimensions, openings, targetMovement.metricBias, targetMovement, {
     wallColorOverride: nlu.patch.wallColor ?? targetMovement.palette.wall,
     floorFinishOverride: targetMovement.floorFinish,

@@ -128,7 +128,7 @@ export function buildWallsGroup(
 
     // Local coordinate group oriented so +X runs along the wall [0..span], +Y up [0..H], +Z perpendicular outward
     const localWall = new THREE.Group();
-    const inwardSign = wall === 'top' || wall === 'left' ? 1 : -1;
+    const inwardSign = wall === 'top' || wall === 'right' ? 1 : -1;
     if (wall === 'top') {
       localWall.position.set(0, 0, -WALL_THICKNESS_M / 2);
     } else if (wall === 'bottom') {

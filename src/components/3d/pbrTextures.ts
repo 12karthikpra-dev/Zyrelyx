@@ -216,12 +216,15 @@ export function getWallTexture(
   if (treatment === 'slats') {
     const slats = 16;
     const sw = size / slats;
+    ctx.save();
+    ctx.globalAlpha = 0.24;
     for (let i = 0; i < slats; i++) {
-      ctx.fillStyle = tintHex(woodHex, i % 2 === 0 ? 1.04 : 0.96);
-      ctx.fillRect(i * sw + 2, 0, sw * 0.55, size);
-      ctx.fillStyle = tintHex(wallHex, 0.85);
-      ctx.fillRect(i * sw + sw * 0.55 + 2, 0, sw * 0.3, size);
+      ctx.fillStyle = tintHex(woodHex, i % 2 === 0 ? 1.04 : 0.94);
+      ctx.fillRect(i * sw + 2, 0, sw * 0.42, size);
+      ctx.fillStyle = tintHex(wallHex, 0.86);
+      ctx.fillRect(i * sw + sw * 0.42 + 2, 0, sw * 0.14, size);
     }
+    ctx.restore();
   } else if (treatment === 'paneling' || treatment === 'library-panel') {
     ctx.strokeStyle = tintHex(treatment === 'library-panel' ? woodHex : wallHex, 0.78);
     ctx.lineWidth = 4;

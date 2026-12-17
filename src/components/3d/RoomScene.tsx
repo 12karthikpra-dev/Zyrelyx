@@ -668,46 +668,48 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     >
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Top-Left Lighting & Time-of-Day Control Bar (Phase 4 Day-to-Night Slider) */}
-      <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5 max-w-[330px]">
-        <div className="rf-app-card px-2.5 py-1.5 flex flex-col gap-1 bg-rf-white/95">
-          <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold text-rf-ink">
-            <span>Sunlight &amp; Lamps</span>
-            <span className="px-1.5 py-0.5 rounded bg-rf-sun/45 border border-rf-ink/30">
-              {lightingPreset.label}
-            </span>
-          </div>
-          <input
-            type="range"
-            aria-label="Time of day lighting slider"
-            min={6}
-            max={22}
-            step={0.25}
-            value={effectiveHour}
-            onChange={(e) => setHour(Number(e.target.value))}
-            className="w-full accent-[#2D5A52] cursor-pointer h-1.5"
-          />
-          <div className="flex flex-wrap gap-1">
-            {DAY_NIGHT_PRESETS.map((p) => (
-              <button
-                key={p.hour}
-                type="button"
-                onClick={() => setHour(p.hour)}
-                className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-semibold cursor-pointer ${
-                  Math.abs(effectiveHour - p.hour) < 0.75
-                    ? 'bg-rf-ink text-white border-rf-ink'
-                    : 'bg-rf-cream text-rf-ink border-rf-ink/35 hover:bg-rf-sun/35'
-                }`}
-              >
-                {p.hour <= 12 ? `${p.hour}${p.hour === 12 ? 'PM' : 'AM'}` : `${p.hour - 12}PM`}
-              </button>
-            ))}
+      {/* Unified Top HUD Container (wraps cleanly without overlap at narrower center pane widths) */}
+      <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        {/* Top-Left Lighting & Time-of-Day Control Bar (Phase 4 Day-to-Night Slider) */}
+        <div className="flex flex-col gap-1.5 max-w-[310px] pointer-events-auto">
+          <div className="rf-app-card px-2.5 py-1.5 flex flex-col gap-1 bg-rf-white/95">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold text-rf-ink">
+              <span>Sunlight &amp; Lamps</span>
+              <span className="px-1.5 py-0.5 rounded bg-rf-sun/45 border border-rf-ink/30">
+                {lightingPreset.label}
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="Time of day lighting slider"
+              min={6}
+              max={22}
+              step={0.25}
+              value={effectiveHour}
+              onChange={(e) => setHour(Number(e.target.value))}
+              className="w-full accent-[#2D5A52] cursor-pointer h-1.5"
+            />
+            <div className="flex flex-wrap gap-1">
+              {DAY_NIGHT_PRESETS.map((p) => (
+                <button
+                  key={p.hour}
+                  type="button"
+                  onClick={() => setHour(p.hour)}
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-semibold cursor-pointer ${
+                    Math.abs(effectiveHour - p.hour) < 0.75
+                      ? 'bg-rf-ink text-white border-rf-ink'
+                      : 'bg-rf-cream text-rf-ink border-rf-ink/35 hover:bg-rf-sun/35'
+                  }`}
+                >
+                  {p.hour <= 12 ? `${p.hour}${p.hour === 12 ? 'PM' : 'AM'}` : `${p.hour - 12}PM`}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Top-Right Camera, Roof Reveal & Floor Controls (Phase 2 & 5) */}
-      <div className="absolute top-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5">
+        {/* Top-Right Camera, Roof Reveal & Floor Controls (Phase 2 & 5) */}
+        <div className="flex flex-col items-end gap-1.5 max-w-full pointer-events-auto">
         <div className="rf-app-card px-2 py-1.5 flex flex-wrap items-center gap-1 bg-rf-white/95">
           <button
             type="button"
@@ -883,6 +885,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* Bottom Walkthrough Navigation HUD & Mobile D-Pad */}
