@@ -1,7 +1,35 @@
+export type RoomShapePreset = 'rectangle' | 'l-left' | 'l-right' | 'bay-studio' | 't-alcove';
+
+export interface ArchitecturalColumn {
+  id: string;
+  x: number;
+  y: number;
+  widthM: number;
+  depthM: number;
+  label?: string;
+}
+
+export interface UtilityPoint {
+  id: string;
+  x: number;
+  y: number;
+  wall?: WallSide;
+  kind: 'power' | 'plumbing' | 'tv' | 'ac';
+}
+
 export type RoomDimensions = {
   widthM: number;
   lengthM: number;
   heightM: number;
+  shapePreset?: RoomShapePreset;
+  polygon?: Array<{ x: number; y: number }>;
+  columns?: ArchitecturalColumn[];
+  electricalPoints?: UtilityPoint[];
+  uncalibratedSource?: boolean;
+  dimensionsConfirmed?: boolean;
+  occupants?: number;
+  budgetInr?: number;
+  orientation?: 'N' | 'S' | 'E' | 'W';
 };
 
 export type OpeningKind = 'door' | 'window';
@@ -13,6 +41,7 @@ export interface RoomOpening {
   wall: WallSide;
   offsetM: number;
   widthM: number;
+  swingDirection?: 'inward' | 'outward' | 'sliding';
   label?: string;
 }
 
@@ -198,6 +227,7 @@ export type GeometryViolationCode =
   | 'WINDOW_OBSTRUCTED'
   | 'CIRCULATION_BLOCKED'
   | 'WARDROBE_SWING_BLOCKED'
+  | 'COLUMN_OBSTRUCTED'
   | 'LOCKED_ITEM_MODIFIED'
   | 'ROOM_RULE_VIOLATION';
 
@@ -216,25 +246,37 @@ export interface BlockingConstraint {
   availableM?: number;
 }
 
+export interface FitConflictAlternative {
+  itemId: string;
+  itemName: string;
+  reason: string;
+  requiredM?: number;
+  availableM?: number;
+  suggestedAlternative?: {
+    catalogId: string;
+    name: string;
+    widthM: number;
+    depthM: number;
+  };
+}
+
 export type ScoreCriterion =
-  | 'placement'
-  | 'ergonomics'
-  | 'colorHarmony'
-  | 'movementAccuracy'
-  | 'spaceUtilization'
-  | 'naturalLighting'
-  | 'materialCompatibility'
-  | 'visualBalance';
+  | 'spatialFunctionality'
+  | 'circulationAccessibility'
+  | 'furnitureCompatibility'
+  | 'colourHarmony'
+  | 'styleConsistency'
+  | 'lightingUtilisation'
+  | 'userPreferenceMatching';
 
 export const DEFAULT_SCORE_WEIGHTS: Record<ScoreCriterion, number> = {
-  placement: 0.20,
-  ergonomics: 0.15,
-  colorHarmony: 0.15,
-  movementAccuracy: 0.15,
-  spaceUtilization: 0.10,
-  naturalLighting: 0.10,
-  materialCompatibility: 0.10,
-  visualBalance: 0.05,
+  spatialFunctionality: 0.25,
+  circulationAccessibility: 0.20,
+  furnitureCompatibility: 0.15,
+  colourHarmony: 0.15,
+  styleConsistency: 0.10,
+  lightingUtilisation: 0.10,
+  userPreferenceMatching: 0.05,
 };
 
 export const EXPLAINABLE_SCORE_WEIGHTS = DEFAULT_SCORE_WEIGHTS;
@@ -281,6 +323,19 @@ export interface LayoutOption {
   explainable?: ExplainableScore;
   violations?: GeometryViolation[];
   valid?: boolean;
+  designConcept?: string;
+  colourPalette?: {
+    primary: string[];
+    secondary: string[];
+    accent: string[];
+  };
+  materialSelection?: string[];
+  lightingRecommendations?: string[];
+  spaceUtilisationPct?: number;
+  estimatedBudgetInr?: number;
+  advantages?: string[];
+  tradeOffs?: string[];
+  fitConflicts?: FitConflictAlternative[];
 }
 
 export interface AISuggestion {
@@ -316,6 +371,16 @@ export const CANONICAL_MOVEMENT_IDS = [
   'postmodernism',
   'memphis-design',
   'contemporary',
+  'japandi',
+  'industrial',
+  'bohemian',
+  'rustic',
+  'mediterranean',
+  'wabi-sabi',
+  'indian-contemporary',
+  'traditional-indian',
+  'modern-luxury',
+  'organic-modern',
 ] as const;
 
 export type MovementId = (typeof CANONICAL_MOVEMENT_IDS)[number];
@@ -323,15 +388,11 @@ export type MovementId = (typeof CANONICAL_MOVEMENT_IDS)[number];
 export type LegacyMovementId =
   | 'minimalist'
   | 'scandinavian'
-  | 'japandi'
   | 'modern'
-  | 'industrial'
-  | 'bohemian'
   | 'traditional'
   | 'eclectic'
   | 'transitional'
   | 'rustic-farmhouse'
-  | 'mediterranean'
   | 'cottagecore'
   | 'shabby-chic'
   | 'dark-academia'
@@ -446,6 +507,35 @@ export interface MovementAestheticSpec {
   placementPreferences: string[];
   lighting: MovementLightingConfig;
   colorRule: MovementSixtyThirtyTen;
+  recommendedWoodFinishes?: string[];
+  furnitureSilhouettes?: string[];
+  furnitureProportions?: string;
+  metalFinishes?: string[];
+  incompatibleElements?: string[];
+}
+
+export interface RoomAnalysisReport {
+  roomType: RoomType;
+  floorAreaM2: number;
+  floorAreaSqFt: number;
+  perimeterM: number;
+  aspectRatio: number;
+  ceilingHeightM: number;
+  shapePreset: RoomShapePreset;
+  doorCount: number;
+  windowCount: number;
+  daylightVectors: Array<{ wall: WallSide; azimuthDeg: number; spanM: number }>;
+  doorClearZones: Array<{ id: string; x1: number; y1: number; x2: number; y2: number; swingDirection: string }>;
+  columns: ArchitecturalColumn[];
+  electricalPoints: UtilityPoint[];
+  existingItemCount: number;
+  lockedItemIds: string[];
+  occupants: number;
+  budgetInr?: number;
+  orientation: 'N' | 'S' | 'E' | 'W';
+  requiresDimensionConfirmation: boolean;
+  missingCriticalFields: string[];
+  advisoryNotes: string[];
 }
 
 export interface DesignMovement {

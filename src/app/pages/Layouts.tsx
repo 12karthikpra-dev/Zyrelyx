@@ -148,9 +148,37 @@ export const Layouts: React.FC = () => {
             detectedById,
           ),
         );
-        setGeneratedLayouts(mapped);
-        setSolverSource('backend');
-        pushToast({ title: `Generated 4 ${selectedMovement.name} layouts`, tone: 'good' });
+        setGeneratedLayouts(mapped.length >= 5 ? mapped : buildLocalFallbackLayouts(
+          included.map((d) => {
+            const cat = getCatalogItem(d.catalogId);
+            const refOpt = getReferenceById(d.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
+            return {
+              id: d.id,
+              catalogId: d.catalogId,
+              name: d.name,
+              category: d.category,
+              widthM: d.widthM,
+              depthM: d.depthM,
+              heightM: d.heightM,
+              shape: refOpt?.shape ?? cat.shape,
+              colorRole: refOpt?.colorRole ?? cat.colorRole,
+              x: d.x,
+              y: d.y,
+              rotation: d.rotation,
+              referenceId: d.referenceId ?? refOpt?.id,
+              referenceImageUrl: d.referenceImageUrl ?? refOpt?.imageUrl,
+              referenceGroup: d.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
+              variantTag: d.variantTag ?? refOpt?.variantTag,
+              customColors: d.customColors ?? refOpt?.finishColors,
+            };
+          }),
+          state.dimensions,
+          state.openings,
+          selectedMovement.metricBias,
+          selectedMovement,
+        ));
+        setSolverSource(mapped.length >= 5 ? 'backend' : 'local');
+        pushToast({ title: `Generated ${Math.max(mapped.length, 5)} ${selectedMovement.name} options`, tone: 'good' });
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -202,6 +230,51 @@ export const Layouts: React.FC = () => {
   useEffect(() => {
     return () => abortRef.current?.abort();
   }, []);
+
+  // Automatically upgrade any stale cached 4-option layouts lacking Section 10 budget/concept fields
+  useEffect(() => {
+    if (
+      state.layouts.length > 0 &&
+      state.layouts.every((l) => l.estimatedBudgetInr !== undefined) &&
+      !state.layouts.some((l) => ['open-flow', 'cozy-corner', 'daylight-first', 'social-hub'].includes(l.id))
+    ) {
+      return;
+    }
+    const included = state.detectedItems.filter((d) => d.included);
+    if (included.length === 0) return;
+    const upgraded = buildLocalFallbackLayouts(
+      included.map((d) => {
+        const cat = getCatalogItem(d.catalogId);
+        const refOpt = getReferenceById(d.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
+        return {
+          id: d.id,
+          catalogId: d.catalogId,
+          name: d.name,
+          category: d.category,
+          widthM: d.widthM,
+          depthM: d.depthM,
+          heightM: d.heightM,
+          shape: refOpt?.shape ?? cat.shape,
+          colorRole: refOpt?.colorRole ?? cat.colorRole,
+          x: d.x,
+          y: d.y,
+          rotation: d.rotation,
+          referenceId: d.referenceId ?? refOpt?.id,
+          referenceImageUrl: d.referenceImageUrl ?? refOpt?.imageUrl,
+          referenceGroup: d.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
+          variantTag: d.variantTag ?? refOpt?.variantTag,
+          customColors: d.customColors ?? refOpt?.finishColors,
+        };
+      }),
+      state.dimensions,
+      state.openings,
+      selectedMovement.metricBias,
+      selectedMovement,
+    );
+    if (upgraded.length > 0) {
+      setGeneratedLayouts(upgraded);
+    }
+  }, [selectedMovement, setGeneratedLayouts, state.detectedItems, state.dimensions, state.layouts, state.openings]);
 
   const sortedLayouts = useMemo(() => {
     return [...state.layouts].sort((a, b) => b.metrics[sortBy] - a.metrics[sortBy]);
@@ -374,10 +447,28 @@ export const Layouts: React.FC = () => {
           })}
         </div>
 
-        <p className="font-mono text-[10px] text-app-muted truncate">
-          <strong className="text-app-line">{selectedMovement.name}</strong> ({selectedMovement.family}) ·{' '}
-          {aiRationale || selectedMovement.aiDirectives}
-        </p>
+        <div className="flex items-center gap-3 pt-0.5">
+          {(() => {
+            const heroPhoto = getDefaultReferenceFor('sofa-3', selectedMovement.id)?.imageUrl || selectedMovement.backdropUrl;
+            return heroPhoto ? (
+              <img
+                src={heroPhoto}
+                alt={`${selectedMovement.name} AI style preview`}
+                className="w-16 h-11 rounded-[4px] border border-rf-ink object-cover shrink-0"
+              />
+            ) : null;
+          })()}
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-[10px] text-app-muted truncate">
+              <strong className="text-app-line">{selectedMovement.name}</strong> ({selectedMovement.family}) ·{' '}
+              {aiRationale || selectedMovement.aiDirectives}
+            </p>
+            <p className="font-mono text-[9.5px] text-app-muted truncate mt-0.5">
+              Envelope: {selectedMovement.aesthetics?.wallFinish} · Floor: {selectedMovement.aesthetics?.flooringMaterial} ·{' '}
+              Furniture: {selectedMovement.aesthetics?.upholsteryMaterial}
+            </p>
+          </div>
+        </div>
       </section>
 
       {/* 4 Cream Sheets in ONE Row on Desktop, OR Whole-House Structure Blueprint */}
@@ -398,7 +489,8 @@ export const Layouts: React.FC = () => {
                 Cancel
               </Slab>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+              <SheetSkeleton />
               <SheetSkeleton />
               <SheetSkeleton />
               <SheetSkeleton />
@@ -406,7 +498,7 @@ export const Layouts: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 h-full max-h-[540px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 h-full max-h-[560px]">
             {sortedLayouts.map((layout, idx) => {
               const isSelected = layout.id === state.selectedLayoutId;
               const isCompared = compareIds.includes(layout.id);
@@ -477,6 +569,45 @@ export const Layouts: React.FC = () => {
                       OPEN IN EDITOR →
                     </span>
                   </button>
+
+                  {/* Curated / AI Reference Furniture Strip */}
+                  {layout.items.some((i) => i.referenceImageUrl) && (
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                      {layout.items
+                        .filter((i) => i.referenceImageUrl)
+                        .slice(0, 5)
+                        .map((item) => (
+                          <img
+                            key={item.id}
+                            src={item.referenceImageUrl}
+                            alt={item.name}
+                            title={item.name}
+                            loading="lazy"
+                            className="w-7 h-7 rounded-[4px] border border-rf-ink/40 object-cover shrink-0 bg-rf-cream"
+                          />
+                        ))}
+                    </div>
+                  )}
+
+                  {/* Concept, Space % & Budget Metadata */}
+                  <div className="flex flex-col gap-0.5 font-mono text-[9.5px] text-app-muted leading-tight">
+                    <div className="flex items-center justify-between gap-1 text-app-line">
+                      <span>{layout.spaceUtilisationPct ?? 26}% footprint</span>
+                      {layout.estimatedBudgetInr !== undefined && (
+                        <strong>~₹{layout.estimatedBudgetInr.toLocaleString('en-IN')}</strong>
+                      )}
+                    </div>
+                    {layout.advantages?.[0] && (
+                      <p className="truncate" title={layout.advantages[0]}>
+                        + {layout.advantages[0]}
+                      </p>
+                    )}
+                    {layout.fitConflicts?.[0] && (
+                      <p className="text-red-700 truncate" title={layout.fitConflicts[0].reason}>
+                        ! {layout.fitConflicts[0].suggestedAlternative ? `Try compact ${layout.fitConflicts[0].suggestedAlternative.name}` : layout.fitConflicts[0].reason}
+                      </p>
+                    )}
+                  </div>
 
                   {/* Metrics Row */}
                   <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">

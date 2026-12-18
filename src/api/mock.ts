@@ -22,7 +22,7 @@ let mockProjects: BackendProjectRecord[] = [
     dimensions: { width: 4.8, length: 3.9, height: 2.8 },
     openings: toBackendOpenings(SAMPLE_PRESETS[0].openings, SAMPLE_PRESETS[0].dimensions),
     detected_items: toBackendItems(SAMPLE_PRESETS[0].detectedItems),
-    selected_layout_id: 'open-flow',
+    selected_layout_id: 'space-optimised',
     selected_movement_id: 'scandinavian-modern',
     editor_items: toBackendItems(SAMPLE_PRESETS[0].detectedItems),
     updated_at: new Date(Date.now() - 3600 * 1000 * 4).toISOString(),

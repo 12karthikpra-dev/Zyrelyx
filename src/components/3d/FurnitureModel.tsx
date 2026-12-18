@@ -180,9 +180,28 @@ export function buildFurnitureGroup(
       [-w * 0.45, d * 0.45],
       [w * 0.45, d * 0.45],
     ].forEach(([lx, lz]) => addCylinder(procedural, 0.03, 0.02, legH, lx, legH / 2, lz, woodMat, 12));
+    // Headboard & mattress silhouette matched to reference variantTag
+    const isArched = vtag.includes('arch') || vtag.includes('cane');
+    const isSpindle = vtag.includes('spindle');
+    const isTufted = vtag.includes('tufted');
     addBox(procedural, w * 0.98, 0.16, d * 0.96, 0, legH + 0.08, 0, woodMat);
-    addBox(procedural, w * 0.98, h, 0.11, 0, h / 2, -d * 0.46, woodMat);
-    addBox(procedural, w * 0.9, h * 0.72, 0.05, 0, h * 0.54, -d * 0.41, primaryMat);
+    if (isArched) {
+      addCylinder(procedural, w * 0.48, w * 0.48, 0.09, 0, h * 0.56, -d * 0.46, woodMat, 28).rotation.x = Math.PI / 2;
+      addBox(procedural, w * 0.96, h * 0.56, 0.09, 0, h * 0.28, -d * 0.46, woodMat);
+      addCylinder(procedural, w * 0.41, w * 0.41, 0.1, 0, h * 0.56, -d * 0.45, secondaryMat, 24).rotation.x = Math.PI / 2;
+    } else if (isSpindle) {
+      addBox(procedural, w * 0.98, 0.06, 0.08, 0, h * 0.96, -d * 0.46, woodMat);
+      for (let s = -4; s <= 4; s++) {
+        addCylinder(procedural, 0.016, 0.016, h * 0.72, (w * 0.42 * s) / 4, h * 0.56, -d * 0.46, woodMat, 8);
+      }
+    } else {
+      addBox(procedural, w * 0.98, h, 0.11, 0, h / 2, -d * 0.46, woodMat);
+      addBox(procedural, w * 0.9, h * 0.72, 0.05, 0, h * 0.54, -d * 0.41, primaryMat);
+    }
+    if (isTufted) {
+      // Foot-of-bed upholstered bench accent
+      addBox(procedural, w * 0.72, 0.18, 0.36, 0, legH + 0.24, d * 0.42, accentMat);
+    }
     // Mattress + duvet fold + twin pillows
     addBox(procedural, w * 0.91, 0.22, d * 0.88, 0, legH + 0.26, d * 0.02, creamMat);
     addBox(procedural, w * 0.92, 0.09, d * 0.62, 0, legH + 0.38, d * 0.16, primaryMat);
@@ -207,11 +226,31 @@ export function buildFurnitureGroup(
     }
   } else if (item.shape === 'coffee-table' || item.shape === 'dining-table' || item.shape === 'table') {
     const topThick = Math.min(0.06, h * 0.14);
-    const isRound = vtag === 'round-marble' || vtag === 'round' || vtag === 'oval';
-    const topMat = vtag === 'round-marble' ? creamMat : woodMat;
-    if (isRound) {
-      addCylinder(procedural, w * 0.49, w * 0.49, topThick, 0, h - topThick / 2, 0, topMat, 32);
-      addCylinder(procedural, w * 0.14, w * 0.22, h - topThick, 0, (h - topThick) / 2, 0, darkMetalMat, 20);
+    const isRound = vtag.includes('round') || vtag.includes('oval') || vtag.includes('surfboard') || vtag.includes('drum');
+    const isNested = vtag.includes('nested');
+    const isDrum = vtag.includes('drum') || vtag.includes('sculpt');
+    const topMat = vtag.includes('marble') ? creamMat : woodMat;
+    if (isNested) {
+      addCylinder(procedural, w * 0.34, w * 0.34, topThick, -w * 0.16, h - topThick / 2, -d * 0.08, woodMat, 28);
+      addCylinder(procedural, w * 0.28, w * 0.28, topThick, w * 0.2, h * 0.78, d * 0.14, primaryMat, 28);
+      addCylinder(procedural, w * 0.16, w * 0.22, h - topThick, -w * 0.16, (h - topThick) / 2, -d * 0.08, secondaryMat, 18);
+      addCylinder(procedural, w * 0.12, w * 0.16, h * 0.78 - topThick, w * 0.2, (h * 0.78 - topThick) / 2, d * 0.14, brassMat, 18);
+    } else if (isRound) {
+      const rx = vtag.includes('oval') || vtag.includes('surfboard') ? 1 : d / Math.max(0.1, w);
+      const topCyl = addCylinder(procedural, w * 0.49, w * 0.49, topThick, 0, h - topThick / 2, 0, topMat, 32);
+      topCyl.scale.set(1, 1, Math.max(0.55, Math.min(1.15, rx)));
+      const baseCyl = addCylinder(
+        procedural,
+        isDrum ? w * 0.34 : w * 0.16,
+        isDrum ? w * 0.38 : w * 0.22,
+        h - topThick,
+        0,
+        (h - topThick) / 2,
+        0,
+        isDrum ? secondaryMat : darkMetalMat,
+        24,
+      );
+      baseCyl.scale.set(1, 1, Math.max(0.55, Math.min(1.15, rx)));
     } else {
       addBox(procedural, w, topThick, d, 0, h - topThick / 2, 0, topMat);
       const insetX = w * 0.42;

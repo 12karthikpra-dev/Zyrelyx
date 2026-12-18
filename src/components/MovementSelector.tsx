@@ -95,7 +95,7 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
             onClick={() => setOpen(true)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-rf-sm text-xs font-mono border border-dashed border-rf-line/35 text-rf-ink hover:border-rf-accent min-h-[36px]"
           >
-            <span>All 17 styles</span>
+            <span>All 20 styles</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               tune
             </span>
@@ -118,7 +118,7 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
             <div className="px-5 py-4 border-b border-rf-line/15 flex flex-wrap items-center justify-between gap-3 bg-rf-surface/90">
               <div>
                 <h2 className="font-display text-base font-bold tracking-tight">
-                  17 Floor Plan Design Styles
+                  20 Floor Plan Design Styles
                 </h2>
                 <p className="text-xs text-rf-muted">
                   Reshapes architectural finishes, spatial layout grammar, and AI recommendations.
@@ -222,11 +222,23 @@ export const MovementSelector: React.FC<MovementSelectorProps> = ({
                         : 'border-rf-line/15 bg-rf-surface hover:border-rf-line/40'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sm text-rf-ink">{m.name}</span>
-                      <span className="font-mono text-[10px] text-rf-muted">{m.period}</span>
+                    <div className="flex items-start gap-2.5">
+                      {m.backdropUrl && (
+                        <img
+                          src={m.backdropUrl}
+                          alt={m.name}
+                          loading="lazy"
+                          className="w-16 h-12 rounded-[4px] border border-rf-ink/30 object-cover shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-sm text-rf-ink truncate">{m.name}</span>
+                          <span className="font-mono text-[10px] text-rf-muted shrink-0">{m.period}</span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-rf-muted line-clamp-2">{m.summary}</p>
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-rf-muted line-clamp-2">{m.summary}</p>
                     <div className="mt-2.5 flex items-center gap-1.5">
                       {[m.palette.bg, m.palette.wall, m.palette.floor, m.palette.primary, m.palette.accent].map(
                         (hex, i) => (

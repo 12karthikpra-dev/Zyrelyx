@@ -9,17 +9,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
+import json
+import urllib.request
 from backend.config import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_DRIVE_FOLDER_ID,
     DEFAULT_EPOCHS,
     DEFAULT_IMGSZ,
     FRONTEND_ORIGIN,
+    KAGGLE_API_TOKEN,
     MODELS_DIR,
+    POLYHAVEN_API_URL,
     RAW_DATA_DIR,
     UPLOADS_DIR,
     YOLO_BASE_MODEL,
 )
+from backend.dataset_catalog import get_dataset_catalog, get_integrations_status
 from backend.database import (
     get_dataset,
     get_training_run,
@@ -39,7 +44,11 @@ from backend.drive_service import (
     inspect_drive_folder,
 )
 from backend.optimizer import generate_layout_alternatives, score_layout
-from backend.ai_service import analyze_and_propose_redesign, parse_prompt_edit_deterministic
+from backend.ai_service import (
+    analyze_and_propose_redesign,
+    evaluate_visual_render,
+    parse_prompt_edit_deterministic,
+)
 from ml.dataset_prep import prepare_dataset
 from ml.infer_yolo import run_floorplan_inference
 from ml.train_yolo import (
@@ -387,6 +396,16 @@ def ai_redesign(payload: RedesignRequest) -> Dict[str, Any]:
     )
 
 
+@app.post("/api/ai/visual-evaluate")
+def ai_visual_evaluate(payload: RedesignRequest) -> Dict[str, Any]:
+    return evaluate_visual_render(
+        items=payload.items,
+        dimensions=payload.dimensions,
+        openings=payload.openings,
+        movement_id=payload.movement_id,
+    )
+
+
 # ---------------------------------------------------------------------------
 # 5. Projects (SQLite)
 # ---------------------------------------------------------------------------
@@ -398,3 +417,72 @@ def projects_list() -> Dict[str, Any]:
 @app.post("/api/projects")
 def projects_save(payload: ProjectPayload) -> Dict[str, Any]:
     return save_project_record(payload.model_dump())
+
+
+# ---------------------------------------------------------------------------
+# 6. Datasets, Provider Integrations & CC0 Asset APIs (LAYR_AI_Integration.md)
+# ---------------------------------------------------------------------------
+@app.get("/api/integrations/status")
+def integrations_status() -> Dict[str, Any]:
+    return get_integrations_status()
+
+
+@app.get("/api/datasets/catalog")
+def datasets_catalog() -> Dict[str, Any]:
+    catalog = get_dataset_catalog()
+    return {"datasets": catalog, "count": len(catalog)}
+
+
+@app.get("/api/kaggle/models")
+@app.get("/api/hf/models")
+def kaggle_hf_models() -> Dict[str, Any]:
+    return {
+        "datasets": get_dataset_catalog(),
+        "training_runs": list_training_runs(),
+        "models": {
+            "controlnet_models": ["BertChristiaens/controlnet-seg-room", "kujiale-ai/controlnet-layout"],
+        },
+    }
+
+
+@app.post("/api/kaggle/inspect")
+def kaggle_inspect(payload: Dict[str, Any]) -> Dict[str, Any]:
+    slug = str(payload.get("slug") or "").strip()
+    if not slug:
+        raise HTTPException(status_code=400, detail="Provide a Kaggle dataset slug (owner/dataset).")
+    token = KAGGLE_API_TOKEN or str(payload.get("kaggle_token") or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="KAGGLE_API_TOKEN is not configured on backend server.")
+    req = urllib.request.Request(
+        f"https://www.kaggle.com/api/v1/datasets/list/{slug}?pageSize=40",
+        headers={"Authorization": f"Bearer {token}", "User-Agent": "LAYR-DatasetSync/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    files = data.get("datasetFiles") or []
+    return {"slug": slug, "sample_count": len(files), "has_more": bool(data.get("nextPageToken")), "files": files[:30]}
+
+
+@app.get("/api/assets/polyhaven")
+def assets_polyhaven(t: str = Query("textures")) -> Dict[str, Any]:
+    req = urllib.request.Request(
+        f"{POLYHAVEN_API_URL}/assets?t={t}",
+        headers={"User-Agent": "LAYR-AssetBrowser/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = [
+        {"id": k, "name": v.get("name", k), "categories": v.get("categories", []), "tags": v.get("tags", [])}
+        for k, v in list(data.items())[:24]
+    ]
+    return {"provider": "polyhaven", "type": t, "assets": items}
+
+
+@app.get("/api/assets/polyhaven/files/{asset_id}")
+def assets_polyhaven_files(asset_id: str) -> Dict[str, Any]:
+    req = urllib.request.Request(
+        f"{POLYHAVEN_API_URL}/files/{asset_id}",
+        headers={"User-Agent": "LAYR-AssetBrowser/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))

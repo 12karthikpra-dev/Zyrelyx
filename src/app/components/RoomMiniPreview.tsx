@@ -36,16 +36,25 @@ export const RoomMiniPreview: React.FC<{
       className={`w-full h-full block ${className}`}
       style={{ backgroundColor: 'var(--rf-app-canvas)' }}
     >
-      {/* Room floor */}
-      <rect
-        x={0}
-        y={0}
-        width={w}
-        height={h}
-        fill="var(--rf-white)"
-        stroke="var(--rf-ink)"
-        strokeWidth={0.12}
-      />
+      {/* Room floor (polygon or rectangle) */}
+      {dimensions.polygon && dimensions.polygon.length >= 3 ? (
+        <polygon
+          points={dimensions.polygon.map((p) => `${p.x},${p.y}`).join(' ')}
+          fill="var(--rf-white)"
+          stroke="var(--rf-ink)"
+          strokeWidth={0.12}
+        />
+      ) : (
+        <rect
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          fill="var(--rf-white)"
+          stroke="var(--rf-ink)"
+          strokeWidth={0.12}
+        />
+      )}
 
       {/* Subtle floor grid */}
       <line x1={w / 2} y1={0} x2={w / 2} y2={h} stroke="var(--rf-app-grid)" strokeWidth={0.04} />

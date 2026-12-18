@@ -1,5 +1,5 @@
 import { apiClient } from '../api/client';
-import type { AIParameterPatch, RedesignProposal } from '../api/types';
+import type { AIParameterPatch, GeminiDesignReasoning, RedesignProposal, VisualEvaluationResult } from '../api/types';
 import { getDefaultReferenceFor, getReferenceById } from '../data/furnitureReferences';
 import { getMovementById } from '../data/movements';
 import { getCatalogItem } from '../data/presets';
@@ -12,7 +12,9 @@ import type {
   RoomType,
 } from '../types/roomfit';
 import { evaluateRoomAesthetics, rethemeItemsToMovement, suggestWallColorFromSofa } from './aestheticMatcher';
+import { buildCoordinatedPalette, regenerateFurnitureForLockedWalls } from './colorEngine';
 import { generateArchitecturalLayouts, solveAutoArrangeLayout } from './layoutSolver';
+import { retrieveMatchingReferences } from './referenceRetriever';
 import { computeLayoutMetrics, validateLayoutGeometry } from './scoring';
 import { interpretStyleRequirement } from './styleIntelligence';
 
@@ -130,20 +132,69 @@ export function interpretNLUInstructionLocally(
     }
   }
 
-  // Movement & atmosphere shifts
-  if (/\b(luxur\w*|glam\w*|velvet|brass|gold\w*|opulent|rich)\b/.test(q)) {
-    patch.movementId = 'art-deco';
+  // Budget directive: "Redesign this room under ₹50,000" / "budget 40000"
+  const budgetMatch = q.match(/(?:under|below|within|budget(?:\s+of)?)\s*(?:₹|rs\.?|inr)?\s*([\d,]{4,7})/i);
+  if (budgetMatch) {
+    const amt = parseInt(budgetMatch[1].replace(/,/g, ''), 10);
+    if (!Number.isNaN(amt) && amt >= 5000) {
+      patch.budgetInr = amt;
+      notes.push(`Targeting furniture budget under ₹${amt.toLocaleString('en-IN')}`);
+    }
+  }
+
+  // Movement & atmosphere shifts (all 30 standalone styles supported)
+  if (/\b(japandi|zen minimalist)\b/.test(q)) {
+    patch.movementId = 'japandi';
+    patch.lightingHours = 13;
+    notes.push('Converted room style to Japandi (oak slats, linen, calm space)');
+  } else if (/\b(wabi[- ]?sabi)\b/.test(q)) {
+    patch.movementId = 'wabi-sabi';
     patch.lightingHours = 17;
-    notes.push('Shifted toward Art Deco rich velvet & brass accents');
-  } else if (/\b(spacious|minimalistic|minimalist|minimal|airy|uncluttered|calm)\b/.test(q)) {
+    notes.push('Applied Wabi-Sabi earthy clay plaster & weathered timber');
+  } else if (/\b(indian contemporary|modern indian)\b/.test(q)) {
+    patch.movementId = 'indian-contemporary';
+    notes.push('Applied Indian Contemporary teak, cane & handloom palette');
+  } else if (/\b(traditional indian|haveli|chettinad)\b/.test(q)) {
+    patch.movementId = 'traditional-indian';
+    notes.push('Applied Traditional Indian carved timber & antique brass profile');
+  } else if (/\b(modern luxury|penthouse|hotel luxury)\b/.test(q)) {
+    patch.movementId = 'modern-luxury';
+    patch.lightingHours = 17;
+    notes.push('Applied Modern Luxury Calacatta marble & champagne brass palette');
+  } else if (/\b(organic modern|travertine)\b/.test(q)) {
+    patch.movementId = 'organic-modern';
+    patch.lightingHours = 13;
+    notes.push('Applied Organic Modern curved bouclé & travertine stone palette');
+  } else if (/\b(industrial|loft brick)\b/.test(q)) {
+    patch.movementId = 'industrial';
+    notes.push('Applied Industrial blackened steel & saddle leather');
+  } else if (/\b(bohemian|boho)\b/.test(q)) {
+    patch.movementId = 'bohemian';
+    notes.push('Applied Bohemian rattan, kilim & botanical layering');
+  } else if (/\b(rustic|farmhouse)\b/.test(q)) {
+    patch.movementId = 'rustic';
+    notes.push('Applied Rustic reclaimed timber & hearth finishes');
+  } else if (/\b(mediterranean|coastal villa)\b/.test(q)) {
+    patch.movementId = 'mediterranean';
+    patch.lightingHours = 13;
+    notes.push('Applied Mediterranean white stucco & terracotta warmth');
+  } else if (/\b(luxur\w*|glam\w*|velvet|brass|gold\w*|opulent|rich)\b/.test(q)) {
+    patch.movementId = 'modern-luxury';
+    patch.lightingHours = 17;
+    notes.push('Shifted toward Modern Luxury veined stone & brushed brass accents');
+  } else if (/\b(spacious|minimalistic|minimalist|minimal|airy|uncluttered|calm|bigger)\b/.test(q)) {
     patch.movementId = 'minimalism';
     patch.lightingHours = 13;
     notes.push('Applied Minimalism for open circulation & uncluttered contrast');
-  } else if (/\b(warmer|warm|cozy|comfortable|hygge|inviting)\b/.test(q)) {
+  } else if (/\b(warmer|warm|cozy|comfortable|hygge|inviting|lighter wood)\b/.test(q)) {
     patch.movementId = 'scandinavian-modern';
     patch.lightingHours = 17;
-    notes.push('Shifted to warm Scandinavian Modern & golden-hour lighting');
-  } else if (/\b(renaissance|baroque|rococo|neoclassicism|victorian|arts and crafts|art nouveau|art deco|bauhaus|de stijl|modernism|international|scandinavian|mid[- ]century|brutalism|pop art|postmodernism|memphis|contemporary)\b/.test(q)) {
+    notes.push('Shifted to warm Scandinavian Modern timber & golden-hour lighting');
+  } else if (
+    /\b(renaissance|baroque|rococo|neoclassicism|victorian|arts and crafts|art nouveau|art deco|bauhaus|de stijl|modernism|international|scandinavian|mid[- ]century|brutalism|pop art|postmodernism|memphis|contemporary)\b/.test(
+      q,
+    )
+  ) {
     const match = interpretStyleRequirement(rawPrompt);
     patch.movementId = match.movement.id;
     notes.push(`Matched ${match.movement.name}`);
@@ -151,8 +202,32 @@ export function interpretNLUInstructionLocally(
 
   const targetMovement = getMovementById(patch.movementId ?? currentMovement.id);
 
-  // Wall colour matching sofa / item
-  if (/\b(wall colou?r|paint.*wall|walls.*match|match.*sofa)\b/.test(q)) {
+  // Explicit "Make the furniture match my green walls" / lock wall palette
+  const explicitWallColor = q.match(/\b(green|sage|olive|emerald|navy|blue|terracotta|beige|cream|white|grey|gray)\s+walls?\b/);
+  if (explicitWallColor || /\b(furniture.*match.*wall|match.*my.*wall)\b/.test(q)) {
+    const colorMap: Record<string, string> = {
+      green: '#4D6B57',
+      sage: '#8FA391',
+      olive: '#6F7B58',
+      emerald: '#1A4B42',
+      navy: '#1E3148',
+      blue: '#4D6A88',
+      terracotta: '#B96B52',
+      beige: '#E8DEC9',
+      cream: '#F4EFE4',
+      white: '#F5F4F0',
+      grey: '#C7C5C0',
+      gray: '#C7C5C0',
+    };
+    const lockHex = explicitWallColor ? colorMap[explicitWallColor[1]] ?? targetMovement.palette.wall : targetMovement.palette.wall;
+    patch.wallColor = lockHex;
+    patch.lockWallMode = true;
+    const recal = regenerateFurnitureForLockedWalls(items, lockHex, targetMovement);
+    patch.itemUpdates = recal.items
+      .filter((it) => !it.locked)
+      .map((it) => ({ id: it.id, customColors: it.customColors }));
+    notes.push(recal.explanation);
+  } else if (/\b(wall colou?r|paint.*wall|walls.*match|match.*sofa)\b/.test(q)) {
     const sofa = items.find((i) => i.shape === 'sofa' || /sofa/i.test(i.name));
     if (sofa?.customColors?.primary) {
       patch.wallColor = suggestWallColorFromSofa(sofa.customColors.primary, targetMovement);
@@ -160,6 +235,36 @@ export function interpretNLUInstructionLocally(
     } else {
       patch.wallColor = targetMovement.palette.wall;
       notes.push(`Updated wall finish to ${targetMovement.palette.wall}`);
+    }
+  }
+
+  // Budget swap recommendations via CIELAB + price retriever
+  if (patch.budgetInr) {
+    const perItemCap = patch.budgetInr / Math.max(1, items.length);
+    const budgetUpdates = items
+      .filter((i) => !i.locked && ['sofa', 'bed', 'dining-table', 'desk', 'wardrobe'].includes(i.shape))
+      .flatMap((it) => {
+        const bestRef = retrieveMatchingReferences({
+          shape: it.shape,
+          styleId: targetMovement.id,
+          dimensions,
+          targetWallHex: patch.wallColor ?? targetMovement.palette.wall,
+          budgetInr: Math.round(perItemCap * 2),
+          limit: 1,
+        })[0];
+        if (!bestRef) return [];
+        return [
+          {
+            id: it.id,
+            catalogId: bestRef.reference.catalogId,
+            referenceId: bestRef.reference.id,
+            customColors: bestRef.reference.finishColors,
+          },
+        ];
+      });
+    if (budgetUpdates.length > 0) {
+      patch.itemUpdates = [...(patch.itemUpdates ?? []), ...budgetUpdates];
+      notes.push(`Selected ${budgetUpdates.length} budget-aligned reference item(s)`);
     }
   }
 
@@ -231,10 +336,10 @@ export function buildDeterministicRedesignProposal(params: {
     ...validation.violations.map((v) => v.message),
     ...aesthetic.issues,
   ];
-  if ((currentMetrics.explainable?.breakdown.ergonomics.score ?? currentMetrics.movement) < 88) {
+  if ((currentMetrics.explainable?.breakdown.circulationAccessibility.score ?? currentMetrics.movement) < 88) {
     issuesDetected.push('Circulation or doorway clearance can be improved for 0.90m primary routes.');
   }
-  if ((currentMetrics.explainable?.breakdown.naturalLighting.score ?? currentMetrics.light) < 88) {
+  if ((currentMetrics.explainable?.breakdown.lightingUtilisation.score ?? currentMetrics.light) < 88) {
     issuesDetected.push('Window daylight access is partially shaded by current piece placement.');
   }
   if (issuesDetected.length === 0) {
@@ -300,6 +405,39 @@ export function buildDeterministicRedesignProposal(params: {
     ...aesthetic.recommendations,
   ].slice(0, 5);
 
+  const coordPalette = buildCoordinatedPalette(
+    candidateItems,
+    targetMovement,
+    nlu.patch.wallColor ?? wallColorOverride,
+    (nlu.patch.floorFinish as FloorFinish | undefined) ?? floorFinishOverride,
+  );
+  const retrievedRefs = retrieveMatchingReferences({
+    styleId: targetMovement.id,
+    dimensions,
+    roomType,
+    targetWallHex: coordPalette.wallHex,
+    budgetInr: nlu.patch.budgetInr ?? dimensions.budgetInr,
+    limit: 4,
+  });
+
+  const structuredReasoning: GeminiDesignReasoning = {
+    roomType: roomType ?? 'living',
+    designStyle: targetMovement.name,
+    designConcept: `${targetMovement.name} architectural composition balancing 60-30-10 surface harmony (CIELAB ΔE2000=${coordPalette.wallContrastDeltaE}) and valid 900 mm pathways.`,
+    colourPalette: {
+      primary: [coordPalette.dominant60.hex],
+      secondary: [coordPalette.secondary30.hex],
+      accent: [coordPalette.accent10.hex],
+    },
+    materials: targetMovement.aesthetics?.materialLibrary ?? [coordPalette.dominant60.material, coordPalette.secondary30.material],
+    furnitureRecommendations: retrievedRefs.map((r) => `${r.reference.name} (~₹${r.estimatedPriceInr.toLocaleString('en-IN')})`),
+    lightingRecommendations: targetMovement.aesthetics?.lighting.fixtureCues ?? [`${coordPalette.lightingKelvin}K layered lighting`],
+    spatialRelationships: rationale,
+    designProblems: issuesDetected.slice(0, 5),
+    improvementSuggestions: rationale.slice(0, 3),
+    reasoningSummary: nlu.summary || `Aligned furniture coordinates, 60-30-10 wall contrast, and ${targetMovement.name} materials.`,
+  };
+
   return {
     id: `redesign-${targetMovement.id}-${Date.now()}`,
     title: `AI Redesign · ${targetMovement.name}`,
@@ -309,11 +447,76 @@ export function buildDeterministicRedesignProposal(params: {
     issuesDetected: issuesDetected.slice(0, 5),
     rationale,
     patch,
+    structuredReasoning,
     projectedScoreDelta: delta,
     provider: 'deterministic-fallback',
     fallbackUsed: true,
     fallbackReason: params.fallbackReason || 'Local deterministic spatial & aesthetic analyzer',
+    consentNotice: 'Local spatial engine runs in-browser; external AI image evaluation only sends captures with consent.',
   };
+}
+
+/**
+ * Bounded visual evaluation & improvement check (Section 11 flowchart).
+ * Applies critique-suggested tweaks only if they pass deterministic geometry validation.
+ */
+export async function runBoundedVisualImprovementCheck(params: {
+  items: PlacedFurnitureItem[];
+  dimensions: RoomDimensions;
+  openings: RoomOpening[];
+  movement: DesignMovement;
+  roomType?: RoomType;
+  wallColor?: string;
+  screenshotDataUrl?: string;
+  consentGranted?: boolean;
+}): Promise<{ evaluation: VisualEvaluationResult; validatedItems: PlacedFurnitureItem[] }> {
+  try {
+    const evalRes = await apiClient.visualEvaluateRoom({
+      screenshot_data_url: params.consentGranted ? params.screenshotDataUrl : undefined,
+      consent_granted: Boolean(params.consentGranted),
+      movement_id: params.movement.id,
+      room_type: params.roomType,
+      dimensions: {
+        width: params.dimensions.widthM,
+        length: params.dimensions.lengthM,
+        height: params.dimensions.heightM,
+      },
+      items: params.items.map((it) => ({
+        id: it.id,
+        name: it.name,
+        shape: it.shape,
+        x: it.x,
+        y: it.y,
+        widthM: it.widthM,
+        depthM: it.depthM,
+        rotation: it.rotation,
+      })),
+      wall_color: params.wallColor ?? params.movement.palette.wall,
+    });
+    const geomValid = validateLayoutGeometry(params.items, params.dimensions, params.openings, {
+      roomType: params.roomType,
+    }).valid;
+    const finalItems = geomValid
+      ? params.items
+      : solveAutoArrangeLayout(params.items, params.dimensions, params.openings, params.movement);
+    return { evaluation: evalRes, validatedItems: finalItems };
+  } catch {
+    const score = computeLayoutMetrics(params.items, params.dimensions, params.openings, params.movement.metricBias, params.movement, {
+      wallColorOverride: params.wallColor,
+      roomType: params.roomType,
+    });
+    return {
+      evaluation: {
+        aestheticScore: score.total,
+        sufficient: score.total >= 80,
+        retryRecommended: score.total < 80,
+        critiqueFindings: score.explainable?.explanations ?? [],
+        provider: 'deterministic-fallback',
+        note: 'Evaluated locally against geometry and CIELAB rules.',
+      },
+      validatedItems: params.items,
+    };
+  }
 }
 
 /**

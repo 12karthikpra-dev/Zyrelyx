@@ -3,14 +3,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 DEFAULT_WEIGHTS = {
-    "placement": 0.20,
-    "ergonomics": 0.15,
-    "colorHarmony": 0.15,
-    "movementAccuracy": 0.15,
-    "spaceUtilization": 0.10,
-    "naturalLighting": 0.10,
-    "materialCompatibility": 0.10,
-    "visualBalance": 0.05,
+    "spatialFunctionality": 0.25,
+    "circulationAccessibility": 0.20,
+    "furnitureCompatibility": 0.15,
+    "colourHarmony": 0.15,
+    "styleConsistency": 0.10,
+    "lightingUtilisation": 0.10,
+    "userPreferenceMatching": 0.05,
 }
 
 MOVEMENT_PROFILES: Dict[str, Dict[str, Any]] = {
@@ -34,23 +33,32 @@ MOVEMENT_PROFILES: Dict[str, Dict[str, Any]] = {
     "postmodernism": {"sym": "organic", "margin": 0.14, "coverage": 0.30, "wall": "#F1EAE2", "primary": "#7A4E7A"},
     "memphis-design": {"sym": "organic", "margin": 0.14, "coverage": 0.29, "wall": "#FAF6EE", "primary": "#E96B84"},
     "contemporary": {"sym": "balanced", "margin": 0.14, "coverage": 0.29, "wall": "#EFECE5", "primary": "#1E4643"},
+    "japandi": {"sym": "balanced", "margin": 0.20, "coverage": 0.22, "wall": "#EDE7DC", "primary": "#CFC4B2"},
+    "industrial": {"sym": "balanced", "margin": 0.14, "coverage": 0.28, "wall": "#C8B9AC", "primary": "#7A482B"},
+    "bohemian": {"sym": "organic", "margin": 0.12, "coverage": 0.31, "wall": "#F2E7D8", "primary": "#C46D45"},
+    "rustic": {"sym": "balanced", "margin": 0.14, "coverage": 0.31, "wall": "#EAE0D0", "primary": "#73573E"},
+    "mediterranean": {"sym": "balanced", "margin": 0.16, "coverage": 0.27, "wall": "#F5F0E6", "primary": "#E6DFD3"},
+    "wabi-sabi": {"sym": "organic", "margin": 0.22, "coverage": 0.21, "wall": "#DDD5C8", "primary": "#C7BFB2"},
+    "indian-contemporary": {"sym": "balanced", "margin": 0.14, "coverage": 0.29, "wall": "#F0EAD8", "primary": "#C98A3E"},
+    "traditional-indian": {"sym": "strict", "margin": 0.14, "coverage": 0.32, "wall": "#EDE0CA", "primary": "#7D3B26"},
+    "modern-luxury": {"sym": "strict", "margin": 0.16, "coverage": 0.28, "wall": "#E8E3DA", "primary": "#2A3338"},
+    "organic-modern": {"sym": "balanced", "margin": 0.16, "coverage": 0.27, "wall": "#F2ECE1", "primary": "#E6DFD2"},
 }
 
 LEGACY_MOVEMENT_ALIASES = {
     "minimalist": "minimalism",
     "scandinavian": "scandinavian-modern",
-    "japandi": "minimalism",
     "modern": "modernism",
-    "industrial": "brutalism",
-    "bohemian": "art-nouveau",
     "traditional": "renaissance",
-    "eclectic": "postmodernism",
+    "eclectic": "bohemian",
     "transitional": "neoclassicism",
-    "rustic-farmhouse": "arts-and-crafts",
-    "mediterranean": "renaissance",
+    "rustic-farmhouse": "rustic",
     "cottagecore": "art-nouveau",
     "shabby-chic": "rococo",
     "dark-academia": "victorian",
+    "coastal": "mediterranean",
+    "luxury": "modern-luxury",
+    "indian": "indian-contemporary",
 }
 
 
@@ -259,23 +267,24 @@ def score_layout(
     m_score = clamp(ergonomics + float(bias.get("movement", 0)))
     l_score = clamp(light + float(bias.get("light", 0)))
     s_score = clamp(space + float(bias.get("space", 0)))
-    p_score = clamp(placement)
+    p_score = clamp((placement * 0.65) + (space * 0.35))
     c_score = 86
     mv_acc = 88
     mat_score = 86
     vb_score = clamp(visual_balance)
+    furn_compat = clamp((mat_score * 0.6) + (vb_score * 0.4))
+    pref_score = 88
 
     total = int(
         round(
             (
-                p_score * w_cfg["placement"]
-                + m_score * w_cfg["ergonomics"]
-                + c_score * w_cfg["colorHarmony"]
-                + mv_acc * w_cfg["movementAccuracy"]
-                + s_score * w_cfg["spaceUtilization"]
-                + l_score * w_cfg["naturalLighting"]
-                + mat_score * w_cfg["materialCompatibility"]
-                + vb_score * w_cfg["visualBalance"]
+                p_score * w_cfg["spatialFunctionality"]
+                + m_score * w_cfg["circulationAccessibility"]
+                + furn_compat * w_cfg["furnitureCompatibility"]
+                + c_score * w_cfg["colourHarmony"]
+                + mv_acc * w_cfg["styleConsistency"]
+                + l_score * w_cfg["lightingUtilisation"]
+                + pref_score * w_cfg["userPreferenceMatching"]
             )
             / tot_w
         )
@@ -293,14 +302,13 @@ def score_layout(
             "total": total,
             "explanations": explanations,
             "breakdown": {
-                "placement": {"score": p_score, "weight": w_cfg["placement"], "kind": "geometric"},
-                "ergonomics": {"score": m_score, "weight": w_cfg["ergonomics"], "kind": "geometric"},
-                "colorHarmony": {"score": c_score, "weight": w_cfg["colorHarmony"], "kind": "estimated"},
-                "movementAccuracy": {"score": mv_acc, "weight": w_cfg["movementAccuracy"], "kind": "estimated"},
-                "spaceUtilization": {"score": s_score, "weight": w_cfg["spaceUtilization"], "kind": "geometric"},
-                "naturalLighting": {"score": l_score, "weight": w_cfg["naturalLighting"], "kind": "geometric"},
-                "materialCompatibility": {"score": mat_score, "weight": w_cfg["materialCompatibility"], "kind": "estimated"},
-                "visualBalance": {"score": vb_score, "weight": w_cfg["visualBalance"], "kind": "geometric"},
+                "spatialFunctionality": {"score": p_score, "weight": w_cfg["spatialFunctionality"], "kind": "geometric"},
+                "circulationAccessibility": {"score": m_score, "weight": w_cfg["circulationAccessibility"], "kind": "geometric"},
+                "furnitureCompatibility": {"score": furn_compat, "weight": w_cfg["furnitureCompatibility"], "kind": "estimated"},
+                "colourHarmony": {"score": c_score, "weight": w_cfg["colourHarmony"], "kind": "estimated"},
+                "styleConsistency": {"score": mv_acc, "weight": w_cfg["styleConsistency"], "kind": "estimated"},
+                "lightingUtilisation": {"score": l_score, "weight": w_cfg["lightingUtilisation"], "kind": "geometric"},
+                "userPreferenceMatching": {"score": pref_score, "weight": w_cfg["userPreferenceMatching"], "kind": "estimated"},
             },
         },
     }
@@ -335,15 +343,15 @@ def _solve_positions_with_ortools(
         variant = _variant_for_item(it)
         if it.get("locked"):
             rot = int(round(float(it.get("rotation", 0)))) % 360
-        elif profile == "daylight-first" and variant in {"sofa", "bed"}:
+        elif profile == "natural-light-optimised" and variant in {"sofa", "bed"}:
             win_wall = str(windows[0].get("wall", "top")) if windows else "top"
             rot = 180 if win_wall == "top" else (0 if win_wall == "bottom" else (90 if win_wall == "left" else 270))
-        elif profile == "cozy-corner" and variant == "chair":
+        elif profile == "aesthetic-focused" and variant == "chair":
             rot = 225
-        elif profile == "open-flow" and variant == "chair":
+        elif profile == "space-optimised" and variant == "chair":
             rot = 315
         elif variant in {"shelf", "wardrobe"}:
-            rot = 90 if profile != "social-hub" else 0
+            rot = 90 if profile != "balanced-designer" else 0
         else:
             rot = int(round(float(it.get("rotation", 0)))) % 360
         rotations.append(rot)
@@ -428,13 +436,13 @@ def _solve_positions_with_ortools(
         elif room_type == "study" and variant == "desk":
             target_x = int(round(0.24 * max_x))
             target_y = int(round(0.40 * max_y))
-        elif profile == "open-flow":
+        elif profile == "space-optimised":
             target_x = int(round((0.45 if variant in {"sofa", "table", "coffee-table"} else 0.82) * max_x))
             target_y = int(round((0.28 if variant == "sofa" else 0.52) * max_y))
-        elif profile == "cozy-corner":
+        elif profile == "aesthetic-focused":
             target_x = int(round((0.28 if variant in {"sofa", "table", "coffee-table"} else 0.82) * max_x))
             target_y = int(round((0.30 if variant == "sofa" else 0.60) * max_y))
-        elif profile == "daylight-first":
+        elif profile == "natural-light-optimised":
             target_x = int(round((0.50 if variant in {"sofa", "table", "coffee-table"} else 0.20) * max_x))
             target_y = int(round((0.62 if variant == "sofa" else 0.38) * max_y))
         else:
@@ -473,10 +481,11 @@ def generate_layout_alternatives(
     room_l = float(dimensions.get("length", dimensions.get("lengthM", 3.9)))
 
     profiles = [
-        ("open-flow", "Open flow", "Anchors seating along a solid wall preserving clear door-to-window paths."),
-        ("cozy-corner", "Zoned nook", "Tucks seating into a sheltered corner with perimeter storage alignment."),
-        ("daylight-first", "Daylight first", "Orients seating and study zones toward natural light without window blocking."),
-        ("social-hub", "Social hub", "Balanced gathering arrangement centered on conversation and ergonomic reach."),
+        ("space-optimised", "Space Optimised", "Maximizes unobstructed 900 mm circulation corridors and open negative space."),
+        ("aesthetic-focused", "Aesthetic Focused", "Highlights balanced focal symmetry, visual rhythm, and style-matched proportions."),
+        ("functionality-focused", "Functionality Focused", "Prioritizes practical ergonomic reaches, seating gaps, and clear storage swings."),
+        ("natural-light-optimised", "Natural Light Optimised", "Orients work/lounge zones to maximize glare-free daylight from windows."),
+        ("balanced-designer", "Balanced Designer Recommendation", "Combines circulation, daylight, aesthetic poise, and daily usability."),
     ]
 
     alternatives: List[Dict[str, Any]] = []

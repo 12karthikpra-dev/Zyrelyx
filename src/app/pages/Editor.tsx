@@ -7,17 +7,20 @@ import { FurnitureOptionPicker } from '../../components/FurnitureOptionPicker';
 import { RoomCanvas } from '../../components/RoomCanvas';
 import { RoomSwitcherBar } from '../../components/RoomSwitcherBar';
 import { Slab } from '../../components/Slab';
-import { interpretNLUInstructionLocally } from '../../utils/aiRedesign';
+import { interpretNLUInstructionLocally, runBoundedVisualImprovementCheck } from '../../utils/aiRedesign';
+import { regenerateEnvelopeForLockedFurniture, regenerateFurnitureForLockedWalls } from '../../utils/colorEngine';
 import { assembleHouseLayouts } from '../../utils/houseBuilder';
 
 const LazyRoomScene = lazy(() => import('../../components/3d/RoomScene'));
 import { useProject } from '../../context/ProjectContext';
 import {
+  getDefaultReferenceFor,
   getReferenceOptionsByGroup,
   getReferenceOptionsForItem,
   inferReferenceGroupFromItem,
 } from '../../data/furnitureReferences';
 import { FURNITURE_CATALOG } from '../../data/presets';
+import { getMovementById } from '../../data/movements';
 import type {
   AISuggestion,
   FurnitureReferenceGroup,
@@ -88,6 +91,9 @@ export const Editor: React.FC = () => {
     applyRedesignProposal,
     deleteEditorItem,
     selectActiveRoom,
+    addRoomZone,
+    reshapeActiveRoom,
+    selectMovement,
     applyAISuggestion,
     dismissAISuggestion,
     reoptimizeEditor,
@@ -290,10 +296,12 @@ export const Editor: React.FC = () => {
     window.setTimeout(() => endInteracting(), 450);
   };
 
-  const handleAIRedesignClick = async () => {
+  const handleAIRedesignClick = async (instructionOverride?: string) => {
     setRedesignLoading(true);
     try {
-      const proposal = await requestRedesignProposal(editorStylePrompt.trim() || undefined);
+      const proposal = await requestRedesignProposal(
+        (typeof instructionOverride === 'string' ? instructionOverride : editorStylePrompt).trim() || undefined,
+      );
       setRedesignProposal(proposal);
     } finally {
       setRedesignLoading(false);
@@ -575,7 +583,7 @@ export const Editor: React.FC = () => {
               <button
                 type="button"
                 data-testid="ai-redesign-btn"
-                onClick={handleAIRedesignClick}
+                onClick={() => handleAIRedesignClick()}
                 disabled={redesignLoading}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-forest text-white hover:opacity-95 font-mono text-[10px] font-bold cursor-pointer min-h-[30px]"
                 title="Analyze placement, colours, lighting, and circulation and propose a harmonized interior redesign"
@@ -680,10 +688,16 @@ export const Editor: React.FC = () => {
                     onTimeOfDayChange={setTimeOfDayHours}
                     housePlacements={housePlacements}
                     activeRoomId={state.activeRoomId}
+                    rooms={state.rooms}
                     onSelectRoom={(rmId) => {
                       selectActiveRoom(rmId);
                       pushToast({ title: 'Entered room', tone: 'info' });
                     }}
+                    onReshapeRoom={reshapeActiveRoom}
+                    onQuickAddRoom={(rt, label) => addRoomZone({ roomType: rt, name: label })}
+                    onSelectMovementId={(mvId) => selectMovement(mvId)}
+                    onTriggerRedesign={(prompt) => handleAIRedesignClick(prompt)}
+                    onAutoArrange={handleReoptimize}
                     reducedMotion={reducedMotion}
                     onRenderSnapshotReady={(fn) => {
                       snapshotCaptureRef.current = fn;
@@ -933,14 +947,13 @@ export const Editor: React.FC = () => {
                   <div className="pt-2 border-t border-rf-sage flex flex-col gap-1 font-mono text-[9.5px]">
                     {(
                       [
-                        ['placement', 'Placement (20%)'],
-                        ['ergonomics', 'Ergonomics (15%)'],
-                        ['colorHarmony', 'Colour Harmony (15%)'],
-                        ['movementAccuracy', 'Movement Fit (15%)'],
-                        ['spaceUtilization', 'Space Use (10%)'],
-                        ['naturalLighting', 'Daylight (10%)'],
-                        ['materialCompatibility', 'Materials (10%)'],
-                        ['visualBalance', 'Balance (5%)'],
+                        ['spatialFunctionality', 'Spatial Function (25%)'],
+                        ['circulationAccessibility', 'Circulation & Access (20%)'],
+                        ['furnitureCompatibility', 'Furniture & Materials (15%)'],
+                        ['colourHarmony', 'CIELAB Colour (15%)'],
+                        ['styleConsistency', 'Style Consistency (10%)'],
+                        ['lightingUtilisation', 'Natural Lighting (10%)'],
+                        ['userPreferenceMatching', 'User Preferences (5%)'],
                       ] as const
                     ).map(([k, lbl]) => {
                       const d = liveMetrics.explainable!.breakdown[k];
@@ -1138,6 +1151,33 @@ export const Editor: React.FC = () => {
                         return;
                       }
                     }
+                    const nlu = interpretNLUInstructionLocally(
+                      rawPrompt,
+                      state.editorItems,
+                      selectedMovement,
+                      state.dimensions,
+                    );
+                    if (
+                      nlu.patch.movementId ||
+                      nlu.patch.wallColor ||
+                      nlu.patch.budgetInr ||
+                      nlu.patch.lockWallMode ||
+                      (nlu.patch.itemUpdates && nlu.patch.itemUpdates.length > 0)
+                    ) {
+                      if (nlu.patch.movementId) selectMovement(nlu.patch.movementId);
+                      if (nlu.patch.wallColor) setWallColorOverride(nlu.patch.wallColor);
+                      if (nlu.patch.lightingHours) setTimeOfDayHours(nlu.patch.lightingHours);
+                      if (nlu.patch.itemUpdates && nlu.patch.itemUpdates.length > 0) {
+                        updateEditorItems(
+                          state.editorItems.map((it) => {
+                            const upd = nlu.patch.itemUpdates?.find((u) => u.id === it.id);
+                            return upd ? { ...it, customColors: upd.customColors ?? it.customColors } : it;
+                          }),
+                        );
+                      }
+                      pushToast({ title: nlu.summary, tone: 'good' });
+                      return;
+                    }
                     const match = applyDesignRequirement(rawPrompt);
                     pushToast({ title: `AI matched: ${match.movement.name}`, tone: 'good' });
                   }}
@@ -1166,6 +1206,60 @@ export const Editor: React.FC = () => {
                     { value: 'full', label: 'Full' },
                   ]}
                 />
+                <div className="grid grid-cols-2 gap-1 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeWall = state.wallColorOverride ?? selectedMovement.palette.wall;
+                      const out = regenerateFurnitureForLockedWalls(
+                        state.editorItems,
+                        activeWall,
+                        selectedMovement,
+                        state.floorFinishOverride,
+                      );
+                      updateEditorItems(out.items);
+                      pushToast({ title: `Furniture tuned to wall ${activeWall} (ΔE=${out.palette.wallContrastDeltaE})`, tone: 'good' });
+                    }}
+                    className="px-1.5 py-1 rounded-[4px] border border-rf-ink/40 bg-rf-white hover:bg-rf-cream font-mono text-[9.5px] font-bold text-app-line cursor-pointer truncate"
+                    title="Keep current wall colour and adjust furniture upholstery & wood via CIELAB"
+                  >
+                    Lock Walls → Fit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const out = regenerateEnvelopeForLockedFurniture(state.editorItems, selectedMovement);
+                      setWallColorOverride(out.wallColor);
+                      setFloorFinishOverride(out.floorFinish);
+                      pushToast({ title: `Walls set to ${out.wallColor} (ΔE=${out.palette.wallContrastDeltaE})`, tone: 'good' });
+                    }}
+                    className="px-1.5 py-1 rounded-[4px] border border-rf-ink/40 bg-rf-white hover:bg-rf-cream font-mono text-[9.5px] font-bold text-app-line cursor-pointer truncate"
+                    title="Keep current furniture colours and regenerate compatible wall paint & floor"
+                  >
+                    Lock Sofa → Walls
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const out = await runBoundedVisualImprovementCheck({
+                      items: state.editorItems,
+                      dimensions: state.dimensions,
+                      openings: state.openings,
+                      movement: selectedMovement,
+                      roomType: state.roomType,
+                      wallColor: state.wallColorOverride ?? selectedMovement.palette.wall,
+                      consentGranted: false,
+                    });
+                    pushToast({
+                      title: `Critique: ${out.evaluation.aestheticScore}/99 (${out.evaluation.sufficient ? 'Sufficient' : 'Needs refinement'})`,
+                      tone: out.evaluation.sufficient ? 'good' : 'info',
+                    });
+                  }}
+                  className="w-full px-2 py-1 rounded-[4px] border border-rf-ink/35 bg-rf-sun/45 hover:bg-rf-sun/75 font-mono text-[9.5px] font-bold text-rf-ink cursor-pointer"
+                >
+                  Run AI Visual Critique Check
+                </button>
               </div>
 
               {/* Ergonomic Suggestions */}
@@ -1278,6 +1372,49 @@ export const Editor: React.FC = () => {
                 {redesignProposal.fallbackUsed ? 'Deterministic Analyzer' : redesignProposal.provider.toUpperCase()}
               </Pill>
             </div>
+
+            {(() => {
+              const targetMov = redesignProposal.patch.movementId
+                ? getMovementById(redesignProposal.patch.movementId)
+                : selectedMovement;
+              return (
+                <div className="flex items-center gap-3 p-2 rounded-[6px] border border-rf-ink/30 bg-rf-cream/65">
+                  {(() => {
+                    const heroImg = getDefaultReferenceFor('sofa-3', targetMov.id)?.imageUrl || targetMov.backdropUrl;
+                    return heroImg ? (
+                      <img
+                        src={heroImg}
+                        alt={targetMov.name}
+                        className="w-24 h-16 rounded-[4px] border border-rf-ink object-cover shrink-0"
+                      />
+                    ) : null;
+                  })()}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[10px] font-bold text-app-line truncate">
+                      Style Vision: {targetMov.name}
+                    </p>
+                    <p className="font-body text-[11px] text-app-muted line-clamp-2">
+                      {targetMov.summary}
+                    </p>
+                    <div className="flex items-center gap-1 mt-1">
+                      {[
+                        redesignProposal.patch.wallColor ?? targetMov.palette.wall,
+                        targetMov.palette.floor,
+                        targetMov.palette.primary,
+                        targetMov.palette.accent,
+                      ].map((hex, i) => (
+                        <span
+                          key={i}
+                          className="w-3.5 h-3.5 rounded-full border border-rf-ink/50"
+                          style={{ backgroundColor: hex }}
+                          title={hex}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <p className="font-body text-xs text-app-muted leading-relaxed">
               {redesignProposal.summary}

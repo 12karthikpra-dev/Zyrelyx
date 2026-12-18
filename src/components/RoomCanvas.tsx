@@ -203,12 +203,16 @@ export const RoomCanvas: React.FC<RoomCanvasProps> = ({
     setDragState(null);
   };
 
-  const floorPts = [
-    project(0, 0, 0),
-    project(dimensions.widthM, 0, 0),
-    project(dimensions.widthM, dimensions.lengthM, 0),
-    project(0, dimensions.lengthM, 0),
-  ];
+  const floorPts = (
+    dimensions.polygon && dimensions.polygon.length >= 3
+      ? dimensions.polygon
+      : [
+          { x: 0, y: 0 },
+          { x: dimensions.widthM, y: 0 },
+          { x: dimensions.widthM, y: dimensions.lengthM },
+          { x: 0, y: dimensions.lengthM },
+        ]
+  ).map((pt) => project(pt.x, pt.y, 0));
   const floorPoly = floorPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
   const backLeftWall = [

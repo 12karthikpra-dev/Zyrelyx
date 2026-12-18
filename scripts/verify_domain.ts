@@ -4,12 +4,16 @@ import { FURNITURE_REFERENCES } from '../src/data/furnitureReferences';
 import { DEFAULT_SCORE_WEIGHTS, CANONICAL_MOVEMENT_IDS, type PlacedFurnitureItem, type RoomDimensions, type RoomOpening } from '../src/types/roomfit';
 import { evaluateRoomAesthetics, rethemeItemsToMovement } from '../src/utils/aestheticMatcher';
 import { buildDeterministicRedesignProposal, interpretNLUInstructionLocally } from '../src/utils/aiRedesign';
+import { deltaE2000, regenerateEnvelopeForLockedFurniture, regenerateFurnitureForLockedWalls } from '../src/utils/colorEngine';
 import { generateArchitecturalLayouts } from '../src/utils/layoutSolver';
+import { retrieveMatchingReferences } from '../src/utils/referenceRetriever';
+import { analyzeRoom } from '../src/utils/roomAnalyzer';
+import { buildRoomPolygon } from '../src/utils/roomShape';
 import { computeExplainableScore, validateLayoutGeometry } from '../src/utils/scoring';
 
-// 1. Verify all 20 movements & 75 references
-assert.equal(CANONICAL_MOVEMENT_IDS.length, 20, 'Expected 20 canonical movement IDs');
-assert.equal(DESIGN_MOVEMENTS.length, 20, 'Expected 20 full movement specs');
+// 1. Verify all 30 canonical styles & 75 references
+assert.equal(CANONICAL_MOVEMENT_IDS.length, 30, 'Expected 30 canonical style IDs');
+assert.equal(DESIGN_MOVEMENTS.length, 30, 'Expected 30 full style specs');
 assert.equal(FURNITURE_REFERENCES.length, 75, 'Expected 75 furniture references');
 
 for (const mv of DESIGN_MOVEMENTS) {
@@ -113,9 +117,12 @@ assert.equal(
   'Must reject modified locked item',
 );
 
-// 4. Multi-room-type Solver Checks (Living with locked Coffee Table + compact sofa, Bedroom, Study, Kitchen, Dining, Infeasible wardrobe)
+// 4. Multi-room-type & Section 13 Solver Checks (8x10, 10x12, 12x14 bedrooms, 15x20 living, studio, L-shape, T-alcove, multi-openings, locks, budget, 30 styles)
 const scandi = getMovementById('scandinavian-modern');
 const artDeco = getMovementById('art-deco');
+const japandi = getMovementById('japandi');
+const indianContemp = getMovementById('indian-contemporary');
+const modLuxury = getMovementById('modern-luxury');
 
 const livingItems: PlacedFurnitureItem[] = [
   mkItem({ id: 'sofa', catalogId: 'sofa-3', name: '3-Seat Sofa', widthM: 2.0, depthM: 0.88, x: 2.4, y: 1.2 }),
@@ -123,11 +130,79 @@ const livingItems: PlacedFurnitureItem[] = [
   mkItem({ id: 'chair', catalogId: 'lounge-chair', name: 'Lounge Chair', shape: 'chair', widthM: 0.8, depthM: 0.8, x: 3.8, y: 2.2 }),
 ];
 const livingLayouts = generateArchitecturalLayouts(livingItems, stdDims, stdOpenings, scandi.metricBias, scandi, { roomType: 'living' });
-assert.ok(livingLayouts.length >= 1 && livingLayouts.length <= 4, 'Must generate 1..4 deduplicated living layouts');
+assert.ok(livingLayouts.length >= 1 && livingLayouts.length <= 5, 'Must generate up to 5 deduplicated living layouts');
 assert.equal(livingLayouts[0].valid, true, 'Best living layout must be geometrically valid');
+assert.ok(livingLayouts[0].designConcept && (livingLayouts[0].advantages?.length ?? 0) > 0, 'Must expose Section 10 design metadata');
 const lockedCoffee = livingLayouts[0].items.find((i) => i.id === 'coffee')!;
 assert.ok(Math.abs(lockedCoffee.x - 2.4) < 0.02 && Math.abs(lockedCoffee.y - 2.25) < 0.02, 'Locked coffee table must remain fixed');
 assert.ok(livingLayouts[0].explainable && livingLayouts[0].explainable.explanations.length > 0, 'Must include plain-language explanations');
+
+// Section 13: 8x10 ft bedroom (2.44x3.05m), 10x12 ft (3.05x3.66m), 12x14 ft (3.66x4.27m)
+const bedSizes: Array<[string, RoomDimensions]> = [
+  ['8x10ft', { widthM: 2.44, lengthM: 3.05, heightM: 2.75 }],
+  ['10x12ft', { widthM: 3.05, lengthM: 3.66, heightM: 2.8 }],
+  ['12x14ft', { widthM: 3.66, lengthM: 4.27, heightM: 2.85 }],
+];
+for (const [label, bDims] of bedSizes) {
+  const compactBedItems: PlacedFurnitureItem[] = [
+    mkItem({ id: 'bed', catalogId: 'queen-bed', name: 'Bed', shape: 'bed', widthM: label === '8x10ft' ? 1.4 : 1.6, depthM: 1.95, x: 1.2, y: 1.2 }),
+    mkItem({ id: 'ns1', catalogId: 'side-table', name: 'Nightstand', shape: 'nightstand', widthM: 0.45, depthM: 0.42, x: 0.4, y: 0.6 }),
+  ];
+  const ops: RoomOpening[] = [
+    { id: 'd1', kind: 'door', wall: 'bottom', offsetM: 0.25, widthM: 0.8 },
+    { id: 'w1', kind: 'window', wall: 'top', offsetM: 0.6, widthM: 1.1 },
+  ];
+  const resB = generateArchitecturalLayouts(compactBedItems, bDims, ops, japandi.metricBias, japandi, { roomType: 'bedroom' });
+  assert.equal(resB[0].valid, true, `Bedroom ${label} must resolve cleanly`);
+}
+
+// Section 13: 15x20 ft living room (4.57x6.10m) & Small Studio & L-Shaped & Irregular T-Alcove & Multi-Door
+const bigLiving: RoomDimensions = { widthM: 4.57, lengthM: 6.1, heightM: 3.0, budgetInr: 75000 };
+const bigLivingRes = generateArchitecturalLayouts(livingItems, bigLiving, stdOpenings, modLuxury.metricBias, modLuxury, { roomType: 'living' });
+assert.equal(bigLivingRes[0].valid, true, '15x20 ft living room must be valid');
+
+const studioDims: RoomDimensions = { widthM: 3.9, lengthM: 4.5, heightM: 2.8 };
+const studioItems: PlacedFurnitureItem[] = [
+  mkItem({ id: 'bed', catalogId: 'queen-bed', name: 'Bed', shape: 'bed', widthM: 1.45, depthM: 1.9, x: 1.0, y: 1.1 }),
+  mkItem({ id: 'sofa', catalogId: 'sofa-3', name: 'Compact Sofa', shape: 'sofa', widthM: 1.5, depthM: 0.85, x: 2.9, y: 2.4 }),
+];
+assert.equal(generateArchitecturalLayouts(studioItems, studioDims, stdOpenings, scandi.metricBias, scandi, { roomType: 'studio' })[0].valid, true, 'Studio must solve cleanly');
+
+const lPoly = buildRoomPolygon(5.2, 4.4, 'l-left');
+const lDims: RoomDimensions = { widthM: 5.2, lengthM: 4.4, heightM: 2.8, shapePreset: 'l-left', polygon: lPoly };
+const lRes = generateArchitecturalLayouts(livingItems, lDims, stdOpenings, indianContemp.metricBias, indianContemp, { polygon: lPoly, roomType: 'living' });
+assert.ok(lRes.length >= 1, 'L-shaped room must generate candidate options');
+
+const tPoly = buildRoomPolygon(5.0, 4.4, 't-alcove');
+const tDims: RoomDimensions = { widthM: 5.0, lengthM: 4.4, heightM: 2.8, shapePreset: 't-alcove', polygon: tPoly };
+const multiOpenings: RoomOpening[] = [
+  { id: 'd1', kind: 'door', wall: 'bottom', offsetM: 0.8, widthM: 0.9 },
+  { id: 'd2', kind: 'door', wall: 'right', offsetM: 1.8, widthM: 0.85 },
+  { id: 'w1', kind: 'window', wall: 'top', offsetM: 1.4, widthM: 1.8 },
+  { id: 'w2', kind: 'window', wall: 'left', offsetM: 1.2, widthM: 1.3 },
+];
+const tRes = generateArchitecturalLayouts(livingItems, tDims, multiOpenings, scandi.metricBias, scandi, { polygon: tPoly, roomType: 'living' });
+assert.ok(tRes.length >= 1, 'Irregular T-alcove + multi-opening room must generate options');
+
+// Section 2: Room analyzer confirmation rule
+const uncalAnalysis = analyzeRoom({
+  dimensions: { widthM: 4.2, lengthM: 3.6, heightM: 2.8, uncalibratedSource: true },
+  openings: stdOpenings,
+  items: livingItems,
+  sourceKind: 'upload',
+});
+assert.equal(uncalAnalysis.requiresDimensionConfirmation, true, 'Uncalibrated upload must ask for dimension confirmation');
+
+// Section 6: CIELAB & Lock modes
+assert.ok(deltaE2000('#FFFFFF', '#000000') > 90, 'CIELAB DeltaE2000 separation for B/W');
+const wallLockedOut = regenerateFurnitureForLockedWalls(livingItems, '#4D6B57', japandi);
+assert.ok(wallLockedOut.palette.wallContrastDeltaE >= 14, 'Wall lock mode keeps furniture legible against green walls');
+const furnLockedOut = regenerateEnvelopeForLockedFurniture(livingItems, modLuxury);
+assert.ok(furnLockedOut.wallColor.startsWith('#'), 'Furniture lock mode yields valid wall HEX');
+
+// Section 8: Reference image retrieval
+const retrieved = retrieveMatchingReferences({ shape: 'sofa', styleId: 'japandi', dimensions: stdDims, budgetInr: 45000, limit: 3 });
+assert.ok(retrieved.length > 0 && retrieved[0].similarityScore > 0, 'Reference retriever must rank relevant catalog matches');
 
 // Bedroom check
 const bedroomItems: PlacedFurnitureItem[] = [
@@ -146,7 +221,7 @@ const studyItems: PlacedFurnitureItem[] = [
 const studyLayouts = generateArchitecturalLayouts(studyItems, stdDims, stdOpenings, scandi.metricBias, scandi, { roomType: 'study' });
 assert.equal(studyLayouts[0].valid, true, 'Study layout must be valid');
 
-// Infeasible oversized room check
+// Infeasible oversized room check -> must flag conflict & never silently shrink
 const tinyDims: RoomDimensions = { widthM: 1.8, lengthM: 1.8, heightM: 2.8 };
 const giantItems: PlacedFurnitureItem[] = [
   mkItem({ id: 'giant', catalogId: 'wardrobe', name: 'Oversized Wardrobe', shape: 'wardrobe', widthM: 2.4, depthM: 0.8 }),
@@ -154,20 +229,27 @@ const giantItems: PlacedFurnitureItem[] = [
 const infeasibleLayouts = generateArchitecturalLayouts(giantItems, tinyDims, stdOpenings, scandi.metricBias, scandi);
 assert.equal(infeasibleLayouts[0].valid, false, 'Oversized wardrobe in tiny room must be marked invalid');
 assert.ok(infeasibleLayouts[0].description.includes('Constraint conflict'), 'Infeasible layout must report blocking constraint');
+assert.ok((infeasibleLayouts[0].fitConflicts?.length ?? 0) > 0, 'Infeasible layout must report fitConflicts instead of shrinking');
 
-// 5. Aesthetic Transformation & NLU checks
+// 5. Aesthetic Transformation & Section 12 NLU checks
 const artDecoItems = rethemeItemsToMovement(livingItems, artDeco, { preserveLocked: true });
 assert.equal(artDecoItems.find((i) => i.id === 'coffee')!.customColors, livingItems.find((i) => i.id === 'coffee')!.customColors, 'Locked coffee table colors stay preserved');
 assert.notEqual(artDecoItems.find((i) => i.id === 'sofa')!.customColors?.primary, livingItems.find((i) => i.id === 'sofa')!.customColors?.primary, 'Unlocked sofa finishes transform on movement switch');
 
 const nluLux = interpretNLUInstructionLocally('Make my room more luxurious', livingItems, scandi, stdDims);
-assert.equal(nluLux.patch.movementId, 'art-deco');
+assert.equal(nluLux.patch.movementId, 'modern-luxury');
+const nluJapandi = interpretNLUInstructionLocally('Convert this bedroom into a Japandi bedroom', bedroomItems, scandi, stdDims);
+assert.equal(nluJapandi.patch.movementId, 'japandi');
+const nluBudget = interpretNLUInstructionLocally('Redesign this room under ₹50,000', livingItems, scandi, stdDims);
+assert.equal(nluBudget.patch.budgetInr, 50000);
+const nluGreenWall = interpretNLUInstructionLocally('Make the furniture match my green walls', livingItems, scandi, stdDims);
+assert.equal(nluGreenWall.patch.lockWallMode, true);
 const nluKeepBed = interpretNLUInstructionLocally('Keep my existing bed and redesign everything else', bedroomItems, scandi, stdDims);
 assert.ok(nluKeepBed.patch.lockedItemIds?.includes('bed'));
 const proposal = buildDeterministicRedesignProposal({ items: livingItems, dimensions: stdDims, openings: stdOpenings, movement: scandi });
 assert.equal(proposal.fallbackUsed, true);
-assert.ok(proposal.rationale.length > 0);
+assert.ok(proposal.rationale.length > 0 && proposal.structuredReasoning?.designStyle);
 assert.ok(computeExplainableScore(livingItems, stdDims, stdOpenings, { movement: scandi }).total > 0);
 assert.ok(evaluateRoomAesthetics(livingItems, artDeco).colourHarmonyScore > 0);
 
-console.log('ALL DOMAIN ASSERTIONS PASSED (20 movements, 75 refs, 8-factor scoring, geometry rejection, room types, NLU, redesign)');
+console.log('ALL SECTION 13 DOMAIN ASSERTIONS PASSED (30 styles, 75 refs, CIELAB dE2000, 7-weight scoring, 5-option solver, room analyzer, NLU)');

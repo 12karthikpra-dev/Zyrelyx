@@ -237,7 +237,10 @@ export interface AIParameterPatch {
   rugPattern?: string;
   artworkStyle?: string;
   lightingHours?: number;
+  budgetInr?: number;
   lockedItemIds?: string[];
+  lockWallMode?: boolean;
+  lockFurnitureMode?: boolean;
   itemUpdates?: Array<{
     id: string;
     x?: number;
@@ -258,6 +261,24 @@ export interface AIParameterPatch {
   removeItemIds?: string[];
 }
 
+export interface GeminiDesignReasoning {
+  roomType: string;
+  designStyle: string;
+  designConcept: string;
+  colourPalette: {
+    primary: string[];
+    secondary: string[];
+    accent: string[];
+  };
+  materials: string[];
+  furnitureRecommendations: string[];
+  lightingRecommendations: string[];
+  spatialRelationships: string[];
+  designProblems: string[];
+  improvementSuggestions: string[];
+  reasoningSummary: string;
+}
+
 export interface RedesignProposal {
   id: string;
   title: string;
@@ -265,10 +286,22 @@ export interface RedesignProposal {
   issuesDetected: string[];
   rationale: string[];
   patch: AIParameterPatch;
+  structuredReasoning?: GeminiDesignReasoning;
   projectedScoreDelta?: number;
   provider: 'gemini' | 'openai' | 'huggingface' | 'deterministic-fallback';
   fallbackUsed: boolean;
   fallbackReason?: string;
+  consentNotice?: string;
+}
+
+export interface VisualEvaluationResult {
+  aestheticScore: number;
+  sufficient: boolean;
+  retryRecommended: boolean;
+  critiqueFindings: string[];
+  suggestedPatch?: AIParameterPatch;
+  provider: 'gemini' | 'openai' | 'deterministic-fallback';
+  note: string;
 }
 
 export interface Cc0AssetRecord {

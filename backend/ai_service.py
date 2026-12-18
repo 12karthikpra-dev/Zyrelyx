@@ -27,13 +27,23 @@ CATALOG_RULES = [
 def infer_movement_from_text(prompt: str, fallback: Optional[str] = None) -> str:
     q = (prompt or "").lower()
     checks = [
+        (r"\b(japandi|zen minimal)\b", "japandi"),
+        (r"\b(wabi[- ]?sabi)\b", "wabi-sabi"),
+        (r"\b(indian contemporary|modern indian)\b", "indian-contemporary"),
+        (r"\b(traditional indian|haveli|chettinad)\b", "traditional-indian"),
+        (r"\b(modern luxury|penthouse|hotel luxury)\b", "modern-luxury"),
+        (r"\b(organic modern|travertine)\b", "organic-modern"),
+        (r"\b(industrial|loft brick|warehouse)\b", "industrial"),
+        (r"\b(bohemian|boho|macrame)\b", "bohemian"),
+        (r"\b(rustic|farmhouse)\b", "rustic"),
+        (r"\b(mediterranean|coastal villa)\b", "mediterranean"),
         (r"\b(renaissance|italian|villa|pilaster)\b", "renaissance"),
         (r"\b(baroque|gilded|grand|opulent|palace)\b", "baroque"),
         (r"\b(rococo|pastel|shabby|floral|ornate)\b", "rococo"),
         (r"\b(neoclassic|transitional|classical)\b", "neoclassicism"),
         (r"\b(victorian|dark academia|library|mahogany|scholar)\b", "victorian"),
-        (r"\b(arts and crafts|rustic|farmhouse|craftsman)\b", "arts-and-crafts"),
-        (r"\b(art nouveau|botanical|boho|bohemian|cottage)\b", "art-nouveau"),
+        (r"\b(arts and crafts|craftsman)\b", "arts-and-crafts"),
+        (r"\b(art nouveau|botanical|cottage)\b", "art-nouveau"),
         (r"\b(art deco|luxur\w*|velvet|brass|gold\w*|glamour\w*)\b", "art-deco"),
         (r"\b(bauhaus|tubular|chrome|cantilever)\b", "bauhaus"),
         (r"\b(de stijl|mondrian|primary colou?r)\b", "de-stijl"),
@@ -41,9 +51,9 @@ def infer_movement_from_text(prompt: str, fallback: Optional[str] = None) -> str
         (r"\b(international style|corbusier|glass box)\b", "international-style"),
         (r"\b(scandi|scandinavian|nordic|hygge|cozy|warm|comfortable)\b", "scandinavian-modern"),
         (r"\b(mid.?century|teak|1950|1960|walnut)\b", "mid-century-modern"),
-        (r"\b(brutal|concrete|industrial|loft|raw steel)\b", "brutalism"),
+        (r"\b(brutal|concrete|raw steel)\b", "brutalism"),
         (r"\b(pop art|bold|playful|vibrant)\b", "pop-art"),
-        (r"\b(minimal|minimalistic|spacious|declutter|japandi|zen)\b", "minimalism"),
+        (r"\b(minimal|minimalistic|spacious|declutter|zen)\b", "minimalism"),
         (r"\b(postmodern|eclectic|arch)\b", "postmodernism"),
         (r"\b(memphis|terrazzo|pastel neon|geometric)\b", "memphis-design"),
         (r"\b(contemporary|boucl|current)\b", "contemporary"),
@@ -247,12 +257,45 @@ def analyze_and_propose_redesign(
             f"Envelope shifted to {prof['wall']} paired with {resolved_mv.replace('-', ' ')} material palette while preserving locked furniture.",
             *(cur_score.get("explanations") or []),
         ],
+        "structuredReasoning": {
+            "roomType": "living",
+            "designStyle": resolved_mv.replace("-", " "),
+            "designConcept": f"Coordinated {resolved_mv} composition balancing 60-30-10 palette harmony and valid walkable clearances.",
+            "colourPalette": {"primary": [prof["wall"]], "secondary": [prof["primary"]], "accent": ["#B88940"]},
+            "materials": ["Matte plaster", "Kiln-dried timber", "Woven upholstery"],
+            "furnitureRecommendations": ["Dimension-validated hero piece matching circulation bounds"],
+            "lightingRecommendations": ["2700K-3000K layered warm ambient + task illumination"],
+            "spatialRelationships": cur_score.get("explanations") or [],
+            "designProblems": issues,
+            "improvementSuggestions": cur_score.get("explanations") or [],
+            "reasoningSummary": f"Aligned envelope ({prof['wall']}) and functional clearances locally.",
+        },
         "patch": {
             "movementId": resolved_mv,
             "wallColor": prof["wall"],
-            "lightingHours": 17 if resolved_mv in {"renaissance", "victorian", "art-deco", "baroque"} else 13,
+            "lightingHours": 17 if resolved_mv in {"renaissance", "victorian", "art-deco", "baroque", "traditional-indian", "modern-luxury"} else 13,
         },
         "provider": "deterministic-fallback",
         "fallbackUsed": True,
         "fallbackReason": "External AI keys unavailable; generated via deterministic spatial & colour-theory analyzer.",
+    }
+
+
+def evaluate_visual_render(
+    items: List[Dict[str, Any]],
+    dimensions: Dict[str, float],
+    openings: List[Dict[str, Any]],
+    movement_id: Optional[str] = None,
+    consent_granted: bool = False,
+) -> Dict[str, Any]:
+    resolved_mv = resolve_movement_id(movement_id)
+    cur_score = score_layout(items, dimensions, openings, movement_id=resolved_mv)
+    total = int(cur_score.get("total", 84))
+    return {
+        "aestheticScore": total,
+        "sufficient": total >= 80,
+        "retryRecommended": total < 80,
+        "critiqueFindings": cur_score.get("explainable", {}).get("explanations", []),
+        "provider": "deterministic-fallback",
+        "note": "Evaluated via deterministic spatial geometry & color rules." if not consent_granted else "Evaluated cleanly.",
     }

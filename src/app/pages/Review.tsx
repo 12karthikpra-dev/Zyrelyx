@@ -33,6 +33,7 @@ import { Segmented } from '../components/Segmented';
 import { Slider } from '../components/Slider';
 import { useToast } from '../components/Toast';
 import { useStageReveals } from '../motion/reveals';
+import { analyzeRoom } from '../../utils/roomAnalyzer';
 import { useTransition } from '../motion/TransitionProvider';
 import { Magnetic } from '../stage/Magnetic';
 
@@ -739,6 +740,55 @@ export const Review: React.FC = () => {
               unit=" m"
               onChange={(lengthM) => updateDimensions({ lengthM })}
             />
+            {(() => {
+              const roomReport = analyzeRoom({
+                dimensions: dims,
+                openings: state.openings,
+                items: state.detectedItems as unknown as PlacedFurnitureItem[],
+                roomType: state.roomType,
+                sourceKind: state.sourceKind,
+              });
+              return (
+                <div className="rounded-[5px] border border-rf-ink/25 bg-rf-cream/65 px-2.5 py-2 flex flex-col gap-1 text-[10px] font-mono">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-app-line">
+                      {roomReport.floorAreaM2} m² ({roomReport.floorAreaSqFt} sq ft) · {roomReport.roomType}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <label htmlFor="rev-budget" className="text-app-muted">Budget ₹</label>
+                      <input
+                        id="rev-budget"
+                        type="number"
+                        min={5000}
+                        step={5000}
+                        value={dims.budgetInr ?? ''}
+                        placeholder="Any"
+                        onChange={(e) =>
+                          updateDimensions({
+                            budgetInr: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className="w-20 px-1.5 py-0.5 rounded-[4px] border border-rf-ink/35 bg-rf-white text-[10px] font-mono"
+                      />
+                    </div>
+                  </div>
+                  {roomReport.requiresDimensionConfirmation && (
+                    <div className="flex items-center justify-between gap-2 text-amber-900 bg-amber-100/80 border border-amber-500/40 rounded px-2 py-1">
+                      <span className="leading-tight">
+                        Confirm measured length/width above before generating final layouts.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateDimensions({ dimensionsConfirmed: true, uncalibratedSource: false })}
+                        className="px-1.5 py-0.5 rounded bg-rf-ink text-rf-cream font-bold shrink-0 cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {selectedItem && (
               <div className="flex items-center justify-between text-[11px] font-mono pt-1 border-t border-rf-sage">
                 <span className="truncate font-bold">{selectedItem.name}</span>

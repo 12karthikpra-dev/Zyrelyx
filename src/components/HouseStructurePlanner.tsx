@@ -4,6 +4,7 @@ import { useProject } from '../context/ProjectContext';
 import { getMovementById } from '../data/movements';
 import type { PlacedFurnitureItem, RoomType } from '../types/roomfit';
 import { assembleHouseLayouts, type HouseStructureIdea } from '../utils/houseBuilder';
+import { ROOM_SHAPE_PRESETS } from '../utils/roomShape';
 import { Pill } from '../app/components/Pill';
 import { Slab } from './Slab';
 
@@ -115,7 +116,18 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
   onSelectRoom,
 }) => {
   const navigate = useNavigate();
-  const { state, activeRoom, selectedMovement, selectActiveRoom, addRoomZone } = useProject();
+  const {
+    state,
+    activeRoom,
+    selectedMovement,
+    selectActiveRoom,
+    addRoomZone,
+    reshapeActiveRoom,
+    selectMovement,
+    requestRedesignProposal,
+    applyRedesignProposal,
+    reoptimizeEditor,
+  } = useProject();
   const rooms = state.rooms && state.rooms.length > 0 ? state.rooms : [];
 
   const ideas = useMemo(
@@ -231,10 +243,19 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
                   onModeChange={(m) => setHouseView(m)}
                   housePlacements={activeIdea.placements}
                   activeRoomId={activeRoom?.id}
+                  rooms={rooms}
                   onSelectRoom={(rmId) => {
                     selectActiveRoom(rmId);
                     onSelectRoom?.(rmId);
                   }}
+                  onReshapeRoom={reshapeActiveRoom}
+                  onQuickAddRoom={(rt, label) => addRoomZone({ roomType: rt, name: label })}
+                  onSelectMovementId={(mvId) => selectMovement(mvId)}
+                  onTriggerRedesign={async (prompt) => {
+                    const prop = await requestRedesignProposal(prompt);
+                    applyRedesignProposal(prop);
+                  }}
+                  onAutoArrange={reoptimizeEditor}
                 />
               </Suspense>
             </div>
@@ -348,16 +369,28 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
                     style={{ cursor: 'pointer' }}
                     data-testid={`house-room-cell-${p.room.id}`}
                   >
-                    <rect
-                      x={rx}
-                      y={ry}
-                      width={rw}
-                      height={rl}
-                      fill={move.palette.floor}
-                      fillOpacity={isSelected ? 0.96 : 0.78}
-                      stroke={isSelected ? '#166534' : '#1E2422'}
-                      strokeWidth={isSelected ? 3 : 2}
-                    />
+                    {p.room.dimensions.polygon && p.room.dimensions.polygon.length >= 3 ? (
+                      <polygon
+                        points={p.room.dimensions.polygon
+                          .map((pt) => `${(rx + pt.x * pxPerM).toFixed(1)},${(ry + pt.y * pxPerM).toFixed(1)}`)
+                          .join(' ')}
+                        fill={move.palette.floor}
+                        fillOpacity={isSelected ? 0.96 : 0.78}
+                        stroke={isSelected ? '#166534' : '#1E2422'}
+                        strokeWidth={isSelected ? 3 : 2}
+                      />
+                    ) : (
+                      <rect
+                        x={rx}
+                        y={ry}
+                        width={rw}
+                        height={rl}
+                        fill={move.palette.floor}
+                        fillOpacity={isSelected ? 0.96 : 0.78}
+                        stroke={isSelected ? '#166534' : '#1E2422'}
+                        strokeWidth={isSelected ? 3 : 2}
+                      />
+                    )}
 
                     {/* Scaled furniture outlines inside the assembled house */}
                     {p.room.editorItems.map((it) =>
@@ -445,8 +478,63 @@ export const HouseStructurePlanner: React.FC<HouseStructurePlannerProps> = ({
           )}
         </div>
 
-        {/* Right Sidebar: Progressive Room Builder & Flow Links */}
+        {/* Right Sidebar: Reshape Room & Progressive House Builder */}
         <div className="space-y-3">
+          {activeRoom && (
+            <div className="rounded-[3px] border border-rf-line bg-white p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-rf-muted">
+                  Reshape {activeRoom.name}
+                </span>
+                <span className="font-mono text-[10px] text-rf-ink font-bold">
+                  {activeRoom.dimensions.widthM.toFixed(1)}×{activeRoom.dimensions.lengthM.toFixed(1)}m
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {ROOM_SHAPE_PRESETS.map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => reshapeActiveRoom({ shapePreset: sp.id })}
+                    className={`px-2 py-0.5 rounded-[3px] border font-mono text-[10px] font-semibold cursor-pointer ${
+                      (activeRoom.dimensions.shapePreset ?? 'rectangle') === sp.id
+                        ? 'bg-rf-ink text-white border-rf-ink'
+                        : 'bg-rf-paper text-rf-ink border-rf-line'
+                    }`}
+                  >
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
+                <label className="flex flex-col gap-0.5">
+                  <span>Width ({activeRoom.dimensions.widthM.toFixed(1)}m)</span>
+                  <input
+                    type="range"
+                    min={2.4}
+                    max={10.5}
+                    step={0.1}
+                    value={activeRoom.dimensions.widthM}
+                    onChange={(e) => reshapeActiveRoom({ widthM: Number(e.target.value) })}
+                    className="accent-[#2D5A52]"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span>Length ({activeRoom.dimensions.lengthM.toFixed(1)}m)</span>
+                  <input
+                    type="range"
+                    min={2.4}
+                    max={10.5}
+                    step={0.1}
+                    value={activeRoom.dimensions.lengthM}
+                    onChange={(e) => reshapeActiveRoom({ lengthM: Number(e.target.value) })}
+                    className="accent-[#2D5A52]"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-[3px] border border-rf-line bg-white p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-wider text-rf-muted">

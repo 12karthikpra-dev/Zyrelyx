@@ -34,13 +34,18 @@ import type {
 } from '../types/roomfit';
 import { rethemeItemsToMovement } from '../utils/aestheticMatcher';
 import { applyRedesignPatchToItems, requestHybridRedesignProposal } from '../utils/aiRedesign';
+import {
+  buildRoomPolygon,
+  clampItemsToReshapedRoom,
+  clampOpeningsToDimensions,
+} from '../utils/roomShape';
 import { DEFAULT_OVERLAYS, STORAGE_KEY } from '../utils/constants';
 import { inferRoomTypeFromDetections } from '../utils/houseBuilder';
 import {
   computeLayoutMetrics,
   generateAISuggestions,
 } from '../utils/scoring';
-import { solveAutoArrangeLayout } from '../utils/layoutSolver';
+import { generateArchitecturalLayouts, solveAutoArrangeLayout } from '../utils/layoutSolver';
 import {
   interpretStyleRequirement,
   type RequirementMatchResult,
@@ -98,6 +103,12 @@ interface ProjectContextValue {
   deleteRoomZone: (roomId: string) => void;
   splitActiveRoomIntoSubRooms: (count?: 2 | 3) => void;
   updateDimensions: (dims: Partial<RoomDimensions>) => void;
+  reshapeActiveRoom: (next: {
+    widthM?: number;
+    lengthM?: number;
+    heightM?: number;
+    shapePreset?: RoomDimensions['shapePreset'];
+  }) => void;
   toggleDetectedItem: (id: string) => void;
   addCustomDetectedItem: (item: {
     name: string;
@@ -320,23 +331,44 @@ function loadSavedState(): ProjectState {
 
     const detected = (parsed.detectedItems ?? base.detectedItems).map((d) => hydrateItemRef(d));
     const editor = (parsed.editorItems ?? base.editorItems).map((d) => hydrateItemRef(d));
-    const layouts = (parsed.layouts ?? base.layouts).map((l) => ({
-      ...l,
-      items: l.items.map((d) => hydrateItemRef(d)),
-    }));
+    const mv = getMovementById(styleId);
+    const hasStaleLayouts = (list?: LayoutOption[]) =>
+      !list ||
+      list.length === 0 ||
+      list.some((l) => l.estimatedBudgetInr === undefined || ['open-flow', 'cozy-corner', 'daylight-first', 'social-hub'].includes(l.id));
+    const layouts = hasStaleLayouts(parsed.layouts)
+      ? generateArchitecturalLayouts(editor, parsed.dimensions, parsed.openings ?? base.openings, mv.metricBias, mv, {
+          roomType: parsed.roomType,
+          wallColorOverride: parsed.wallColorOverride,
+          floorFinishOverride: parsed.floorFinishOverride,
+        })
+      : (parsed.layouts ?? base.layouts).map((l) => ({
+          ...l,
+          items: l.items.map((d) => hydrateItemRef(d)),
+        }));
 
     let rooms: RoomZone[];
     let activeRoomId: string;
     if (Array.isArray(parsed.rooms) && parsed.rooms.length > 0) {
-      rooms = parsed.rooms.map((r) => ({
-        ...r,
-        detectedItems: (r.detectedItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId)),
-        editorItems: (r.editorItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId)),
-        layouts: (r.layouts ?? []).map((l) => ({
-          ...l,
-          items: l.items.map((d) => hydrateItemRef(d, r.selectedMovementId)),
-        })),
-      }));
+      rooms = parsed.rooms.map((r) => {
+        const rMv = getMovementById(r.selectedMovementId || styleId);
+        const rEditor = (r.editorItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId));
+        return {
+          ...r,
+          detectedItems: (r.detectedItems ?? []).map((d) => hydrateItemRef(d, r.selectedMovementId)),
+          editorItems: rEditor,
+          layouts: hasStaleLayouts(r.layouts)
+            ? generateArchitecturalLayouts(rEditor, r.dimensions, r.openings, rMv.metricBias, rMv, {
+                roomType: r.roomType,
+                wallColorOverride: r.wallColorOverride,
+                floorFinishOverride: r.floorFinishOverride,
+              })
+            : (r.layouts ?? []).map((l) => ({
+                ...l,
+                items: l.items.map((d) => hydrateItemRef(d, r.selectedMovementId)),
+              })),
+        };
+      });
       activeRoomId = rooms.some((r) => r.id === parsed.activeRoomId)
         ? (parsed.activeRoomId as string)
         : rooms[0].id;
@@ -1010,16 +1042,87 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateDimensions = useCallback((dims: Partial<RoomDimensions>) => {
-    setState((prev) => ({
-      ...prev,
-      dimensions: {
-        widthM: Math.min(20, Math.max(1.5, dims.widthM ?? prev.dimensions.widthM)),
-        lengthM: Math.min(20, Math.max(1.5, dims.lengthM ?? prev.dimensions.lengthM)),
-        heightM: Math.min(6, Math.max(2.0, dims.heightM ?? prev.dimensions.heightM)),
-      },
-      savedAt: new Date().toISOString(),
-    }));
+    setState((prev) => {
+      const nextW = Number(Math.min(20, Math.max(1.8, dims.widthM ?? prev.dimensions.widthM)).toFixed(2));
+      const nextL = Number(Math.min(20, Math.max(1.8, dims.lengthM ?? prev.dimensions.lengthM)).toFixed(2));
+      const nextH = Number(Math.min(6, Math.max(2.0, dims.heightM ?? prev.dimensions.heightM)).toFixed(2));
+      const nextPreset = dims.shapePreset ?? prev.dimensions.shapePreset ?? 'rectangle';
+      const nextPoly = dims.polygon !== undefined ? dims.polygon : buildRoomPolygon(nextW, nextL, nextPreset);
+      const nextDims: RoomDimensions = {
+        widthM: nextW,
+        lengthM: nextL,
+        heightM: nextH,
+        shapePreset: nextPreset,
+        polygon: nextPoly,
+      };
+      return {
+        ...prev,
+        dimensions: nextDims,
+        openings: clampOpeningsToDimensions(prev.openings, nextDims),
+        savedAt: new Date().toISOString(),
+      };
+    });
   }, []);
+
+  const reshapeActiveRoom = useCallback(
+    (next: {
+      widthM?: number;
+      lengthM?: number;
+      heightM?: number;
+      shapePreset?: RoomDimensions['shapePreset'];
+    }) => {
+      setState((prev) => {
+        const nextW = Number(Math.min(16, Math.max(2.4, next.widthM ?? prev.dimensions.widthM)).toFixed(2));
+        const nextL = Number(Math.min(16, Math.max(2.4, next.lengthM ?? prev.dimensions.lengthM)).toFixed(2));
+        const nextH = Number(Math.min(5.0, Math.max(2.1, next.heightM ?? prev.dimensions.heightM)).toFixed(2));
+        const nextPreset = next.shapePreset ?? prev.dimensions.shapePreset ?? 'rectangle';
+        const nextPoly = buildRoomPolygon(nextW, nextL, nextPreset);
+        const nextDims: RoomDimensions = {
+          widthM: nextW,
+          lengthM: nextL,
+          heightM: nextH,
+          shapePreset: nextPreset,
+          polygon: nextPoly,
+        };
+        const nextOpenings = clampOpeningsToDimensions(prev.openings, nextDims);
+        const clampedItems = clampItemsToReshapedRoom(prev.editorItems, nextDims);
+        const activeRt = (prev.rooms ?? []).find((r) => r.id === prev.activeRoomId)?.roomType;
+        const mov = getMovementById(prev.selectedMovementId);
+        const solvedLayouts = generateArchitecturalLayouts(
+          clampedItems,
+          nextDims,
+          nextOpenings,
+          mov.metricBias,
+          mov,
+          { roomType: activeRt, polygon: nextPoly },
+        );
+        const nextEditorItems = nextPoly ? solvedLayouts[0]?.items ?? clampedItems : clampedItems;
+        const nextLayouts = solvedLayouts;
+        const nextRooms = (prev.rooms ?? []).map((rm) =>
+          rm.id === (prev.activeRoomId ?? rm.id)
+            ? {
+                ...rm,
+                dimensions: nextDims,
+                openings: nextOpenings,
+                editorItems: nextEditorItems,
+                layouts: nextLayouts,
+              }
+            : rm,
+        );
+        return {
+          ...prev,
+          dimensions: nextDims,
+          openings: nextOpenings,
+          editorItems: nextEditorItems,
+          layouts: nextLayouts,
+          rooms: nextRooms,
+          savedAt: new Date().toISOString(),
+        };
+      });
+      showToast('Reshaped room & updated architectural footprint');
+    },
+    [showToast],
+  );
 
   const toggleDetectedItem = useCallback((id: string) => {
     setState((prev) => ({
@@ -1755,6 +1858,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     deleteRoomZone,
     splitActiveRoomIntoSubRooms,
     updateDimensions,
+    reshapeActiveRoom,
     toggleDetectedItem,
     addCustomDetectedItem,
     updateDetectedItemReference,

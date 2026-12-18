@@ -37,6 +37,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 0.78,
     shape: 'chair',
     colorRole: 'secondary',
+    referenceImageUrl: '/furniture-refs/lounge-chair.svg',
   },
   {
     id: 'dining-chair',
@@ -47,6 +48,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 0.82,
     shape: 'chair',
     colorRole: 'accent',
+    referenceImageUrl: '/furniture-refs/dining-chair.svg',
   },
   {
     id: 'coffee-table',
@@ -183,6 +185,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 1.85,
     shape: 'shelf',
     colorRole: 'wood',
+    referenceImageUrl: '/furniture-refs/bookshelf.svg',
   },
   {
     id: 'tv-console',
@@ -193,6 +196,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 1.25,
     shape: 'shelf',
     colorRole: 'wood',
+    referenceImageUrl: '/furniture-refs/tv-console.svg',
     variantTag: 'tv-console',
   },
   {
@@ -204,6 +208,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 1.35,
     shape: 'plant',
     colorRole: 'secondary',
+    referenceImageUrl: '/furniture-refs/floor-plant.svg',
   },
   {
     id: 'floor-lamp',
@@ -214,6 +219,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     heightM: 1.65,
     shape: 'lamp',
     colorRole: 'accent',
+    referenceImageUrl: '/furniture-refs/floor-lamp.svg',
   },
 ];
 
@@ -649,7 +655,7 @@ function buildPresetRoomZone(
     openings: config.openings,
     detectedItems,
     layouts,
-    selectedLayoutId: bestLayout?.id ?? 'daylight-first',
+    selectedLayoutId: bestLayout?.id ?? 'balanced-designer',
     selectedMovementId: config.movementId,
     editorItems: bestLayout ? bestLayout.items.map((it) => ({ ...it })) : placedInput,
     appliedSuggestions: [],

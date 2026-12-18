@@ -370,7 +370,7 @@ export function buildRoomZoneFromData(params: {
     openings: params.openings,
     detectedItems: params.detectedItems,
     layouts,
-    selectedLayoutId: best?.id ?? 'daylight-first',
+    selectedLayoutId: best?.id ?? 'balanced-designer',
     selectedMovementId: movement.id,
     editorItems: best ? best.items.map((it) => ({ ...it })) : placedInput,
     appliedSuggestions: [],

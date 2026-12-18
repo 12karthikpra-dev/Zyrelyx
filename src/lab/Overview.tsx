@@ -11,6 +11,8 @@ export const LabOverview: React.FC = () => {
   const [driveAuth, setDriveAuth] = useState<DriveAuthStatus | null>(null);
   const [latestRun, setLatestRun] = useState<TrainingRun | null>(null);
   const [kaggleModels, setKaggleModels] = useState<KaggleModelsResponse | null>(null);
+  const [integrations, setIntegrations] = useState<Awaited<ReturnType<typeof apiClient.getIntegrationsStatus>> | null>(null);
+  const [datasetCatalog, setDatasetCatalog] = useState<Awaited<ReturnType<typeof apiClient.getDatasetsCatalog>> | null>(null);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
@@ -20,7 +22,9 @@ export const LabOverview: React.FC = () => {
       apiClient.getDriveAuthStatus(),
       apiClient.listTrainingRuns(),
       apiClient.getKaggleModels(),
-    ]).then(([h, d, r, k]) => {
+      apiClient.getIntegrationsStatus(),
+      apiClient.getDatasetsCatalog(),
+    ]).then(([h, d, r, k, intg, cat]) => {
       if (!active) return;
       if (h.status === 'fulfilled') setHealth(h.value);
       else setOffline(true);
@@ -29,6 +33,8 @@ export const LabOverview: React.FC = () => {
         setLatestRun(r.value.runs[0]);
       }
       if (k.status === 'fulfilled') setKaggleModels(k.value);
+      if (intg.status === 'fulfilled') setIntegrations(intg.value);
+      if (cat.status === 'fulfilled') setDatasetCatalog(cat.value);
     });
     return () => {
       active = false;
@@ -149,8 +155,60 @@ export const LabOverview: React.FC = () => {
               <div key={d.id} className="p-3 rounded-[6px] border border-lab-line bg-rf-white/5">
                 <p className="font-mono text-[12px] font-bold text-lab-text truncate">{d.id}</p>
                 <p className="font-mono text-[11px] text-lab-muted mt-0.5">
-                  {d.image_count.toLocaleString()} samples · {d.label_format}
+                  {(d.image_count ?? 0).toLocaleString()} samples · {d.label_format}
                 </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {integrations && (
+        <section className="rf-lab-card p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] uppercase text-lab-muted">
+              Backend AI Providers &amp; API Key Status
+            </span>
+            <Pill tone="lab" variant="info">Provider: {integrations.design_provider}</Pill>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {integrations.providers.map((p) => (
+              <div key={p.id} className="p-3 rounded-[6px] border border-lab-line bg-rf-white/5 flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="font-mono text-[12px] text-lab-text">{p.name}</strong>
+                  <Pill tone="lab" variant={p.configured ? 'good' : 'warn'}>
+                    {p.configured ? 'Configured' : p.public_datasets_available || p.public_fallback ? 'Public Mode' : 'Unset'}
+                  </Pill>
+                </div>
+                <p className="font-mono text-[10px] text-lab-muted">
+                  <code>{p.env_var}</code> {p.masked_key ? `· ${p.masked_key}` : ''}
+                </p>
+                {p.role && <p className="font-body text-[11.5px] text-lab-muted leading-snug">{p.role}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {datasetCatalog && datasetCatalog.datasets.length > 0 && (
+        <section className="rf-lab-card p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] uppercase text-lab-muted">
+              Full Research &amp; Production Dataset Catalog ({datasetCatalog.count})
+            </span>
+            <Pill tone="lab" variant="good">Backend Connected</Pill>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {datasetCatalog.datasets.map((ds) => (
+              <div key={ds.id} className="p-3 rounded-[6px] border border-lab-line bg-rf-white/5 flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11.5px] font-bold text-lab-text truncate">{ds.slug}</span>
+                  <span className="font-mono text-[9.5px] uppercase text-lab-muted">{ds.status}</span>
+                </div>
+                <p className="font-mono text-[10px] text-lab-muted">
+                  {ds.source} · {ds.api_env} ({ds.api_configured ? 'OK' : 'Unset'})
+                </p>
+                <p className="font-body text-[11px] text-lab-muted leading-snug">{ds.role}</p>
               </div>
             ))}
           </div>

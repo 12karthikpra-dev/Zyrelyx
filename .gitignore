@@ -15,6 +15,9 @@ dist-ssr/
 
 # Secrets & Credentials (never commit)
 .env
+.env.local
+.env.development.local
+backend/.env
 backend/credentials/
 *.json.secret
 client_secrets*.json
@@ -32,6 +35,8 @@ data/uploads/*
 !data/uploads/.gitkeep
 data/*.db
 data/*.sqlite*
+data/local_projects.json
+tsconfig.tsbuildinfo
 runs/
 *.pt
 *.onnx

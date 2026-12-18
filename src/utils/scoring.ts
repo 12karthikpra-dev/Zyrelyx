@@ -16,6 +16,8 @@ import {
   type ScoreSwapDiff,
 } from '../types/roomfit';
 import { evaluateRoomAesthetics } from './aestheticMatcher';
+import { checkWallFurnitureContrast } from './colorEngine';
+import { estimateFurniturePriceInr } from './referenceRetriever';
 import { adaptItemsToStyleGrammar, generateStyleSpecificSuggestion } from './styleIntelligence';
 import {
   DOOR_CLEARANCE_M,
@@ -215,6 +217,26 @@ export function validateLayoutGeometry(
             message: `${a.item.name} and ${b.item.name} collide (${overlapX.toFixed(2)}×${overlapY.toFixed(2)}m).`,
           });
         }
+      }
+    }
+  }
+
+  // 2b. Structural column obstacle checks
+  for (const col of dimensions.columns ?? []) {
+    const cx1 = col.x - col.widthM / 2;
+    const cx2 = col.x + col.widthM / 2;
+    const cy1 = col.y - col.depthM / 2;
+    const cy2 = col.y + col.depthM / 2;
+    for (const { item, box } of boxes) {
+      const ox = Math.min(box.maxX, cx2) - Math.max(box.minX, cx1);
+      const oy = Math.min(box.maxY, cy2) - Math.max(box.minY, cy1);
+      if (ox > 0.02 && oy > 0.02) {
+        violations.push({
+          code: 'COLUMN_OBSTRUCTED',
+          itemIds: [item.id],
+          message: `${item.name} intersects architectural column ${col.label || col.id}.`,
+          severity: 'blocking',
+        });
       }
     }
   }
@@ -590,15 +612,88 @@ export function computeExplainableScore(
     summary,
   });
 
+  // 7. CIELAB ΔE2000 wall-vs-furniture separation + budget adherence
+  const labContrast = options.movement
+    ? checkWallFurnitureContrast(options.wallColorOverride ?? options.movement.palette.wall, items, options.movement)
+    : { avgDeltaE: 26, lowContrastItemNames: [], score: 88, warnings: [] };
+  if (labContrast.warnings[0] && explanations.length < 5) {
+    explanations.push(labContrast.warnings[0]);
+  }
+
+  const spatialFunctionality = clampScore(placement * 0.65 + spaceUtilization * 0.25 + visualBalance * 0.1);
+  const circulationAccessibility = ergonomics;
+  const furnitureCompatibility = clampScore(aes.materialCompatibilityScore * 0.65 + visualBalance * 0.35);
+  const colourHarmony = clampScore(aes.colourHarmonyScore * 0.6 + labContrast.score * 0.4);
+  const styleConsistency = aes.movementAccuracyScore;
+  const lightingUtilisation = naturalLighting;
+
+  let prefRaw = 90;
+  if (dimensions.budgetInr && dimensions.budgetInr > 0) {
+    const estCost = items.reduce(
+      (s, it) =>
+        s +
+        estimateFurniturePriceInr({
+          shape: it.shape,
+          widthM: it.widthM,
+          depthM: it.depthM,
+          name: it.name,
+          materialNote: it.variantTag ?? '',
+        }),
+      0,
+    );
+    if (estCost > dimensions.budgetInr * 1.1) {
+      prefRaw -= 18;
+      explanations.push(`Estimated furniture bundle (₹${estCost.toLocaleString('en-IN')}) exceeds ₹${dimensions.budgetInr.toLocaleString('en-IN')} budget.`);
+    } else {
+      prefRaw += 6;
+      explanations.push(`Estimated selection (~₹${estCost.toLocaleString('en-IN')}) fits within ₹${dimensions.budgetInr.toLocaleString('en-IN')} target.`);
+    }
+  }
+  const userPreferenceMatching = clampScore(prefRaw);
+
   const breakdown: Record<ScoreCriterion, ScoreCriterionDetail> = {
-    placement: mkDetail(placement, wCfg.placement / totalWeight, 'geometric', 'Focal alignment, wall anchoring & zone pairing'),
-    ergonomics: mkDetail(ergonomics, wCfg.ergonomics / totalWeight, 'geometric', 'Clear walkways, door swings & pull-out clearances'),
-    colorHarmony: mkDetail(aes.colourHarmonyScore, wCfg.colorHarmony / totalWeight, 'estimated', aes.sixtyThirtyTenSummary || 'Estimated HSL & 60-30-10 tonal balance'),
-    movementAccuracy: mkDetail(aes.movementAccuracyScore, wCfg.movementAccuracy / totalWeight, 'estimated', options.movement ? `Alignment with ${options.movement.name}` : 'Style alignment'),
-    spaceUtilization: mkDetail(spaceUtilization, wCfg.spaceUtilization / totalWeight, 'geometric', `${Math.round(ratio * 100)}% floor coverage vs ${Math.round(targetRatio * 100)}% target`),
-    naturalLighting: mkDetail(naturalLighting, wCfg.naturalLighting / totalWeight, 'geometric', 'Window daylight reach & glare avoidance'),
-    materialCompatibility: mkDetail(aes.materialCompatibilityScore, wCfg.materialCompatibility / totalWeight, 'estimated', 'Timber, fabric & hardware finish compatibility'),
-    visualBalance: mkDetail(visualBalance, wCfg.visualBalance / totalWeight, 'geometric', 'Room center-of-mass equilibrium'),
+    spatialFunctionality: mkDetail(
+      spatialFunctionality,
+      wCfg.spatialFunctionality / totalWeight,
+      'geometric',
+      `${Math.round(ratio * 100)}% coverage (target ${Math.round(targetRatio * 100)}%) & functional zoning`,
+    ),
+    circulationAccessibility: mkDetail(
+      circulationAccessibility,
+      wCfg.circulationAccessibility / totalWeight,
+      'geometric',
+      'Clear 900 mm main walkways, door swings & pull-out clearances',
+    ),
+    furnitureCompatibility: mkDetail(
+      furnitureCompatibility,
+      wCfg.furnitureCompatibility / totalWeight,
+      'estimated',
+      'Timber, upholstery, hardware pairing & center balance',
+    ),
+    colourHarmony: mkDetail(
+      colourHarmony,
+      wCfg.colourHarmony / totalWeight,
+      'estimated',
+      `CIELAB ΔE2000=${labContrast.avgDeltaE} wall contrast · ${aes.sixtyThirtyTenSummary || '60-30-10 tonal balance'}`,
+    ),
+    styleConsistency: mkDetail(
+      styleConsistency,
+      wCfg.styleConsistency / totalWeight,
+      'estimated',
+      options.movement ? `Alignment with ${options.movement.name}` : 'Style alignment',
+    ),
+    lightingUtilisation: mkDetail(
+      lightingUtilisation,
+      wCfg.lightingUtilisation / totalWeight,
+      'geometric',
+      'Window daylight reach & screen glare avoidance',
+    ),
+    userPreferenceMatching: mkDetail(
+      userPreferenceMatching,
+      wCfg.userPreferenceMatching / totalWeight,
+      'estimated',
+      dimensions.budgetInr ? `Budget cap ₹${dimensions.budgetInr.toLocaleString('en-IN')} & pinned items` : 'Locked item & room preference fit',
+    ),
   };
 
   const total = Math.max(

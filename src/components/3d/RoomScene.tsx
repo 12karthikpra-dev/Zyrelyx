@@ -7,10 +7,14 @@ import type {
   PlacedFurnitureItem,
   RoomDimensions,
   RoomOpening,
+  RoomShapePreset,
+  RoomType,
 } from '../../types/roomfit';
 import type { AssembledRoomPlacement } from '../../utils/houseBuilder';
+import { ROOM_SHAPE_PRESETS } from '../../utils/roomShape';
 import { getBoundingBox, getOpeningCenter } from '../../utils/scoring';
-import { getMovementById } from '../../data/movements';
+import { DESIGN_MOVEMENTS, getMovementById } from '../../data/movements';
+import { getDefaultReferenceFor } from '../../data/furnitureReferences';
 import { buildCeilingGroup, type CeilingHandle } from './Ceiling';
 import { createCameraRig, type CameraPresetName, type CameraRig } from './CameraController';
 import { buildFloorAndRugGroup } from './Floor';
@@ -40,6 +44,17 @@ export interface RoomSceneProps {
   housePlacements?: AssembledRoomPlacement[];
   activeRoomId?: string;
   onSelectRoom?: (roomId: string) => void;
+  rooms?: Array<{ id: string; name: string; dimensions: RoomDimensions }>;
+  onReshapeRoom?: (patch: {
+    widthM?: number;
+    lengthM?: number;
+    heightM?: number;
+    shapePreset?: RoomShapePreset;
+  }) => void;
+  onQuickAddRoom?: (roomType: RoomType, label: string) => void;
+  onSelectMovementId?: (movementId: string) => void;
+  onTriggerRedesign?: (instruction?: string) => void;
+  onAutoArrange?: () => void;
   reducedMotion?: boolean;
   onRenderSnapshotReady?: (captureFn: (() => string | null) | null) => void;
   className?: string;
@@ -66,6 +81,12 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   housePlacements,
   activeRoomId,
   onSelectRoom,
+  rooms,
+  onReshapeRoom,
+  onQuickAddRoom,
+  onSelectMovementId,
+  onTriggerRedesign,
+  onAutoArrange,
   reducedMotion = false,
   onRenderSnapshotReady,
   className = '',
@@ -78,6 +99,9 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   const [floorLevel, setFloorLevel] = useState<'ground' | 'all'>('ground');
   const [showBefore, setShowBefore] = useState<boolean>(false);
   const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
+  const [reshapeOpen, setReshapeOpen] = useState<boolean>(false);
+  const [redesignOpen, setRedesignOpen] = useState<boolean>(false);
+  const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
@@ -759,13 +783,51 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           {(onChangeWallColor || onChangeFloorFinish) && (
             <button
               type="button"
-              onClick={() => setMaterialsOpen((v) => !v)}
+              onClick={() => {
+                setMaterialsOpen((v) => !v);
+                setReshapeOpen(false);
+                setRedesignOpen(false);
+              }}
               className={`px-2 py-1 rounded border border-rf-ink font-mono text-[9.5px] font-bold cursor-pointer ${
                 materialsOpen ? 'bg-rf-sun text-rf-ink' : 'bg-rf-cream text-rf-ink'
               }`}
               title="Customize wall colour & floor material live"
             >
               Finishes
+            </button>
+          )}
+          {onReshapeRoom && (
+            <button
+              type="button"
+              data-testid="scene-reshape-btn"
+              onClick={() => {
+                setReshapeOpen((v) => !v);
+                setMaterialsOpen(false);
+                setRedesignOpen(false);
+              }}
+              className={`px-2 py-1 rounded border border-rf-ink font-mono text-[9.5px] font-bold cursor-pointer ${
+                reshapeOpen ? 'bg-rf-sun text-rf-ink' : 'bg-rf-cream text-rf-ink'
+              }`}
+              title="Reshape room dimensions, corners (L-Shape / Bay), and house layout"
+            >
+              Reshape
+            </button>
+          )}
+          {(onTriggerRedesign || onSelectMovementId) && (
+            <button
+              type="button"
+              data-testid="scene-redesign-btn"
+              onClick={() => {
+                setRedesignOpen((v) => !v);
+                setMaterialsOpen(false);
+                setReshapeOpen(false);
+              }}
+              className={`px-2 py-1 rounded border border-rf-ink font-mono text-[9.5px] font-bold cursor-pointer ${
+                redesignOpen ? 'bg-rf-sun text-rf-ink' : 'bg-rf-forest text-white'
+              }`}
+              title="AI Redesign room or switch among all 20 interior movements"
+            >
+              AI Redesign
             </button>
           )}
           <button
@@ -777,6 +839,194 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             {isFullscreen ? 'Exit Full' : 'Fullscreen'}
           </button>
         </div>
+
+        {reshapeOpen && onReshapeRoom && (
+          <div
+            data-testid="reshape-house-panel"
+            className="rf-app-card px-3 py-2.5 flex flex-col gap-2 bg-rf-white/95 font-mono text-[9.5px] text-rf-ink w-[305px] max-w-full"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <strong className="uppercase text-[10px]">Reshape Room &amp; House</strong>
+              <span className="text-rf-muted">{dimensions.widthM.toFixed(1)}×{dimensions.lengthM.toFixed(1)}×{dimensions.heightM.toFixed(1)}m</span>
+            </div>
+            <div>
+              <span className="block font-bold mb-1">Footprint Shape</span>
+              <div className="flex flex-wrap gap-1">
+                {ROOM_SHAPE_PRESETS.map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => onReshapeRoom({ shapePreset: sp.id })}
+                    className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer ${
+                      (dimensions.shapePreset ?? 'rectangle') === sp.id
+                        ? 'bg-rf-ink text-white border-rf-ink'
+                        : 'bg-rf-cream text-rf-ink border-rf-ink/40'
+                    }`}
+                  >
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <label className="flex flex-col gap-0.5">
+                <span className="font-bold">Width ({dimensions.widthM.toFixed(1)}m)</span>
+                <input
+                  type="range"
+                  aria-label="Room width meters"
+                  min={2.6}
+                  max={10.5}
+                  step={0.1}
+                  value={dimensions.widthM}
+                  onChange={(e) => onReshapeRoom({ widthM: Number(e.target.value) })}
+                  className="accent-[#2D5A52] cursor-pointer"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="font-bold">Length ({dimensions.lengthM.toFixed(1)}m)</span>
+                <input
+                  type="range"
+                  aria-label="Room length meters"
+                  min={2.6}
+                  max={10.5}
+                  step={0.1}
+                  value={dimensions.lengthM}
+                  onChange={(e) => onReshapeRoom({ lengthM: Number(e.target.value) })}
+                  className="accent-[#2D5A52] cursor-pointer"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="font-bold">Height ({dimensions.heightM.toFixed(1)}m)</span>
+                <input
+                  type="range"
+                  aria-label="Ceiling height meters"
+                  min={2.2}
+                  max={4.5}
+                  step={0.1}
+                  value={dimensions.heightM}
+                  onChange={(e) => onReshapeRoom({ heightM: Number(e.target.value) })}
+                  className="accent-[#2D5A52] cursor-pointer"
+                />
+              </label>
+            </div>
+            {(rooms && rooms.length > 0) || onQuickAddRoom ? (
+              <div className="pt-1 border-t border-rf-ink/20 flex flex-col gap-1">
+                {rooms && rooms.length > 0 && onSelectRoom && (
+                  <div className="flex flex-wrap gap-1">
+                    {rooms.map((rm) => (
+                      <button
+                        key={rm.id}
+                        type="button"
+                        onClick={() => onSelectRoom(rm.id)}
+                        className={`px-1.5 py-0.5 rounded border text-[9px] cursor-pointer ${
+                          activeRoomId === rm.id ? 'bg-rf-sun font-bold border-rf-ink' : 'bg-rf-white border-rf-ink/35'
+                        }`}
+                      >
+                        {rm.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {onQuickAddRoom && (
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddRoom('bedroom', 'Bedroom')}
+                      className="px-1.5 py-0.5 rounded border border-rf-ink/40 bg-rf-cream hover:bg-rf-sun text-[9px] font-bold cursor-pointer"
+                    >
+                      + Bedroom
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddRoom('kitchen', 'Kitchen')}
+                      className="px-1.5 py-0.5 rounded border border-rf-ink/40 bg-rf-cream hover:bg-rf-sun text-[9px] font-bold cursor-pointer"
+                    >
+                      + Kitchen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddRoom('dining', 'Dining Room')}
+                      className="px-1.5 py-0.5 rounded border border-rf-ink/40 bg-rf-cream hover:bg-rf-sun text-[9px] font-bold cursor-pointer"
+                    >
+                      + Dining
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        {redesignOpen && (
+          <div
+            data-testid="scene-redesign-panel"
+            className="rf-app-card px-3 py-2.5 flex flex-col gap-2 bg-rf-white/95 font-mono text-[9.5px] text-rf-ink w-[305px] max-w-full"
+          >
+            <div className="flex items-center gap-2">
+              {(() => {
+                const heroImg = getDefaultReferenceFor('sofa-3', movement.id)?.imageUrl || movement.backdropUrl;
+                return heroImg ? (
+                  <img
+                    src={heroImg}
+                    alt={movement.name}
+                    className="w-12 h-9 rounded border border-rf-ink object-cover shrink-0"
+                  />
+                ) : null;
+              })()}
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-[10px]">{movement.name}</strong>
+                <span className="text-[8.5px] text-rf-muted block truncate">{movement.family}</span>
+              </div>
+            </div>
+            <div className="flex gap-1">
+              <input
+                type="text"
+                value={quickPrompt}
+                onChange={(e) => setQuickPrompt(e.target.value)}
+                placeholder="e.g. Art Deco brass or Minimalism…"
+                className="flex-1 min-w-0 px-2 py-1 rounded border border-rf-ink/45 bg-rf-white text-[9.5px] outline-none"
+              />
+              {onTriggerRedesign && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTriggerRedesign(quickPrompt.trim() || undefined);
+                    setRedesignOpen(false);
+                  }}
+                  className="px-2 py-1 rounded border border-rf-ink bg-rf-forest text-white font-bold cursor-pointer shrink-0"
+                >
+                  Redesign
+                </button>
+              )}
+            </div>
+            {onSelectMovementId && (
+              <div className="max-h-[115px] overflow-y-auto flex flex-wrap gap-1 pr-0.5">
+                {DESIGN_MOVEMENTS.map((mv) => (
+                  <button
+                    key={mv.id}
+                    type="button"
+                    onClick={() => onSelectMovementId(mv.id)}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[8.5px] cursor-pointer ${
+                      mv.id === movement.id ? 'bg-rf-sun font-bold border-rf-ink' : 'bg-rf-cream border-rf-ink/35'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full border border-rf-ink/50" style={{ backgroundColor: mv.palette.accent }} />
+                    <span>{mv.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {onAutoArrange && (
+              <button
+                type="button"
+                onClick={() => onAutoArrange()}
+                className="w-full py-1 rounded border border-rf-ink bg-rf-cream hover:bg-rf-sun font-bold text-[9.5px] cursor-pointer"
+              >
+                ↻ Auto-Arrange All Furniture
+              </button>
+            )}
+          </div>
+        )}
 
         {materialsOpen && (onChangeWallColor || onChangeFloorFinish) && (
           <div className="rf-app-card px-2.5 py-2 flex flex-col gap-1.5 bg-rf-white/95 font-mono text-[9.5px] text-rf-ink max-w-[285px]">

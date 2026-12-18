@@ -13,19 +13,27 @@ import type {
   PromptEditResponse,
   RedesignProposal,
   TrainingRun,
+  VisualEvaluationResult,
 } from './types';
 
+const ENV = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') ||
-  (import.meta.env.VITE_SUPABASE_URL
-    ? `${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, '')}/functions/v1/roomfit-api`
-    : 'https://hsquurhbgakixldpcbav.supabase.co/functions/v1/roomfit-api');
+  ENV.VITE_API_URL?.replace(/\/$/, '') ||
+  (isLocalHost
+    ? 'http://127.0.0.1:8000'
+    : ENV.VITE_SUPABASE_URL
+      ? `${ENV.VITE_SUPABASE_URL.replace(/\/$/, '')}/functions/v1/roomfit-api`
+      : 'https://hsquurhbgakixldpcbav.supabase.co/functions/v1/roomfit-api');
 
 export const SUPABASE_PUBLISHABLE_KEY =
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  ENV.VITE_SUPABASE_PUBLISHABLE_KEY ||
   'sb_publishable__x2eaKaTaWy-tFTvjEd97g_HWRo1BSc';
 
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+export const USE_MOCK = ENV.VITE_USE_MOCK === 'true';
 
 export class ApiError extends Error {
   status: number;
@@ -223,6 +231,44 @@ export const apiClient = {
   getKaggleModels: (): Promise<KaggleModelsResponse> =>
     requestJson('/api/kaggle/models'),
 
+  getIntegrationsStatus: (): Promise<{
+    design_provider: string;
+    flags: Record<string, boolean>;
+    providers: Array<{
+      id: string;
+      name: string;
+      env_var: string;
+      model?: string;
+      configured: boolean;
+      masked_key?: string | null;
+      docs_url?: string;
+      role?: string;
+      public_datasets_available?: boolean;
+      public_fallback?: boolean;
+    }>;
+  }> => requestJson('/api/integrations/status'),
+
+  getDatasetsCatalog: (): Promise<{
+    datasets: Array<{
+      id: string;
+      source: string;
+      slug: string;
+      url: string;
+      api_env: string;
+      api_configured: boolean;
+      image_count?: number;
+      role: string;
+      status: string;
+    }>;
+    count: number;
+  }> => requestJson('/api/datasets/catalog'),
+
+  getPolyHavenAssets: (type: 'textures' | 'hdris' | 'models' = 'textures'): Promise<{
+    provider: string;
+    type: string;
+    assets: Array<{ id: string; name: string; categories?: string[]; tags?: string[] }>;
+  }> => requestJson(`/api/assets/polyhaven?t=${encodeURIComponent(type)}`),
+
   inspectKaggleDataset: (slug: string): Promise<{
     slug: string;
     sample_count: number;
@@ -275,11 +321,33 @@ export const apiClient = {
       dimensions: { width: number; length: number; height?: number };
       openings: Array<Record<string, unknown>>;
       movement_id?: string;
+      room_type?: string;
+      budget_inr?: number;
       instruction?: string;
+      consent_granted?: boolean;
     },
     signal?: AbortSignal
   ): Promise<RedesignProposal> =>
     requestJson('/api/ai/redesign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  visualEvaluateRoom: (
+    payload: {
+      screenshot_data_url?: string;
+      consent_granted?: boolean;
+      movement_id: string;
+      room_type?: string;
+      dimensions: { width: number; length: number; height?: number };
+      items: Array<Record<string, unknown>>;
+      wall_color?: string;
+    },
+    signal?: AbortSignal
+  ): Promise<VisualEvaluationResult> =>
+    requestJson('/api/ai/visual-evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

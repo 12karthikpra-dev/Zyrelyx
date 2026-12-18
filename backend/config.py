@@ -3,6 +3,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+# Load backend/.env first (preferred server-side private secrets), then root .env fallback
+load_dotenv(Path(__file__).resolve().parent / ".env")
 load_dotenv(ROOT_DIR / ".env")
 
 
@@ -14,7 +16,7 @@ def _resolve_path(value: str, default_rel: str) -> Path:
     return p
 
 
-BACKEND_HOST = os.getenv("BACKEND_HOST", "0.0.0.0")
+BACKEND_HOST = os.getenv("BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.getenv("BACKEND_PORT", "8000"))
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 
@@ -49,10 +51,22 @@ DEFAULT_EPOCHS = int(os.getenv("DEFAULT_EPOCHS", "50"))
 DEFAULT_IMGSZ = int(os.getenv("DEFAULT_IMGSZ", "640"))
 DEFAULT_BATCH_SIZE = int(os.getenv("DEFAULT_BATCH_SIZE", "16"))
 
-# Optional Server-Side AI Adapters (graceful deterministic fallback when absent)
+# AI Providers, Dataset Tokens, and Asset APIs (server-side only; graceful fallback when absent)
+DESIGN_PROVIDER = os.getenv("DESIGN_PROVIDER", "gemini").strip() or "gemini"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip() or None
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip() or None
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip() or None
+KAGGLE_API_TOKEN = os.getenv("KAGGLE_API_TOKEN", "").strip() or None
+AMBIENTCG_API_KEY = os.getenv("AMBIENTCG_API_KEY", "").strip() or None
+MESHY_API_KEY = os.getenv("MESHY_API_KEY", "").strip() or None
+TRIPO_API_KEY = os.getenv("TRIPO_API_KEY", "").strip() or None
+POLYHAVEN_API_URL = os.getenv("POLYHAVEN_API_URL", "https://api.polyhaven.com").strip().rstrip("/")
+
+ENABLE_AI_PLACEMENT = os.getenv("ENABLE_AI_PLACEMENT", "true").lower() == "true"
+ENABLE_STYLE_MATCHING = os.getenv("ENABLE_STYLE_MATCHING", "true").lower() == "true"
+ENABLE_REALISTIC_MATERIALS = os.getenv("ENABLE_REALISTIC_MATERIALS", "true").lower() == "true"
 ENABLE_PAID_3D_GENERATION = os.getenv("ENABLE_PAID_3D_GENERATION", "false").lower() == "true"
 
 ROOMFIT_CLASSES = [

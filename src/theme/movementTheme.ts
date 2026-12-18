@@ -30,6 +30,16 @@ const PERSONALITIES: Record<MovementId, MovementPersonality> = {
   postmodernism: { radiusSm: '4px', radiusMd: '10px', radiusLg: '16px', hairline: '2px', lineStyle: 'dashed' },
   'memphis-design': { radiusSm: '2px', radiusMd: '8px', radiusLg: '14px', hairline: '2px', lineStyle: 'dashed' },
   contemporary: { radiusSm: '4px', radiusMd: '8px', radiusLg: '14px', hairline: '2px', lineStyle: 'solid' },
+  japandi: { radiusSm: '2px', radiusMd: '4px', radiusLg: '6px', hairline: '1.5px', lineStyle: 'solid' },
+  industrial: { radiusSm: '0px', radiusMd: '2px', radiusLg: '4px', hairline: '2px', lineStyle: 'solid' },
+  bohemian: { radiusSm: '8px', radiusMd: '12px', radiusLg: '16px', hairline: '2px', lineStyle: 'dashed' },
+  rustic: { radiusSm: '3px', radiusMd: '6px', radiusLg: '10px', hairline: '2px', lineStyle: 'solid' },
+  mediterranean: { radiusSm: '6px', radiusMd: '12px', radiusLg: '16px', hairline: '2px', lineStyle: 'solid' },
+  'wabi-sabi': { radiusSm: '4px', radiusMd: '10px', radiusLg: '14px', hairline: '1.5px', lineStyle: 'solid' },
+  'indian-contemporary': { radiusSm: '4px', radiusMd: '8px', radiusLg: '12px', hairline: '2px', lineStyle: 'solid' },
+  'traditional-indian': { radiusSm: '3px', radiusMd: '6px', radiusLg: '10px', hairline: '2px', lineStyle: 'double' },
+  'modern-luxury': { radiusSm: '1px', radiusMd: '3px', radiusLg: '6px', hairline: '2px', lineStyle: 'double' },
+  'organic-modern': { radiusSm: '8px', radiusMd: '14px', radiusLg: '20px', hairline: '1.5px', lineStyle: 'solid' },
 };
 
 function hexToRgb(hex: string): [number, number, number] {

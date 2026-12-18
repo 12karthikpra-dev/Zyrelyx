@@ -1,5 +1,6 @@
 import type {
   DesignMovement,
+  FitConflictAlternative,
   FloorFinish,
   LayoutOption,
   PlacedFurnitureItem,
@@ -7,7 +8,9 @@ import type {
   RoomOpening,
   RoomType,
 } from '../types/roomfit';
+import { buildCoordinatedPalette } from './colorEngine';
 import { DOOR_CLEARANCE_M, DOOR_SWING_RADIUS_M, ITEM_PROXIMITY_GAP_M, WALL_MARGIN_M, WINDOW_PROXIMITY_M, WINDOW_SPAN_FACTOR } from './constants';
+import { estimateFurniturePriceInr, findCompactAlternativeReference } from './referenceRetriever';
 import { computeLayoutMetrics, getBoundingBox, getOpeningCenter, validateLayoutGeometry, type BoundingBox } from './scoring';
 
 type ItemRole =
@@ -25,39 +28,77 @@ type ItemRole =
 
 type WallSide = 'top' | 'bottom' | 'left' | 'right';
 
+export type LayoutStrategyId =
+  | 'space-optimised'
+  | 'aesthetic-focused'
+  | 'functionality-focused'
+  | 'natural-light-optimised'
+  | 'balanced-designer';
+
 export interface StrategyDescriptor {
-  id: 'open-flow' | 'cozy-corner' | 'daylight-first' | 'social-hub';
+  id: LayoutStrategyId;
   name: string;
   strategy: string;
   description: string;
+  conceptTemplate: string;
+  advantages: string[];
+  tradeOffs: string[];
 }
 
 export const LAYOUT_STRATEGIES: StrategyDescriptor[] = [
   {
-    id: 'open-flow',
-    name: 'Open flow',
-    strategy: 'Unobstructed circulation',
-    description: 'Anchors main seating along a clean solid wall to preserve a wide entry-to-window walkway.',
+    id: 'space-optimised',
+    name: 'Space Optimised',
+    strategy: 'Unobstructed 900 mm circulation',
+    description: 'Anchors primary massing to clean solid walls so entry-to-window walkways stay wide open.',
+    conceptTemplate: 'Perimeter-hugged composition maximizing open central negative space and clear 900 mm movement corridors.',
+    advantages: ['Widest walkable floor paths', 'Prevents visual clutter in compact rooms', 'Clear doorway & wardrobe swings'],
+    tradeOffs: ['Fewer floated central conversation groupings', 'Secondary seating stays closer to perimeter'],
   },
   {
-    id: 'cozy-corner',
-    name: 'Zoned nook',
-    strategy: 'Intimate conversation',
-    description: 'Tucks primary seating into a sheltered corner with storage aligned flush on solid walls.',
+    id: 'aesthetic-focused',
+    name: 'Aesthetic Focused',
+    strategy: 'Balanced focal symmetry & visual poise',
+    description: 'Frames a sculpted focal grouping with intentional corner depth and curated negative space.',
+    conceptTemplate: 'Editorial vignette anchoring the hero piece opposite clear sightlines with sheltered accent seating.',
+    advantages: ['Strong architectural symmetry & focal wall hierarchy', 'Showcase-ready material and color balance'],
+    tradeOffs: ['Prioritizes focal composition over tightest utility shortcuts'],
   },
   {
-    id: 'daylight-first',
-    name: 'Daylight first',
-    strategy: 'Window-aligned orientation',
-    description: 'Orients seating and workspace toward natural glazing while keeping tall storage clear of windows.',
+    id: 'functionality-focused',
+    name: 'Functionality Focused',
+    strategy: 'Ergonomic task zones & appliance reach',
+    description: 'Optimizes daily reach triangles (sofa-to-coffee 400 mm, desk glare-free angle, bed & kitchen clearance).',
+    conceptTemplate: 'Task-first zoning enforcing ergonomic seating distances, work surfaces, and storage accessibility.',
+    advantages: ['Tightly dialed daily ergonomics & work triangles', 'Guaranteed drawer, chair & wardrobe clearances'],
+    tradeOffs: ['Less formal center symmetry in irregular footprints'],
   },
   {
-    id: 'social-hub',
-    name: 'Social hub',
-    strategy: 'Balanced gathering',
-    description: 'Centers face-to-face seating around a shared focal table with calm perimeter movement.',
+    id: 'natural-light-optimised',
+    name: 'Natural Light Optimised',
+    strategy: 'Glare-free daylight & solar orientation',
+    description: 'Orients seating and study zones toward natural glazing while keeping tall storage away from windows.',
+    conceptTemplate: 'Daylight-driven orientation placing reading/study surfaces perpendicular to windows for glare-free light.',
+    advantages: ['Highest natural illumination across lounge and desk', 'Zero tall obstructions shading windows'],
+    tradeOffs: ['May float main seating away from back wall'],
+  },
+  {
+    id: 'balanced-designer',
+    name: 'Balanced Designer Recommendation',
+    strategy: 'Integrated spatial, light & style harmony',
+    description: 'Combines generous movement corridors, natural light reach, and conversation-ready social zoning.',
+    conceptTemplate: 'Holistic architectural layout uniting 60-30-10 tonal hierarchy with natural conversation & clear walkways.',
+    advantages: ['Top all-round balance across movement, light & style', 'Adaptable center zone for everyday living'],
+    tradeOffs: ['Moderates extremes so no single metric monopolizes geometry'],
   },
 ];
+
+const LEGACY_STRATEGY_MAP: Record<string, LayoutStrategyId> = {
+  'open-flow': 'space-optimised',
+  'cozy-corner': 'aesthetic-focused',
+  'daylight-first': 'natural-light-optimised',
+  'social-hub': 'balanced-designer',
+};
 
 function snapAngle(deg: number, step = 15): number {
   return ((Math.round(deg / step) * step) % 360 + 360) % 360;
@@ -241,7 +282,7 @@ function buildHeroCandidates(
   // Clean wall-hugging anchors across all 4 walls
   const allWallPoses = wallAlignedCandidates(item, dims, ['top', 'left', 'right', 'bottom'], anchorPad, openings, isBed);
 
-  if (strategyId === 'daylight-first' && primaryWin) {
+  if (strategyId === 'natural-light-optimised' && primaryWin) {
     const wc = getOpeningCenter(primaryWin, dims);
     const faceWinRot =
       primaryWin.wall === 'top'
@@ -252,7 +293,6 @@ function buildHeroCandidates(
         ? 90
         : 270;
 
-    // Facing window across central zone so occupants receive direct glazing light
     if (primaryWin.wall === 'top' || primaryWin.wall === 'bottom') {
       poses.push({
         x: clampCoord(wc.x, item.widthM / 2, w, anchorPad),
@@ -275,8 +315,7 @@ function buildHeroCandidates(
         priorityBonus: 38,
       });
     }
-  } else if (strategyId === 'cozy-corner') {
-    // Distinct perpendicular side-wall corner bay farthest from entry door
+  } else if (strategyId === 'aesthetic-focused') {
     const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
     const sideWall: WallSide = dc.x < w * 0.5 ? 'right' : 'left';
     const farBottom = dc.y < l * 0.5;
@@ -296,19 +335,30 @@ function buildHeroCandidates(
       wallHugging: true,
       priorityBonus: 24,
     });
-  } else if (strategyId === 'social-hub') {
-    // Centered symmetric conversation hub facing across central coffee table
+  } else if (strategyId === 'functionality-focused') {
+    // Task-first ergonomic axis: push primary bed/desk/kitchen to quietest clean corner leaving full swing clear
+    const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
+    const quietWallX = dc.x < w * 0.5 ? w * 0.7 : w * 0.3;
+    const quietWallY = dc.y < l * 0.5 ? l - anchorPad - item.depthM / 2 - 0.12 : anchorPad + item.depthM / 2 + 0.12;
+    poses.push({
+      x: clampCoord(quietWallX, item.widthM / 2, w, anchorPad),
+      y: clampCoord(quietWallY, item.depthM / 2, l, anchorPad),
+      rotation: dc.y < l * 0.5 ? 180 : 0,
+      wallHugging: true,
+      priorityBonus: 38,
+    });
+  } else if (strategyId === 'balanced-designer') {
     const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
     const topWallClear = dc.y > l * 0.5;
     poses.push({
       x: Number((w * 0.5).toFixed(2)),
-      y: clampCoord(topWallClear ? l * 0.25 : l * 0.75, item.depthM / 2, l, anchorPad),
+      y: clampCoord(topWallClear ? l * 0.28 : l * 0.72, item.depthM / 2, l, anchorPad),
       rotation: topWallClear ? 0 : 180,
       wallHugging: true,
       priorityBonus: 38,
     });
   } else {
-    // 'open-flow': anchor along clean side wall keeping entry-to-window walkway wide open
+    // 'space-optimised': anchor along clean side wall keeping entry-to-window walkway wide open
     const dc = primaryDoor ? getOpeningCenter(primaryDoor, dims) : { x: 0.9, y: l };
     const anchorLeft = dc.x < w * 0.5;
     poses.push({
@@ -488,7 +538,7 @@ function buildRoleCandidates(
       : 1.55;
 
     const ringOffsets =
-      strategyId === 'social-hub'
+      strategyId === 'balanced-designer'
         ? [
             { dx: rx * wingSide + fx * wingForward, dy: ry * wingSide + fy * wingForward, b: 20 },
             { dx: -rx * wingSide + fx * wingForward, dy: -ry * wingSide + fy * wingForward, b: 20 },
@@ -706,8 +756,8 @@ function chooseBestCandidate(
         archBonus -= 18;
       }
 
-      // Open-flow penalizes items sitting directly along the door->window sightline
-      if (strategyId === 'open-flow' && primaryDoor && primaryWin && role !== 'coffee-table') {
+      // Space-optimised penalizes items sitting directly along the door->window sightline
+      if (strategyId === 'space-optimised' && primaryDoor && primaryWin && role !== 'coffee-table') {
         const vx = primaryWin.x - primaryDoor.x;
         const vy = primaryWin.y - primaryDoor.y;
         const vLen = Math.hypot(vx, vy) || 1;
@@ -815,6 +865,49 @@ function solveStrategy(
     roomType: options?.roomType,
   });
   const metrics = computeLayoutMetrics(finalItems, dims, openings, movementBias ?? movement?.metricBias, movement, options);
+  const roomArea = Math.max(1, dims.widthM * dims.lengthM);
+  const usedArea = finalItems.reduce((sum, it) => sum + it.widthM * it.depthM, 0);
+  const spaceUtilisationPct = Math.round((usedArea / roomArea) * 100);
+  const estimatedBudgetInr = finalItems.reduce(
+    (s, it) =>
+      s +
+      estimateFurniturePriceInr({
+        shape: it.shape,
+        widthM: it.widthM,
+        depthM: it.depthM,
+        name: it.name,
+        materialNote: it.variantTag ?? '',
+      }),
+    0,
+  );
+  const coordinated = movement
+    ? buildCoordinatedPalette(finalItems, movement, options?.wallColorOverride, options?.floorFinishOverride)
+    : undefined;
+
+  const fitConflicts: FitConflictAlternative[] = [];
+  if (!validation.valid) {
+    const styleKey = movement?.id ?? 'scandinavian-modern';
+    const seenConflictIds = new Set<string>();
+    for (const v of validation.violations) {
+      if (v.severity !== 'blocking') continue;
+      for (const id of v.itemIds) {
+        if (seenConflictIds.has(id)) continue;
+        seenConflictIds.add(id);
+        const item = finalItems.find((i) => i.id === id);
+        if (!item) continue;
+        const alt = findCompactAlternativeReference(item.shape, item.widthM * 0.85, item.depthM * 0.88, styleKey);
+        fitConflicts.push({
+          itemId: item.id,
+          itemName: item.name,
+          reason: v.message,
+          suggestedAlternative: alt
+            ? { catalogId: alt.catalogId, name: alt.name, widthM: alt.widthM, depthM: alt.depthM }
+            : undefined,
+        });
+      }
+    }
+  }
+
   return {
     id: strategy.id,
     name: strategy.name,
@@ -827,6 +920,25 @@ function solveStrategy(
     explainable: metrics.explainable,
     violations: validation.violations,
     valid: validation.valid,
+    designConcept: movement
+      ? `${movement.name} — ${strategy.conceptTemplate}`
+      : strategy.conceptTemplate,
+    colourPalette: coordinated
+      ? {
+          primary: [coordinated.dominant60.hex],
+          secondary: [coordinated.secondary30.hex],
+          accent: [coordinated.accent10.hex],
+        }
+      : undefined,
+    materialSelection: movement?.aesthetics?.materialLibrary ?? [],
+    lightingRecommendations: movement?.aesthetics?.lighting.fixtureCues ?? [
+      '2700K–3000K layered ambient & task lighting',
+    ],
+    spaceUtilisationPct,
+    estimatedBudgetInr,
+    advantages: strategy.advantages,
+    tradeOffs: strategy.tradeOffs,
+    fitConflicts: fitConflicts.length > 0 ? fitConflicts : undefined,
   };
 }
 
@@ -838,7 +950,7 @@ function layoutSignature(items: PlacedFurnitureItem[]): string {
 }
 
 /**
- * Generates up to 4 ergonomically scored, opening-aware architectural layout concepts
+ * Generates up to 5 ergonomically scored, opening-aware architectural layout concepts
  * (filtering geometrically invalid candidates and deduplicating identical poses).
  */
 export function generateArchitecturalLayouts(
@@ -884,8 +996,9 @@ export function solveAutoArrangeLayout(
   preferredLayoutId?: string | null,
 ): PlacedFurnitureItem[] {
   if (items.length === 0) return [];
+  const mappedId = preferredLayoutId ? LEGACY_STRATEGY_MAP[preferredLayoutId] ?? preferredLayoutId : undefined;
   const strategy =
-    LAYOUT_STRATEGIES.find((s) => s.id === preferredLayoutId) ?? LAYOUT_STRATEGIES[0];
+    LAYOUT_STRATEGIES.find((s) => s.id === mappedId) ?? LAYOUT_STRATEGIES[0];
   const solved = solveStrategy(items, strategy, dimensions, openings, movement?.metricBias, movement);
   const currentMetrics = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
   if (solved.metrics.total >= currentMetrics.total || currentMetrics.movement < 85) {

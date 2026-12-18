@@ -377,3 +377,97 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
   simpleTexCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Generates full-bleed movement-specific gallery artwork (sunburst deco, abstract arches, Bauhaus geometry, organic horizon)
+ * so framed wall pieces in 3D Real look like intentional bespoke prints filling the matboard.
+ */
+export function getArtworkTexture(
+  artworkStyle: string,
+  accentHex: string,
+  secondaryHex: string,
+  primaryHex: string,
+  surfaceHex: string,
+): THREE.CanvasTexture {
+  const key = `art-${artworkStyle}-${accentHex}-${secondaryHex}-${primaryHex}-${surfaceHex}`;
+  const cached = simpleTexCache.get(key);
+  if (cached) return cached;
+
+  const w = 512;
+  const h = 360;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = surfaceHex;
+  ctx.fillRect(0, 0, w, h);
+
+  if (artworkStyle === 'deco-relief' || artworkStyle === 'baroque-gilt') {
+    ctx.fillStyle = '#142E2A';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#C8A24A';
+    ctx.lineWidth = 5;
+    for (let r = 45; r <= 240; r += 36) {
+      ctx.beginPath();
+      ctx.arc(w / 2, h * 0.88, r, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.arc(w / 2, h * 0.88, 34, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (artworkStyle === 'bauhaus-grid' || artworkStyle === 'pop-print') {
+    ctx.fillStyle = '#F5F2EB';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = primaryHex;
+    ctx.fillRect(42, 42, 165, 165);
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.arc(340, 195, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = secondaryHex;
+    ctx.fillRect(230, 52, 220, 46);
+    ctx.strokeStyle = '#1E2422';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+  } else if (artworkStyle === 'botanical-print' || artworkStyle === 'victorian-oil') {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, tintHex(primaryHex, 0.72));
+    bg.addColorStop(1, tintHex(secondaryHex, 0.56));
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.45, h * 0.52, 110, 62, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = surfaceHex;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.arc(w * 0.68, h * 0.36, 48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = tintHex(surfaceHex, 0.96);
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = secondaryHex;
+    ctx.beginPath();
+    ctx.arc(w * 0.36, h * 0.92, 168, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.arc(w * 0.66, h * 0.92, 118, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = primaryHex;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(w * 0.48, h * 0.38, 42, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  simpleTexCache.set(key, tex);
+  return tex;
+}
