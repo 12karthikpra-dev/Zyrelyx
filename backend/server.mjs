@@ -26,8 +26,8 @@ function loadEnvFile(filePath) {
 loadEnvFile(path.join(__dirname, '.env'));
 loadEnvFile(path.join(ROOT_DIR, '.env'));
 
-const HOST = process.env.BACKEND_HOST || '127.0.0.1';
-const PORT = Number(process.env.BACKEND_PORT || 8000);
+const PORT = Number(process.env.PORT || process.env.BACKEND_PORT || 8000);
+const HOST = process.env.BACKEND_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const DEFAULT_DRIVE_FOLDER_ID =
   process.env.DEFAULT_DRIVE_FOLDER_ID || '1u8GsKkzyfLp6TPnJb26pICr1FXTZ0z_Q';
 const POLYHAVEN_API_URL = (process.env.POLYHAVEN_API_URL || 'https://api.polyhaven.com').replace(/\/$/, '');
