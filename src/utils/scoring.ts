@@ -751,13 +751,37 @@ export function computeLayoutMetrics(
 
   // 2. Movement score
   let movementScore = 94;
+  const isPairedCompanion = (a: PlacedFurnitureItem, b: PlacedFurnitureItem) => {
+    const pair = [a.shape, b.shape];
+    return (
+      (pair.includes('chair') && (pair.includes('desk') || pair.includes('vanity') || pair.includes('dining-table'))) ||
+      (pair.includes('nightstand') && pair.includes('bed'))
+    );
+  };
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const gap = boxesGap(boxes[i].box, boxes[j].box);
       if (gap < 0) {
         movementScore -= 14;
-      } else if (gap < ITEM_PROXIMITY_GAP_M) {
+      } else if (gap < ITEM_PROXIMITY_GAP_M && !isPairedCompanion(boxes[i].item, boxes[j].item)) {
         movementScore -= 4;
+      }
+    }
+  }
+  // Penalize chairs left stranded in open space far from a desk, dining table, sofa, or coffee table
+  const anchors = boxes.filter((b) =>
+    ['desk', 'vanity', 'dining-table', 'sofa', 'coffee-table'].includes(b.item.shape),
+  );
+  if (anchors.length > 0) {
+    for (const { item } of boxes) {
+      if (item.shape !== 'chair') continue;
+      const nearest = anchors.reduce(
+        (best, a) => Math.min(best, Math.hypot(item.x - a.item.x, item.y - a.item.y)),
+        Infinity,
+      );
+      if (nearest > 1.75) {
+        movementScore -= 8;
+        space -= 6;
       }
     }
   }

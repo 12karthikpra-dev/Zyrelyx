@@ -176,7 +176,7 @@ function classifyRole(item: PlacedFurnitureItem, hasDiningTable: boolean): ItemR
   if (item.shape === 'shelf' || item.shape === 'wardrobe' || item.category === 'Storage') return 'tall-storage';
   if (item.shape === 'desk' || item.shape === 'vanity' || /desk|study|vanity/.test(n)) return 'desk-vanity';
   if (item.shape === 'chair') {
-    if (hasDiningTable && (/dining/.test(n) || item.catalogId === 'dining-chair')) return 'dining-chair';
+    if (hasDiningTable && (/dining|task|desk/.test(n) || item.catalogId === 'dining-chair')) return 'dining-chair';
     return 'lounge-chair';
   }
   if (item.shape === 'table') return 'coffee-table';
@@ -522,27 +522,29 @@ function buildRoleCandidates(
       const drad = (placedDesk.rotation * Math.PI) / 180;
       const dfx = -Math.sin(drad);
       const dfy = Math.cos(drad);
-      const dist = placedDesk.depthM / 2 + item.depthM / 2 + 0.16;
-      const cx = placedDesk.x + dfx * dist;
-      const cy = placedDesk.y + dfy * dist;
-      return [
-        {
+      const out: CandidatePose[] = [];
+      for (const gap of [0.12, 0.22, 0.32]) {
+        const dist = placedDesk.depthM / 2 + item.depthM / 2 + gap;
+        const cx = placedDesk.x + dfx * dist;
+        const cy = placedDesk.y + dfy * dist;
+        out.push({
           x: Number(cx.toFixed(2)),
           y: Number(cy.toFixed(2)),
           rotation: facePointAngle(cx, cy, placedDesk.x, placedDesk.y, ortho),
-          priorityBonus: 26,
-        },
-      ];
+          priorityBonus: 32 - gap * 10,
+        });
+      }
+      return out;
     }
   }
 
   // Lounge / accent seating around conversation focal point (coffee table or sofa front)
   const focalX =
     placedCoffee?.x ??
-    (placedSofa ? placedSofa.x - Math.sin((placedSofa.rotation * Math.PI) / 180) * 1.15 : w * 0.5);
+    (placedSofa ? placedSofa.x - Math.sin((placedSofa.rotation * Math.PI) / 180) * 1.35 : w * 0.5);
   const focalY =
     placedCoffee?.y ??
-    (placedSofa ? placedSofa.y + Math.cos((placedSofa.rotation * Math.PI) / 180) * 1.15 : l * 0.5);
+    (placedSofa ? placedSofa.y + Math.cos((placedSofa.rotation * Math.PI) / 180) * 1.35 : l * 0.5);
 
   const candidates: CandidatePose[] = [];
   if (placedSofa) {
@@ -551,34 +553,34 @@ function buildRoleCandidates(
     const fy = Math.cos(rad);
     const rx = Math.cos(rad);
     const ry = Math.sin(rad);
-    const wingSide = placedSofa.widthM * 0.5 + item.widthM * 0.5 + 0.28;
-    const wingForward = 0.78;
+    const wingSide = placedSofa.widthM * 0.5 + item.widthM * 0.5 + 0.32;
+    const wingForward = 0.88;
     const oppositeDist = placedCoffee
-      ? placedCoffee.depthM / 2 + item.depthM / 2 + 0.52
-      : 1.55;
+      ? placedCoffee.depthM / 2 + item.depthM / 2 + 0.56
+      : placedSofa.depthM / 2 + item.depthM / 2 + 1.25;
 
     const ringOffsets =
       strategyId === 'balanced-designer'
         ? [
-            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 24 },
-            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 24 },
+            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 28 },
+            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 28 },
             {
-              x: (placedCoffee?.x ?? focalX) + fx * oppositeDist - rx * 0.42,
-              y: (placedCoffee?.y ?? focalY) + fy * oppositeDist - ry * 0.42,
-              b: 20,
+              x: (placedCoffee?.x ?? placedSofa.x) + fx * oppositeDist - rx * 0.45,
+              y: (placedCoffee?.y ?? placedSofa.y) + fy * oppositeDist - ry * 0.45,
+              b: placedCoffee ? 22 : 16,
             },
             {
-              x: (placedCoffee?.x ?? focalX) + fx * oppositeDist + rx * 0.42,
-              y: (placedCoffee?.y ?? focalY) + fy * oppositeDist + ry * 0.42,
-              b: 20,
+              x: (placedCoffee?.x ?? placedSofa.x) + fx * oppositeDist + rx * 0.45,
+              y: (placedCoffee?.y ?? placedSofa.y) + fy * oppositeDist + ry * 0.45,
+              b: placedCoffee ? 22 : 16,
             },
           ]
         : [
-            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 24 },
-            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 24 },
-            { x: (placedCoffee?.x ?? focalX) + fx * oppositeDist, y: (placedCoffee?.y ?? focalY) + fy * oppositeDist, b: 19 },
-            { x: placedSofa.x - rx * (wingSide - 0.1) + fx * 1.15, y: placedSofa.y - ry * (wingSide - 0.1) + fy * 1.15, b: 17 },
-            { x: placedSofa.x + rx * (wingSide - 0.1) + fx * 1.15, y: placedSofa.y + ry * (wingSide - 0.1) + fy * 1.15, b: 17 },
+            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 28 },
+            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 28 },
+            { x: placedSofa.x - rx * (wingSide - 0.12) + fx * 1.25, y: placedSofa.y - ry * (wingSide - 0.12) + fy * 1.25, b: 22 },
+            { x: placedSofa.x + rx * (wingSide - 0.12) + fx * 1.25, y: placedSofa.y + ry * (wingSide - 0.12) + fy * 1.25, b: 22 },
+            { x: (placedCoffee?.x ?? placedSofa.x) + fx * oppositeDist, y: (placedCoffee?.y ?? placedSofa.y) + fy * oppositeDist, b: placedCoffee ? 20 : 15 },
           ];
 
     for (const off of ringOffsets) {
@@ -717,7 +719,7 @@ function chooseBestCandidate(
       }
 
       // Check separation against all placed items
-      const effectiveMinGap = role === 'nightstand' ? Math.min(minGap, 0.04) : minGap;
+      const effectiveMinGap = role === 'nightstand' || role === 'dining-chair' ? Math.min(minGap, 0.08) : minGap;
       let collisionFail = false;
       for (const other of placed) {
         if (boxesGap(box, getBoundingBox(other)) < effectiveMinGap) {
@@ -758,6 +760,24 @@ function chooseBestCandidate(
         if (workX < 0.25 || workY < 0.25 || workX > dims.widthM - 0.25 || workY > dims.lengthM - 0.25) {
           continue;
         }
+      }
+
+      // Desk / Vanity front seating zone (reserve >= 0.78m clear depth for a chair)
+      if (role === 'desk-vanity') {
+        const rad = (probe.rotation * Math.PI) / 180;
+        const fx = -Math.sin(rad);
+        const fy = Math.cos(rad);
+        const seatX = probe.x + fx * (probe.depthM / 2 + 0.45);
+        const seatY = probe.y + fy * (probe.depthM / 2 + 0.45);
+        if (seatX < 0.32 || seatY < 0.32 || seatX > dims.widthM - 0.32 || seatY > dims.lengthM - 0.32) {
+          continue;
+        }
+        const seatBlocked = placed.some((o) => {
+          if (o.shape === 'chair') return false;
+          const ob = getBoundingBox(o);
+          return seatX > ob.minX - 0.28 && seatX < ob.maxX + 0.28 && seatY > ob.minY - 0.28 && seatY < ob.maxY + 0.28;
+        });
+        if (seatBlocked && minGap >= 0.04) continue;
       }
 
       const blocksWin = blocksWindow(box, windows, dims, false, isTall);
@@ -830,7 +850,7 @@ function solveStrategy(
   },
 ): LayoutOption {
   const hasDiningTable = baseItems.some(
-    (i) => i.shape === 'dining-table' || (i.shape === 'table' && /dining/.test(i.name.toLowerCase())),
+    (i) => i.shape === 'dining-table' || (i.shape === 'table' && /dining/.test(i.name.toLowerCase())) || i.shape === 'desk' || i.shape === 'vanity',
   );
 
   const lockedItems = baseItems.filter((it) => it.locked).map((it) => ({ ...it }));
@@ -1026,8 +1046,8 @@ export function solveAutoArrangeLayout(
   const strategy =
     LAYOUT_STRATEGIES.find((s) => s.id === mappedId) ?? LAYOUT_STRATEGIES[0];
   const solved = solveStrategy(items, strategy, dimensions, openings, movement?.metricBias, movement);
-  const currentMetrics = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias);
-  if (solved.metrics.total >= currentMetrics.total || currentMetrics.movement < 85) {
+  const currentMetrics = computeLayoutMetrics(items, dimensions, openings, movement?.metricBias, movement);
+  if (solved.metrics.total >= currentMetrics.total || currentMetrics.movement < 90) {
     return solved.items;
   }
   return items;
