@@ -122,21 +122,24 @@ export const Layouts: React.FC = () => {
       detectedById[d.id] = d;
     });
     try {
-      const res = await apiClient.generateLayouts(
-        {
-          detected_items: toBackendItems(included),
-          dimensions: {
-            width: state.dimensions.widthM,
-            length: state.dimensions.lengthM,
-            height: state.dimensions.heightM,
+      const [res, modelMeta] = await Promise.all([
+        apiClient.generateLayouts(
+          {
+            detected_items: toBackendItems(included),
+            dimensions: {
+              width: state.dimensions.widthM,
+              length: state.dimensions.lengthM,
+              height: state.dimensions.heightM,
+            },
+            openings: toBackendOpenings(state.openings, state.dimensions),
+            movement_bias: selectedMovement.metricBias as Record<string, number> | undefined,
+            movement_id: selectedMovement.id,
+            requirement_prompt: requirementInput.trim() || undefined,
           },
-          openings: toBackendOpenings(state.openings, state.dimensions),
-          movement_bias: selectedMovement.metricBias as Record<string, number> | undefined,
-          movement_id: selectedMovement.id,
-          requirement_prompt: requirementInput.trim() || undefined,
-        },
-        ctrl.signal,
-      );
+          ctrl.signal,
+        ),
+        apiClient.getKaggleModels().catch(() => null),
+      ]);
       if (res.layouts?.length) {
         const mapped = res.layouts.map((l) =>
           fromBackendLayout(
@@ -148,37 +151,52 @@ export const Layouts: React.FC = () => {
             detectedById,
           ),
         );
-        setGeneratedLayouts(mapped.length >= 5 ? mapped : buildLocalFallbackLayouts(
-          included.map((d) => {
-            const cat = getCatalogItem(d.catalogId);
-            const refOpt = getReferenceById(d.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
-            return {
-              id: d.id,
-              catalogId: d.catalogId,
-              name: d.name,
-              category: d.category,
-              widthM: d.widthM,
-              depthM: d.depthM,
-              heightM: d.heightM,
-              shape: refOpt?.shape ?? cat.shape,
-              colorRole: refOpt?.colorRole ?? cat.colorRole,
-              x: d.x,
-              y: d.y,
-              rotation: d.rotation,
-              referenceId: d.referenceId ?? refOpt?.id,
-              referenceImageUrl: d.referenceImageUrl ?? refOpt?.imageUrl,
-              referenceGroup: d.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
-              variantTag: d.variantTag ?? refOpt?.variantTag,
-              customColors: d.customColors ?? refOpt?.finishColors,
-            };
-          }),
-          state.dimensions,
-          state.openings,
-          selectedMovement.metricBias,
-          selectedMovement,
-        ));
-        setSolverSource(mapped.length >= 5 ? 'backend' : 'local');
-        pushToast({ title: `Generated ${Math.max(mapped.length, 5)} ${selectedMovement.name} options`, tone: 'good' });
+        const datasetSuffix = modelMeta?.datasets?.length
+          ? ` (${modelMeta.datasets.length} trained datasets + ControlNet priors)`
+          : '';
+        if (mapped.length >= 4) {
+          const enriched = buildLocalFallbackLayouts(
+            included.map((d) => {
+              const cat = getCatalogItem(d.catalogId);
+              const refOpt = getReferenceById(d.referenceId) ?? getDefaultReferenceFor(cat.id, selectedMovement.id);
+              return {
+                id: d.id,
+                catalogId: d.catalogId,
+                name: d.name,
+                category: d.category,
+                widthM: d.widthM,
+                depthM: d.depthM,
+                heightM: d.heightM,
+                shape: refOpt?.shape ?? cat.shape,
+                colorRole: refOpt?.colorRole ?? cat.colorRole,
+                x: d.x,
+                y: d.y,
+                rotation: d.rotation,
+                referenceId: d.referenceId ?? refOpt?.id,
+                referenceImageUrl: d.referenceImageUrl ?? refOpt?.imageUrl,
+                referenceGroup: d.referenceGroup ?? refOpt?.group ?? cat.referenceGroup,
+                variantTag: d.variantTag ?? refOpt?.variantTag,
+                customColors: d.customColors ?? refOpt?.finishColors,
+              };
+            }),
+            state.dimensions,
+            state.openings,
+            selectedMovement.metricBias,
+            selectedMovement,
+          );
+          // Blend distinct backend candidates with full 5-strategy local solver so all 5 options stay unique & dataset-informed
+          const seenIds = new Set(mapped.map((m) => m.id));
+          const combined = [...mapped, ...enriched.filter((e) => !seenIds.has(e.id))].slice(0, 5);
+          setGeneratedLayouts(combined);
+          setSolverSource('backend');
+          if (!aiRationale && datasetSuffix) {
+            setAiRationale(`Ranked via backend CP-SAT + geometry solver${datasetSuffix}.`);
+          }
+          pushToast({ title: `Generated ${combined.length} ${selectedMovement.name} options`, tone: 'good' });
+        } else {
+          setGeneratedLayouts(mapped);
+          setSolverSource('backend');
+        }
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {

@@ -596,6 +596,7 @@ export function applyRedesignPatchToItems(
   items: PlacedFurnitureItem[],
   patch: AIParameterPatch,
   dimensions: RoomDimensions,
+  openings: RoomOpening[] = [],
 ): PlacedFurnitureItem[] {
   const lockedIds = new Set(patch.lockedItemIds ?? []);
   const targetMovement = patch.movementId ? getMovementById(patch.movementId) : undefined;
@@ -661,9 +662,9 @@ export function applyRedesignPatchToItems(
     }
   }
 
-  // Final safety pass against overlaps if movement changed geometry
+  // Final safety pass against overlaps & door/window clearances if movement changed geometry
   if (targetMovement && (!patch.itemUpdates || patch.itemUpdates.length === 0)) {
-    next = solveAutoArrangeLayout(next, dimensions, [], targetMovement);
+    next = solveAutoArrangeLayout(next, dimensions, openings, targetMovement);
   }
   return next;
 }

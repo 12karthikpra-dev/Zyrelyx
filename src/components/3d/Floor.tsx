@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DesignMovement, FloorFinish, PlacedFurnitureItem, RoomDimensions } from '../../types/roomfit';
 import { clampItemsToReshapedRoom } from '../../utils/roomShape';
-import { getFloorPBRMaps, getRugTexture } from './pbrTextures';
+import { getFabricPBRMaps, getFloorPBRMaps, getRugTexture } from './pbrTextures';
 import { WALL_THICKNESS_M } from './Walls';
 
 function buildExtrudedPolygonSlab(
@@ -54,8 +54,9 @@ export function buildFloorAndRugGroup(
     roughnessMap: maps.roughnessMap,
     bumpMap: maps.bumpMap,
     bumpScale: 0.008,
-    roughness: floorFinish === 'marble' ? 0.42 : 0.76,
-    metalness: 0.02,
+    roughness: floorFinish === 'marble' ? 0.36 : floorFinish === 'concrete' ? 0.68 : 0.64,
+    metalness: floorFinish === 'marble' ? 0.05 : 0.02,
+    envMapIntensity: floorFinish === 'marble' ? 0.82 : 0.44,
   });
 
   const plinthMat = new THREE.MeshStandardMaterial({
@@ -113,13 +114,25 @@ export function buildFloorAndRugGroup(
   const rz = anchor ? Math.max(rugD / 2 + 0.15, Math.min(L - rugD / 2 - 0.15, anchor.y)) : fallbackZ;
 
   const rugTex = getRugTexture(movement.rugPattern, pal.rug, pal.rugAccent);
+  const rugPile = getFabricPBRMaps(pal.rug);
   const rugMat = new THREE.MeshStandardMaterial({
     map: rugTex,
+    bumpMap: rugPile.bumpMap,
+    bumpScale: 0.004,
     roughness: 0.92,
     metalness: 0.01,
   });
-  const rugMesh = new THREE.Mesh(new THREE.BoxGeometry(rugW, 0.012, rugD), rugMat);
-  rugMesh.position.set(rx, 0.006, rz);
+  const borderMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.rugAccent),
+    roughness: 0.94,
+  });
+  const rugBorder = new THREE.Mesh(new THREE.BoxGeometry(rugW + 0.035, 0.005, rugD + 0.035), borderMat);
+  rugBorder.position.set(rx, 0.0025, rz);
+  rugBorder.receiveShadow = true;
+  group.add(rugBorder);
+
+  const rugMesh = new THREE.Mesh(new THREE.BoxGeometry(rugW, 0.008, rugD), rugMat);
+  rugMesh.position.set(rx, 0.004, rz);
   rugMesh.receiveShadow = true;
   rugMesh.castShadow = false;
   group.add(rugMesh);

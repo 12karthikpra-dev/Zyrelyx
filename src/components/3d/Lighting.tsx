@@ -180,7 +180,9 @@ export function createLightingRig(
   sun.shadow.camera.bottom = -reach;
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 32;
-  sun.shadow.bias = -0.0006;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.016;
+  sun.shadow.radius = 2.6;
   sun.target.position.set(dimensions.widthM / 2, 0.3, dimensions.lengthM / 2);
   scene.add(sun, sun.target);
 
@@ -248,7 +250,7 @@ export function applyTimeOfDay(
   rig.hemi.intensity = preset.hemiIntensity * (movement?.aesthetics?.lighting?.intensity ? 0.85 + movement.aesthetics.lighting.intensity * 0.22 : 1);
 
   scene.background = new THREE.Color(preset.skyHex);
-  scene.environmentIntensity = lerpNum(0.55, 0.2, preset.nightFactor);
+  scene.environmentIntensity = lerpNum(0.68, 0.22, preset.nightFactor);
   renderer.toneMappingExposure = preset.exposure;
 
   // Ramps warm practical room lights on smoothly from afternoon through 10 PM night

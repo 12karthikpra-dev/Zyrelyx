@@ -110,17 +110,20 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
 
   useEffect(() => {
     if (!materialsOpen || polyHavenMaterials.length > 0) return;
-    apiClient
-      .getMaterials('wood')
-      .then((res) => {
-        if (Array.isArray(res.materials)) {
-          setPolyHavenMaterials(res.materials.slice(0, 4));
+    Promise.allSettled([apiClient.getMaterials('wood'), apiClient.getMaterials('stone')]).then((results) => {
+      const merged: Array<{ id: string; name: string; thumbnail_url?: string }> = [];
+      for (const r of results) {
+        if (r.status === 'fulfilled' && Array.isArray(r.value.materials)) {
+          merged.push(...r.value.materials.slice(0, 3));
         }
-      })
-      .catch(() => null);
+      }
+      if (merged.length > 0) setPolyHavenMaterials(merged);
+    });
   }, [materialsOpen, polyHavenMaterials.length]);
 
   const displayedItems = showBefore && beforeItems && beforeItems.length > 0 ? beforeItems : items;
+  const displayedItemsRef = useRef(displayedItems);
+  displayedItemsRef.current = displayedItems;
 
   useEffect(() => {
     setLocalHour(timeOfDayHours);
@@ -522,7 +525,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         shell.add(rmGroup);
       }
     } else {
-      const floorGrp = buildFloorAndRugGroup(dimensions, displayedItems, movement, { floorFinishOverride });
+      const floorGrp = buildFloorAndRugGroup(dimensions, displayedItemsRef.current, movement, { floorFinishOverride });
       const wallH = buildWallsGroup(dimensions, openings, movement, { wallColorOverride });
       const ceilH = buildCeilingGroup(dimensions, movement);
       wallsList.push(wallH);
@@ -547,7 +550,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     wallHandlesRef.current = wallsList;
     ceilingHandlesRef.current = ceilingsList;
     scene.add(shell);
-  }, [activeRoomId, dimensions, displayedItems, floorFinishOverride, floorLevel, housePlacements, isHouseMode, movement, openings, wallColorOverride]);
+  }, [activeRoomId, dimensions, displayedItems.length, floorFinishOverride, floorLevel, housePlacements, isHouseMode, movement, openings, showBefore, wallColorOverride]);
 
   // Rebuild furniture layer whenever items / selection / movement / hour changes
   useEffect(() => {
@@ -1110,14 +1113,19 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             )}
             {polyHavenMaterials.length > 0 && (
               <div className="pt-1 border-t border-rf-ink/15 flex flex-col gap-1">
-                <span className="font-bold text-[9px] text-rf-forest">Poly Haven v2 Live Wood Textures</span>
+                <span className="font-bold text-[9px] text-rf-forest">Poly Haven v2 Live Materials</span>
                 <div className="flex items-center gap-1 overflow-x-auto">
                   {polyHavenMaterials.map((mat) => (
                     <button
                       key={mat.id}
                       type="button"
                       title={`Apply ${mat.name} texture finish`}
-                      onClick={() => onChangeFloorFinish?.(mat.id.includes('oak') ? 'oak-planks' : 'parquet')}
+                      onClick={() => {
+                        const low = `${mat.id} ${mat.name}`.toLowerCase();
+                        onChangeFloorFinish?.(
+                          low.includes('marble') ? 'marble' : low.includes('stone') || low.includes('concrete') ? 'concrete' : low.includes('oak') ? 'oak-planks' : 'parquet',
+                        );
+                      }}
                       className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-rf-ink/35 bg-rf-cream hover:bg-rf-sun/40 text-[8.5px] shrink-0 cursor-pointer"
                     >
                       {mat.thumbnail_url && (

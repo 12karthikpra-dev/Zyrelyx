@@ -105,14 +105,23 @@ export function buildCeilingGroup(
   cove.position.set(pendantCx, H - 0.01, pendantCz);
   group.add(cove);
 
-  // Center suspension pendant + PointLight
+  // Center suspension pendant + brushed brass canopy & ring + PointLight
   const dropLen = Math.min(0.42, H * 0.16);
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#C8A252', metalness: 0.85, roughness: 0.26, transparent: true, opacity: 1 });
+  const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.024, 16), brassMat);
+  canopy.position.set(pendantCx, H - 0.012, pendantCz);
+  group.add(canopy);
+
   const rod = new THREE.Mesh(
     new THREE.CylinderGeometry(0.01, 0.01, dropLen, 10),
-    new THREE.MeshStandardMaterial({ color: pal.ink, metalness: 0.8, roughness: 0.25 }),
+    brassMat,
   );
   rod.position.set(pendantCx, H - dropLen / 2, pendantCz);
   group.add(rod);
+
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.032, 24), brassMat);
+  collar.position.set(pendantCx, H - dropLen + 0.045, pendantCz);
+  group.add(collar);
 
   const pendantShadeMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#FFF8EC'),
@@ -138,6 +147,7 @@ export function buildCeilingGroup(
     ceilingMat.opacity = opacity;
     roofRimMat.opacity = opacity;
     coveMat.opacity = opacity;
+    brassMat.opacity = opacity;
     pendantShadeMat.opacity = opacity;
     group.visible = opacity > 0.02;
   };

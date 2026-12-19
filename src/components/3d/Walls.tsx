@@ -94,8 +94,14 @@ export function buildWallsGroup(
   });
   const curtainMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(pal.secondary),
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.01,
+  });
+  const sheerMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.surface),
+    roughness: 0.9,
+    transparent: true,
+    opacity: 0.44,
   });
   const artworkTex = getArtworkTexture(
     movement.artworkStyle || 'minimal-canvas',
@@ -172,7 +178,7 @@ export function buildWallsGroup(
   const wallContainers: Partial<Record<WallSide, THREE.Group>> = {};
   const segments: WallSegmentHandle[] = [];
   const wallTreatment = overrides?.wallTreatmentOverride ?? movement.wallTreatment;
-  let placedArtwork = false;
+  let artworkCount = 0;
 
   for (const edge of edges) {
     const wallGroup = new THREE.Group();
@@ -257,12 +263,16 @@ export function buildWallsGroup(
         addSegBox(localWall, 0.05, doorTop, WALL_THICKNESS_M + 0.025, op.start + 0.025, doorTop / 2, 0, frameMat);
         addSegBox(localWall, 0.05, doorTop, WALL_THICKNESS_M + 0.025, op.end - 0.025, doorTop / 2, 0, frameMat);
 
-        // Open architectural door leaf hinged 28deg inward
+        // Open architectural door leaf hinged 28deg inward with raised trim molding & lever handle
         const leafGroup = new THREE.Group();
         leafGroup.position.set(op.start + 0.04, 0, 0);
         leafGroup.rotation.y = -0.45;
-        addSegBox(leafGroup, opW - 0.08, doorTop - 0.02, 0.04, (opW - 0.08) / 2, (doorTop - 0.02) / 2, 0, doorLeafMat);
-        addSegBox(leafGroup, 0.09, 0.025, 0.065, opW - 0.16, 1.02, 0, handleMat, false);
+        const leafW = opW - 0.08;
+        const leafH = doorTop - 0.02;
+        addSegBox(leafGroup, leafW, leafH, 0.04, leafW / 2, leafH / 2, 0, doorLeafMat);
+        addSegBox(leafGroup, leafW * 0.68, leafH * 0.34, 0.048, leafW / 2, leafH * 0.68, 0, trimMat, false);
+        addSegBox(leafGroup, leafW * 0.68, leafH * 0.34, 0.048, leafW / 2, leafH * 0.28, 0, trimMat, false);
+        addSegBox(leafGroup, 0.1, 0.024, 0.068, opW - 0.16, 1.02, 0, handleMat, false);
         localWall.add(leafGroup);
 
         // Interior wall light switch beside doorway (1.25m mounting height)
@@ -288,12 +298,32 @@ export function buildWallsGroup(
         const glassMesh = addSegBox(localWall, opW - 0.08, winH - 0.08, 0.018, ox, sillH + winH / 2, 0, glassMat, false);
         glassMesh.receiveShadow = false;
 
-        // Tailored floor-to-top pleated drapery flanking window on interior side
+        // Tailored floor-to-top pleated drapery + sheer inner veil flanking window on interior side
         const curtainTopY = Math.min(H - 0.1, topEdge + 0.14);
-        const drapeOffsetZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.048);
-        addSegBox(localWall, opW + 0.44, 0.024, 0.024, ox, curtainTopY, drapeOffsetZ, handleMat, false);
-        addSegBox(localWall, 0.22, curtainTopY - 0.04, 0.068, Math.max(0.14, op.start - 0.04), (curtainTopY - 0.04) / 2, drapeOffsetZ, curtainMat);
-        addSegBox(localWall, 0.22, curtainTopY - 0.04, 0.068, Math.min(span - 0.14, op.end + 0.04), (curtainTopY - 0.04) / 2, drapeOffsetZ, curtainMat);
+        const drapeOffsetZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.052);
+        const rodW = opW + 0.48;
+        const rodMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, rodW, 10), handleMat);
+        rodMesh.rotation.z = Math.PI / 2;
+        rodMesh.position.set(ox, curtainTopY, drapeOffsetZ);
+        localWall.add(rodMesh);
+        [-rodW / 2, rodW / 2].forEach((fx) => {
+          const finial = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), handleMat);
+          finial.position.set(ox + fx, curtainTopY, drapeOffsetZ);
+          localWall.add(finial);
+        });
+        addSegBox(localWall, opW - 0.04, curtainTopY - 0.06, 0.012, ox, (curtainTopY - 0.06) / 2, drapeOffsetZ - inwardSign * 0.016, sheerMat, false);
+        const leftDrapeX = Math.max(0.16, op.start - 0.02);
+        const rightDrapeX = Math.min(span - 0.16, op.end + 0.02);
+        const pleatGeo = new THREE.CylinderGeometry(0.026, 0.03, curtainTopY - 0.04, 10);
+        [leftDrapeX, rightDrapeX].forEach((cx) => {
+          for (let p = -2; p <= 2; p++) {
+            const pleat = new THREE.Mesh(pleatGeo, curtainMat);
+            pleat.position.set(cx + p * 0.042, (curtainTopY - 0.04) / 2, drapeOffsetZ + (p % 2 === 0 ? 0.008 : -0.004));
+            pleat.castShadow = true;
+            pleat.receiveShadow = true;
+            localWall.add(pleat);
+          }
+        });
       }
 
       cursor = Math.max(cursor, op.end);
@@ -304,12 +334,12 @@ export function buildWallsGroup(
       addSegBox(localWall, remW, H, WALL_THICKNESS_M, cursor + remW / 2, H / 2, 0, wallMat);
     }
 
-    // Mount framed AI movement focal artwork on clean interior wall segment when free of openings
-    if (!placedArtwork && wallOps.length === 0 && edge.cardinalSide !== 'bottom' && span >= 1.8) {
-      placedArtwork = true;
+    // Mount framed AI movement focal artwork (up to 2 clean gallery pieces) when free of openings
+    if (artworkCount < 2 && wallOps.length === 0 && edge.cardinalSide !== 'bottom' && span >= 1.8) {
+      artworkCount += 1;
       const artZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.018);
-      const artW = Math.min(1.15, span * 0.34);
-      const artH = 0.74;
+      const artW = artworkCount === 1 ? Math.min(1.15, span * 0.34) : Math.min(0.76, span * 0.24);
+      const artH = artworkCount === 1 ? 0.74 : 0.56;
       const artY = Math.min(H - 0.55, 1.48);
       addSegBox(localWall, artW + 0.08, artH + 0.08, 0.026, span * 0.5, artY, artZ, frameMat, false);
       addSegBox(localWall, artW + 0.02, artH + 0.02, 0.029, span * 0.5, artY, artZ + inwardSign * 0.004, matboardMat, false);

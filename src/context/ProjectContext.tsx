@@ -1647,7 +1647,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         pushHistory(prev.editorItems);
         const targetMove = p.movementId ? getMovementById(p.movementId) : getMovementById(prev.selectedMovementId);
-        const nextItems = applyRedesignPatchToItems(prev.editorItems, p, prev.dimensions);
+        const nextItems = applyRedesignPatchToItems(prev.editorItems, p, prev.dimensions, prev.openings);
         return {
           ...prev,
           selectedMovementId: targetMove.id,

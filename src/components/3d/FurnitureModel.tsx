@@ -238,41 +238,44 @@ export function buildFurnitureGroup(
       addBeveledCushion(procedural, 0.26, 0.24, 0.1, w * 0.31, legH + 0.4, -d * 0.14, secondaryMat, -0.2);
     }
   } else if (item.shape === 'bed') {
-    const legH = 0.12;
+    const legH = 0.13;
     [
       [-w * 0.45, -d * 0.45],
       [w * 0.45, -d * 0.45],
       [-w * 0.45, d * 0.45],
       [w * 0.45, d * 0.45],
-    ].forEach(([lx, lz]) => addCylinder(procedural, 0.03, 0.02, legH, lx, legH / 2, lz, woodMat, 12));
-    // Headboard & mattress silhouette matched to reference variantTag
+    ].forEach(([lx, lz]) => {
+      addCylinder(procedural, 0.03, 0.018, legH, lx, legH / 2, lz, woodMat, 12);
+      addCylinder(procedural, 0.02, 0.018, 0.035, lx, 0.018, lz, brassMat, 12);
+    });
+    // Headboard & beveled mattress silhouette matched to reference variantTag
     const isArched = vtag.includes('arch') || vtag.includes('cane');
     const isSpindle = vtag.includes('spindle');
     const isTufted = vtag.includes('tufted');
-    addBox(procedural, w * 0.98, 0.16, d * 0.96, 0, legH + 0.08, 0, woodMat);
+    addBeveledCushion(procedural, w * 0.98, 0.16, d * 0.96, 0, legH + 0.08, 0, woodMat);
     if (isArched) {
       addCylinder(procedural, w * 0.48, w * 0.48, 0.09, 0, h * 0.56, -d * 0.46, woodMat, 28).rotation.x = Math.PI / 2;
-      addBox(procedural, w * 0.96, h * 0.56, 0.09, 0, h * 0.28, -d * 0.46, woodMat);
+      addBeveledCushion(procedural, w * 0.96, h * 0.56, 0.09, 0, h * 0.28, -d * 0.46, woodMat);
       addCylinder(procedural, w * 0.41, w * 0.41, 0.1, 0, h * 0.56, -d * 0.45, secondaryMat, 24).rotation.x = Math.PI / 2;
     } else if (isSpindle) {
-      addBox(procedural, w * 0.98, 0.06, 0.08, 0, h * 0.96, -d * 0.46, woodMat);
+      addBeveledCushion(procedural, w * 0.98, 0.06, 0.08, 0, h * 0.96, -d * 0.46, woodMat);
       for (let s = -4; s <= 4; s++) {
         addCylinder(procedural, 0.016, 0.016, h * 0.72, (w * 0.42 * s) / 4, h * 0.56, -d * 0.46, woodMat, 8);
       }
     } else {
-      addBox(procedural, w * 0.98, h, 0.11, 0, h / 2, -d * 0.46, woodMat);
-      addBox(procedural, w * 0.9, h * 0.72, 0.05, 0, h * 0.54, -d * 0.41, primaryMat);
+      addBeveledCushion(procedural, w * 0.98, h, 0.11, 0, h / 2, -d * 0.46, woodMat);
+      addBeveledCushion(procedural, w * 0.9, h * 0.72, 0.06, 0, h * 0.54, -d * 0.405, primaryMat);
     }
     if (isTufted) {
-      // Foot-of-bed upholstered bench accent
-      addBox(procedural, w * 0.72, 0.18, 0.36, 0, legH + 0.24, d * 0.42, accentMat);
+      addBeveledCushion(procedural, w * 0.74, 0.18, 0.36, 0, legH + 0.24, d * 0.42, accentMat);
     }
-    // Mattress + duvet fold + twin pillows
-    addBox(procedural, w * 0.91, 0.22, d * 0.88, 0, legH + 0.26, d * 0.02, creamMat);
-    addBox(procedural, w * 0.92, 0.09, d * 0.62, 0, legH + 0.38, d * 0.16, primaryMat);
-    addBox(procedural, w * 0.92, 0.06, d * 0.18, 0, legH + 0.42, d * 0.36, accentMat);
-    addBox(procedural, w * 0.36, 0.11, d * 0.2, -w * 0.22, legH + 0.41, -d * 0.3, creamMat);
-    addBox(procedural, w * 0.36, 0.11, d * 0.2, w * 0.22, legH + 0.41, -d * 0.3, creamMat);
+    // Plush beveled mattress, layered linen duvet fold, accent runner, and twin piped pillows
+    addBeveledCushion(procedural, w * 0.91, 0.22, d * 0.88, 0, legH + 0.26, d * 0.02, creamMat);
+    addBeveledCushion(procedural, w * 0.93, 0.095, d * 0.62, 0, legH + 0.38, d * 0.16, primaryMat);
+    addBeveledCushion(procedural, w * 0.93, 0.065, d * 0.19, 0, legH + 0.42, d * 0.36, accentMat);
+    addBeveledCushion(procedural, w * 0.36, 0.12, d * 0.22, -w * 0.22, legH + 0.42, -d * 0.29, creamMat, 0.04);
+    addBeveledCushion(procedural, w * 0.36, 0.12, d * 0.22, w * 0.22, legH + 0.42, -d * 0.29, creamMat, -0.04);
+    addBeveledCushion(procedural, w * 0.28, 0.1, d * 0.14, 0, legH + 0.42, -d * 0.21, secondaryMat);
   } else if (item.shape === 'chair') {
     const legH = h * 0.42;
     const isLounge = /lounge|arm/i.test(item.name) || w >= 0.65;
@@ -355,7 +358,7 @@ export function buildFurnitureGroup(
       );
       baseCyl.scale.set(1, 1, Math.max(0.55, Math.min(1.15, rx)));
     } else {
-      addBox(procedural, w, topThick, d, 0, h - topThick / 2, 0, topMat);
+      addBeveledCushion(procedural, w, topThick, d, 0, h - topThick / 2, 0, topMat);
       const insetX = w * 0.42;
       const insetZ = d * 0.4;
       [
@@ -363,11 +366,17 @@ export function buildFurnitureGroup(
         [insetX, -insetZ],
         [-insetX, insetZ],
         [insetX, insetZ],
-      ].forEach(([lx, lz]) => addCylinder(procedural, 0.024, 0.018, h - topThick, lx, (h - topThick) / 2, lz, woodMat, 10));
+      ].forEach(([lx, lz]) => {
+        const leg = addCylinder(procedural, 0.025, 0.016, h - topThick, lx, (h - topThick) / 2, lz, woodMat, 12);
+        leg.rotation.z = lx > 0 ? 0.05 : -0.05;
+        leg.rotation.x = lz > 0 ? -0.05 : 0.05;
+        addCylinder(procedural, 0.019, 0.016, 0.04, lx * 1.02, 0.02, lz * 1.02, brassMat, 10);
+      });
     }
-    // Styled tabletop book + ceramic vessel + paired dining chairs when dining table
-    addBox(procedural, 0.24, 0.03, 0.18, -w * 0.12, h + 0.015, 0.02, accentMat, 0.15);
-    addCylinder(procedural, 0.055, 0.04, 0.11, w * 0.14, h + 0.055, -0.02, creamMat, 16);
+    // Styled tabletop art book + ceramic bowl/vessel + warm candle accent
+    addBeveledCushion(procedural, 0.24, 0.032, 0.18, -w * 0.14, h + 0.016, 0.03, accentMat, 0.16);
+    addCylinder(procedural, 0.065, 0.042, 0.11, w * 0.14, h + 0.055, -0.03, creamMat, 18);
+    addCylinder(procedural, 0.028, 0.028, 0.06, w * 0.02, h + 0.03, -0.08, brassMat, 14);
     if (item.shape === 'dining-table' && w >= 1.1) {
       const chairOffsets = [
         [-w * 0.25, -d * 0.52, 0],
@@ -392,36 +401,59 @@ export function buildFurnitureGroup(
     }
   } else if (item.shape === 'desk' || item.shape === 'vanity') {
     const deskH = item.shape === 'vanity' ? 0.76 : h;
-    addBox(procedural, w, 0.045, d, 0, deskH - 0.022, 0, woodMat);
-    addBox(procedural, w * 0.94, 0.1, d * 0.86, 0, deskH - 0.09, 0, secondaryMat);
+    addBeveledCushion(procedural, w, 0.046, d, 0, deskH - 0.023, 0, woodMat);
+    addBox(procedural, w * 0.92, 0.1, d * 0.84, 0, deskH - 0.092, 0, secondaryMat);
+    // Twin drawer fronts with brushed brass hardware pulls
+    [-w * 0.24, w * 0.24].forEach((dx) => {
+      addBeveledCushion(procedural, w * 0.4, 0.075, 0.022, dx, deskH - 0.092, d * 0.43, woodMat);
+      addCylinder(procedural, 0.008, 0.008, 0.09, dx, deskH - 0.092, d * 0.448, brassMat, 8).rotation.z = Math.PI / 2;
+    });
     [
       [-w * 0.45, -d * 0.4],
       [w * 0.45, -d * 0.4],
       [-w * 0.45, d * 0.4],
       [w * 0.45, d * 0.4],
-    ].forEach(([lx, lz]) => addCylinder(procedural, 0.02, 0.015, deskH - 0.04, lx, (deskH - 0.04) / 2, lz, brassMat, 10));
+    ].forEach(([lx, lz]) => {
+      addCylinder(procedural, 0.021, 0.015, deskH - 0.04, lx, (deskH - 0.04) / 2, lz, darkMetalMat, 10);
+      addCylinder(procedural, 0.018, 0.015, 0.045, lx, 0.022, lz, brassMat, 10);
+    });
     if (item.shape === 'vanity') {
-      // Halo mirror & velvet stool
+      // Halo mirror & tufted vanity ottoman stool
       const mirrorMat = makeMat('#D9EAE8', 0.08, 0.85);
       addCylinder(procedural, 0.28, 0.28, 0.03, 0, deskH + 0.34, -d * 0.38, brassMat, 28).rotation.x = Math.PI / 2;
       addCylinder(procedural, 0.25, 0.25, 0.036, 0, deskH + 0.34, -d * 0.37, mirrorMat, 28).rotation.x = Math.PI / 2;
-      addCylinder(procedural, 0.2, 0.2, 0.44, 0, 0.22, d * 0.42, accentMat, 20);
+      addCylinder(procedural, 0.21, 0.19, 0.07, 0, 0.035, d * 0.42, brassMat, 22);
+      addCylinder(procedural, 0.2, 0.2, 0.36, 0, 0.24, d * 0.42, accentMat, 22);
+      addCylinder(procedural, 0.2, 0.18, 0.08, 0, 0.43, d * 0.42, primaryMat, 22);
     } else {
-      // Slim monitor + warm task pad
+      // Desk blotter mat, slim aluminum display, and articulated desk lamp
+      addBox(procedural, Math.min(w * 0.48, 0.62), 0.008, d * 0.48, 0, deskH + 0.004, d * 0.08, secondaryMat);
       addBox(procedural, 0.56, 0.34, 0.02, 0, deskH + 0.24, -d * 0.22, darkMetalMat);
       addBox(procedural, 0.08, 0.12, 0.08, 0, deskH + 0.06, -d * 0.22, darkMetalMat);
+      addCylinder(procedural, 0.065, 0.075, 0.02, -w * 0.34, deskH + 0.01, -d * 0.16, brassMat, 14);
+      addCylinder(procedural, 0.01, 0.01, 0.28, -w * 0.34, deskH + 0.15, -d * 0.16, brassMat, 8);
+      addCylinder(procedural, 0.055, 0.085, 0.09, -w * 0.31, deskH + 0.28, -d * 0.12, accentMat, 16);
     }
   } else if (item.shape === 'wardrobe' || item.shape === 'nightstand') {
-    addBox(procedural, w, h - 0.06, d, 0, (h - 0.06) / 2 + 0.06, 0, woodMat);
-    addBox(procedural, w * 0.94, 0.06, d * 0.92, 0, 0.03, 0, darkMetalMat);
+    const skirtH = item.shape === 'nightstand' ? 0.12 : 0.07;
+    addBeveledCushion(procedural, w, h - skirtH, d, 0, (h - skirtH) / 2 + skirtH, 0, woodMat);
     if (item.shape === 'wardrobe') {
-      addBox(procedural, w * 0.46, h * 0.88, 0.025, -w * 0.24, h * 0.5, d * 0.5, primaryMat);
-      addBox(procedural, w * 0.46, h * 0.88, 0.025, w * 0.24, h * 0.5, d * 0.5, primaryMat);
-      addBox(procedural, 0.02, 0.28, 0.03, -0.04, h * 0.52, d * 0.52, brassMat);
-      addBox(procedural, 0.02, 0.28, 0.03, 0.04, h * 0.52, d * 0.52, brassMat);
+      addBox(procedural, w * 0.94, skirtH, d * 0.92, 0, skirtH / 2, 0, darkMetalMat);
+      addBeveledCushion(procedural, w * 0.46, h * 0.86, 0.028, -w * 0.24, h * 0.51, d * 0.5, primaryMat);
+      addBeveledCushion(procedural, w * 0.46, h * 0.86, 0.028, w * 0.24, h * 0.51, d * 0.5, primaryMat);
+      addCylinder(procedural, 0.009, 0.009, 0.34, -0.045, h * 0.52, d * 0.524, brassMat, 8);
+      addCylinder(procedural, 0.009, 0.009, 0.34, 0.045, h * 0.52, d * 0.524, brassMat, 8);
     } else {
-      addBox(procedural, w * 0.84, h * 0.36, 0.02, 0, h * 0.7, d * 0.5, primaryMat);
-      addBox(procedural, 0.12, 0.02, 0.02, 0, h * 0.7, d * 0.52, brassMat);
+      [
+        [-w * 0.38, -d * 0.36],
+        [w * 0.38, -d * 0.36],
+        [-w * 0.38, d * 0.36],
+        [w * 0.38, d * 0.36],
+      ].forEach(([lx, lz]) => addCylinder(procedural, 0.018, 0.012, skirtH, lx, skirtH / 2, lz, brassMat, 10));
+      addBeveledCushion(procedural, w * 0.84, (h - skirtH) * 0.4, 0.024, 0, h * 0.72, d * 0.5, primaryMat);
+      addBeveledCushion(procedural, w * 0.84, (h - skirtH) * 0.4, 0.024, 0, h * 0.44, d * 0.5, secondaryMat);
+      addCylinder(procedural, 0.008, 0.008, 0.12, 0, h * 0.72, d * 0.522, brassMat, 8).rotation.z = Math.PI / 2;
+      addCylinder(procedural, 0.008, 0.008, 0.12, 0, h * 0.44, d * 0.522, brassMat, 8).rotation.z = Math.PI / 2;
       addCylinder(procedural, 0.09, 0.11, 0.18, 0, h + 0.16, 0, creamMat, 16);
       addCylinder(procedural, 0.02, 0.02, 0.14, 0, h + 0.07, 0, brassMat, 10);
     }
@@ -527,17 +559,17 @@ export function buildFurnitureGroup(
     });
   }
 
-  // Grounding contact shadow / soft ambient occlusion underlay so furniture sits firmly on the floor
+  // Grounding contact shadow / soft ambient occlusion underlay positioned above rug plane (0.008m) so rugs never mask AO shadows
   const contactGeo = new THREE.PlaneGeometry(w * 1.18, d * 1.18);
   const contactMat = new THREE.MeshBasicMaterial({
     map: getContactShadowTexture(),
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.7,
     depthWrite: false,
   });
   const contactPlane = new THREE.Mesh(contactGeo, contactMat);
   contactPlane.rotation.x = -Math.PI / 2;
-  contactPlane.position.y = 0.004;
+  contactPlane.position.y = 0.011;
   root.add(contactPlane);
 
   // Selection ring & Lock badge on floor plane
@@ -556,7 +588,7 @@ export function buildFurnitureGroup(
     });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.012;
+    ring.position.y = 0.015;
     root.add(ring);
   }
 
