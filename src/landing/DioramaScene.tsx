@@ -217,7 +217,32 @@ const DioramaScene: React.FC<DioramaSceneProps> = ({
       roomGroup.add(new THREE.Mesh(new THREE.BoxGeometry(rw * 0.55, 0.015, rl * 0.52), rmRugMat));
 
       const itemMats: Array<{ mat: InstanceType<typeof THREE.MeshToonMaterial>; role: 'primary' | 'secondary' | 'wood' }> = [];
-      let plantMesh: InstanceType<typeof THREE.Mesh> | null = null;
+      let plantMesh: InstanceType<typeof THREE.Object3D> | null = null;
+
+      // Framed gallery print & back window on cutaway walls
+      const accentArtMat = new THREE.MeshToonMaterial({ color: movementRef.current.palette.secondary, gradientMap: ramp });
+      itemMats.push({ mat: accentArtMat, role: 'secondary' });
+      const wallFrameMat = new THREE.MeshToonMaterial({ color: movementRef.current.palette.wood, gradientMap: ramp });
+      itemMats.push({ mat: wallFrameMat, role: 'wood' });
+      roomGroup.add(makeOutlined(new THREE.BoxGeometry(0.28, 0.2, 0.018), wallFrameMat, [-0.14, 0.28, -rl / 2 + 0.025]));
+      roomGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.15, 0.02), accentArtMat));
+      roomGroup.children[roomGroup.children.length - 1].position.set(-0.14, 0.28, -rl / 2 + 0.028);
+
+      const addMiniPart = (
+        parent: InstanceType<typeof THREE.Group>,
+        geo: InstanceType<typeof THREE.BufferGeometry<import('three').NormalBufferAttributes>>,
+        mat: InstanceType<typeof THREE.Material>,
+        pos: [number, number, number],
+        rot: [number, number, number] = [0, 0, 0],
+        outlined = true,
+      ) => {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.rotation.set(rot[0], rot[1], rot[2]);
+        if (outlined) mesh.add(new THREE.Mesh(geo, outlineMat));
+        parent.add(mesh);
+        return mesh;
+      };
 
       for (const det of PRESET.detectedItems) {
         const role =
@@ -227,17 +252,60 @@ const DioramaScene: React.FC<DioramaSceneProps> = ({
             ? 'secondary'
             : 'wood';
         const mat = new THREE.MeshToonMaterial({ color: movementRef.current.palette[role], gradientMap: ramp });
+        const woodPartMat = new THREE.MeshToonMaterial({ color: movementRef.current.palette.wood, gradientMap: ramp });
         itemMats.push({ mat, role });
+        itemMats.push({ mat: woodPartMat, role: 'wood' });
+
+        const mw = det.widthM * scale;
+        const md = det.depthM * scale;
+        const mh = det.heightM * scale;
         const px = (det.x - PRESET.dimensions.widthM / 2) * scale;
         const pz = (det.y - PRESET.dimensions.lengthM / 2) * scale;
-        const m = makeOutlined(
-          new THREE.BoxGeometry(det.widthM * scale, det.heightM * scale, det.depthM * scale),
-          mat,
-          [px, (det.heightM * scale) / 2 + 0.025, pz],
-          [0, (det.rotation * Math.PI) / 180, 0]
-        );
-        if (det.catalogId === 'floor-plant') plantMesh = m;
-        roomGroup.add(m);
+
+        const grp = new THREE.Group();
+        grp.position.set(px, 0.03, pz);
+        grp.rotation.y = -(det.rotation * Math.PI) / 180;
+
+        if (det.catalogId === 'sofa-3') {
+          // Timber plinth + 4 legs + seat deck + backrest + armrests
+          [[-mw * 0.42, -md * 0.34], [mw * 0.42, -md * 0.34], [-mw * 0.42, md * 0.34], [mw * 0.42, md * 0.34]].forEach(([lx, lz]) =>
+            addMiniPart(grp, new THREE.CylinderGeometry(0.01, 0.008, mh * 0.16, 6), woodPartMat, [lx, mh * 0.08, lz], [0, 0, 0], false),
+          );
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.94, mh * 0.12, md * 0.86), woodPartMat, [0, mh * 0.18, 0]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.84, mh * 0.28, md * 0.76), mat, [0, mh * 0.36, md * 0.04]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.94, mh * 0.56, md * 0.18), mat, [0, mh * 0.62, -md * 0.36]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.12, mh * 0.44, md * 0.84), mat, [-mw * 0.43, mh * 0.42, 0]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.12, mh * 0.44, md * 0.84), mat, [mw * 0.43, mh * 0.42, 0]);
+        } else if (det.catalogId === 'lounge-chair') {
+          // Sculpted mid-century accent armchair with angled backrest, slim arms & tapered legs
+          const seatY = mh * 0.4;
+          [[-mw * 0.36, -md * 0.34], [mw * 0.36, -md * 0.34], [-mw * 0.36, md * 0.34], [mw * 0.36, md * 0.34]].forEach(([lx, lz]) =>
+            addMiniPart(grp, new THREE.CylinderGeometry(0.009, 0.006, seatY * 0.85, 6), woodPartMat, [lx, seatY * 0.42, lz], [0, 0, 0], false),
+          );
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.82, mh * 0.1, md * 0.78), woodPartMat, [0, seatY, 0]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.76, mh * 0.16, md * 0.72), mat, [0, seatY + mh * 0.11, md * 0.03]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.78, mh * 0.52, md * 0.16), mat, [0, seatY + mh * 0.32, -md * 0.31], [-0.16, 0, 0]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.11, mh * 0.24, md * 0.72), woodPartMat, [-mw * 0.41, seatY + mh * 0.18, 0.01]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.11, mh * 0.24, md * 0.72), woodPartMat, [mw * 0.41, seatY + mh * 0.18, 0.01]);
+        } else if (det.catalogId === 'coffee-table') {
+          addMiniPart(grp, new THREE.CylinderGeometry(mw * 0.48, mw * 0.48, mh * 0.2, 16), mat, [0, mh * 0.86, 0]);
+          [[-mw * 0.28, -md * 0.24], [mw * 0.28, -md * 0.24], [-mw * 0.28, md * 0.24], [mw * 0.28, md * 0.24]].forEach(([lx, lz]) =>
+            addMiniPart(grp, new THREE.CylinderGeometry(0.008, 0.006, mh * 0.8, 6), woodPartMat, [lx, mh * 0.4, lz], [0, 0, 0], false),
+          );
+        } else if (det.catalogId === 'bookshelf') {
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.09, mh, md), mat, [-mw * 0.45, mh / 2, 0]);
+          addMiniPart(grp, new THREE.BoxGeometry(mw * 0.09, mh, md), mat, [mw * 0.45, mh / 2, 0]);
+          [0.08, 0.4, 0.7, 0.96].forEach((f) => addMiniPart(grp, new THREE.BoxGeometry(mw * 0.95, mh * 0.06, md * 0.94), mat, [0, mh * f, 0]));
+        } else if (det.catalogId === 'floor-plant') {
+          const potMat = new THREE.MeshToonMaterial({ color: WORLD_PALETTE.cream, gradientMap: ramp });
+          addMiniPart(grp, new THREE.CylinderGeometry(mw * 0.36, mw * 0.26, mh * 0.36, 10), potMat, [0, mh * 0.18, 0]);
+          addMiniPart(grp, new THREE.IcosahedronGeometry(mw * 0.42, 1), mat, [0, mh * 0.64, 0]);
+          plantMesh = grp;
+        } else {
+          addMiniPart(grp, new THREE.BoxGeometry(mw, mh, md), mat, [0, mh / 2, 0]);
+        }
+
+        roomGroup.add(grp);
       }
 
       // 400ms smooth color crossfade targets for room interior only

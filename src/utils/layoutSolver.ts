@@ -516,6 +516,26 @@ function buildRoleCandidates(
     return offsets.map((o) => ({ x: Number(o.x.toFixed(2)), y: Number(o.y.toFixed(2)), rotation: o.rot, priorityBonus: 22 }));
   }
 
+  if (role === 'dining-chair' && !placedDining) {
+    const placedDesk = placed.find((p) => p.shape === 'desk' || p.shape === 'vanity');
+    if (placedDesk) {
+      const drad = (placedDesk.rotation * Math.PI) / 180;
+      const dfx = -Math.sin(drad);
+      const dfy = Math.cos(drad);
+      const dist = placedDesk.depthM / 2 + item.depthM / 2 + 0.16;
+      const cx = placedDesk.x + dfx * dist;
+      const cy = placedDesk.y + dfy * dist;
+      return [
+        {
+          x: Number(cx.toFixed(2)),
+          y: Number(cy.toFixed(2)),
+          rotation: facePointAngle(cx, cy, placedDesk.x, placedDesk.y, ortho),
+          priorityBonus: 26,
+        },
+      ];
+    }
+  }
+
   // Lounge / accent seating around conversation focal point (coffee table or sofa front)
   const focalX =
     placedCoffee?.x ??
@@ -531,35 +551,41 @@ function buildRoleCandidates(
     const fy = Math.cos(rad);
     const rx = Math.cos(rad);
     const ry = Math.sin(rad);
-    const wingSide = placedSofa.widthM * 0.5 + item.widthM * 0.5 + 0.42;
-    const wingForward = 0.72;
+    const wingSide = placedSofa.widthM * 0.5 + item.widthM * 0.5 + 0.28;
+    const wingForward = 0.78;
     const oppositeDist = placedCoffee
-      ? (placedCoffee.depthM / 2 + item.depthM / 2 + 0.55)
+      ? placedCoffee.depthM / 2 + item.depthM / 2 + 0.52
       : 1.55;
 
     const ringOffsets =
       strategyId === 'balanced-designer'
         ? [
-            { dx: rx * wingSide + fx * wingForward, dy: ry * wingSide + fy * wingForward, b: 20 },
-            { dx: -rx * wingSide + fx * wingForward, dy: -ry * wingSide + fy * wingForward, b: 20 },
-            { dx: fx * oppositeDist - rx * 0.45, dy: fy * oppositeDist - ry * 0.45, b: 19 },
-            { dx: fx * oppositeDist + rx * 0.45, dy: fy * oppositeDist + ry * 0.45, b: 19 },
+            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 24 },
+            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 24 },
+            {
+              x: (placedCoffee?.x ?? focalX) + fx * oppositeDist - rx * 0.42,
+              y: (placedCoffee?.y ?? focalY) + fy * oppositeDist - ry * 0.42,
+              b: 20,
+            },
+            {
+              x: (placedCoffee?.x ?? focalX) + fx * oppositeDist + rx * 0.42,
+              y: (placedCoffee?.y ?? focalY) + fy * oppositeDist + ry * 0.42,
+              b: 20,
+            },
           ]
         : [
-            { dx: -rx * wingSide + fx * wingForward, dy: -ry * wingSide + fy * wingForward, b: 19 },
-            { dx: rx * wingSide + fx * wingForward, dy: ry * wingSide + fy * wingForward, b: 19 },
-            { dx: fx * oppositeDist, dy: fy * oppositeDist, b: 16 },
-            { dx: -rx * (wingSide + 0.25) + fx * 0.2, dy: -ry * (wingSide + 0.25) + fy * 0.2, b: 14 },
-            { dx: rx * (wingSide + 0.25) + fx * 0.2, dy: ry * (wingSide + 0.25) + fy * 0.2, b: 14 },
+            { x: placedSofa.x - rx * wingSide + fx * wingForward, y: placedSofa.y - ry * wingSide + fy * wingForward, b: 24 },
+            { x: placedSofa.x + rx * wingSide + fx * wingForward, y: placedSofa.y + ry * wingSide + fy * wingForward, b: 24 },
+            { x: (placedCoffee?.x ?? focalX) + fx * oppositeDist, y: (placedCoffee?.y ?? focalY) + fy * oppositeDist, b: 19 },
+            { x: placedSofa.x - rx * (wingSide - 0.1) + fx * 1.15, y: placedSofa.y - ry * (wingSide - 0.1) + fy * 1.15, b: 17 },
+            { x: placedSofa.x + rx * (wingSide - 0.1) + fx * 1.15, y: placedSofa.y + ry * (wingSide - 0.1) + fy * 1.15, b: 17 },
           ];
 
     for (const off of ringOffsets) {
-      const cx = (placedCoffee ? focalX : placedSofa.x) + off.dx - (placedCoffee ? fx * 0.4 : 0);
-      const cy = (placedCoffee ? focalY : placedSofa.y) + off.dy - (placedCoffee ? fy * 0.4 : 0);
       candidates.push({
-        x: Number(cx.toFixed(2)),
-        y: Number(cy.toFixed(2)),
-        rotation: facePointAngle(cx, cy, focalX, focalY, ortho),
+        x: Number(off.x.toFixed(2)),
+        y: Number(off.y.toFixed(2)),
+        rotation: facePointAngle(off.x, off.y, focalX, focalY, ortho),
         priorityBonus: off.b,
       });
     }

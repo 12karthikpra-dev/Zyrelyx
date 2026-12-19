@@ -274,20 +274,58 @@ export function buildFurnitureGroup(
     addBox(procedural, w * 0.36, 0.11, d * 0.2, -w * 0.22, legH + 0.41, -d * 0.3, creamMat);
     addBox(procedural, w * 0.36, 0.11, d * 0.2, w * 0.22, legH + 0.41, -d * 0.3, creamMat);
   } else if (item.shape === 'chair') {
-    const seatH = h * 0.45;
+    const legH = h * 0.42;
     const isLounge = /lounge|arm/i.test(item.name) || w >= 0.65;
+    const insetX = w * 0.37;
+    const insetZ = d * 0.35;
     [
-      [-w * 0.38, -d * 0.36],
-      [w * 0.38, -d * 0.36],
-      [-w * 0.38, d * 0.36],
-      [w * 0.38, d * 0.36],
-    ].forEach(([lx, lz]) => addCylinder(procedural, 0.02, 0.014, seatH, lx, seatH / 2, lz, woodMat, 10));
-    addBox(procedural, w * 0.84, 0.05, d * 0.82, 0, seatH, 0, woodMat);
-    addBox(procedural, w * 0.78, 0.09, d * 0.74, 0, seatH + 0.06, d * 0.03, primaryMat);
-    addBox(procedural, w * 0.82, h - seatH, d * 0.12, 0, seatH + (h - seatH) / 2, -d * 0.35, primaryMat);
+      [-insetX, -insetZ],
+      [insetX, -insetZ],
+      [-insetX, insetZ],
+      [insetX, insetZ],
+    ].forEach(([lx, lz]) => {
+      const leg = addCylinder(procedural, 0.022, 0.013, legH, lx, legH / 2, lz, woodMat, 12);
+      // Slight mid-century splay outward for a realistic tapered silhouette
+      leg.rotation.z = lx > 0 ? 0.07 : -0.07;
+      leg.rotation.x = lz > 0 ? -0.07 : 0.07;
+    });
+    // Wood underframe deck
+    addBeveledCushion(procedural, w * 0.84, 0.045, d * 0.8, 0, legH + 0.015, 0, woodMat);
     if (isLounge) {
-      addBox(procedural, 0.08, 0.18, d * 0.74, -w * 0.41, seatH + 0.15, 0.02, woodMat);
-      addBox(procedural, 0.08, 0.18, d * 0.74, w * 0.41, seatH + 0.15, 0.02, woodMat);
+      // Sculpted beveled lounge seat, reclined upholstered back, wraparound arms & lumbar cushion
+      addBeveledCushion(procedural, w * 0.78, 0.13, d * 0.74, 0, legH + 0.09, d * 0.04, primaryMat);
+      const back = addBeveledCushion(
+        procedural,
+        w * 0.78,
+        h - legH - 0.06,
+        d * 0.16,
+        0,
+        legH + (h - legH) * 0.54,
+        -d * 0.31,
+        primaryMat,
+      );
+      back.rotation.x = -0.15;
+      addBeveledCushion(procedural, w * 0.56, 0.22, 0.09, 0, legH + 0.24, -d * 0.16, accentMat);
+      addBeveledCushion(procedural, 0.09, 0.21, d * 0.74, -w * 0.42, legH + 0.19, 0.01, woodMat);
+      addBeveledCushion(procedural, 0.09, 0.21, d * 0.74, w * 0.42, legH + 0.19, 0.01, woodMat);
+    } else {
+      // Contoured dining / task chair with upholstered pad & curved timber cradle back
+      addBeveledCushion(procedural, w * 0.8, 0.065, d * 0.74, 0, legH + 0.055, d * 0.03, primaryMat);
+      const backPostL = addCylinder(procedural, 0.018, 0.016, h - legH, -w * 0.34, legH + (h - legH) * 0.48, -d * 0.33, woodMat, 10);
+      const backPostR = addCylinder(procedural, 0.018, 0.016, h - legH, w * 0.34, legH + (h - legH) * 0.48, -d * 0.33, woodMat, 10);
+      backPostL.rotation.x = -0.1;
+      backPostR.rotation.x = -0.1;
+      const backShell = addBeveledCushion(
+        procedural,
+        w * 0.82,
+        Math.max(0.22, (h - legH) * 0.54),
+        0.055,
+        0,
+        h - Math.max(0.14, (h - legH) * 0.3),
+        -d * 0.35,
+        secondaryMat,
+      );
+      backShell.rotation.x = -0.12;
     }
   } else if (item.shape === 'coffee-table' || item.shape === 'dining-table' || item.shape === 'table') {
     const topThick = Math.min(0.06, h * 0.14);
