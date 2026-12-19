@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { DESIGN_MOVEMENTS, getMovementById } from '../src/data/movements';
 import { FURNITURE_REFERENCES } from '../src/data/furnitureReferences';
+import { FURNITURE_MODELS_MANIFEST, getManifestEntryById } from '../src/data/furnitureModelsManifest';
 import { DEFAULT_SCORE_WEIGHTS, CANONICAL_MOVEMENT_IDS, type PlacedFurnitureItem, type RoomDimensions, type RoomOpening } from '../src/types/roomfit';
 import { evaluateRoomAesthetics, rethemeItemsToMovement } from '../src/utils/aestheticMatcher';
 import { buildDeterministicRedesignProposal, interpretNLUInstructionLocally } from '../src/utils/aiRedesign';
@@ -252,4 +253,22 @@ assert.ok(proposal.rationale.length > 0 && proposal.structuredReasoning?.designS
 assert.ok(computeExplainableScore(livingItems, stdDims, stdOpenings, { movement: scandi }).total > 0);
 assert.ok(evaluateRoomAesthetics(livingItems, artDeco).colourHarmonyScore > 0);
 
-console.log('ALL SECTION 13 DOMAIN ASSERTIONS PASSED (30 styles, 75 refs, CIELAB dE2000, 7-weight scoring, 5-option solver, room analyzer, NLU)');
+// 6. Phase 5 & Phase 12 Living Room + 75-Reference Manifest Checks (4.8 x 3.9 x 2.75m)
+assert.equal(FURNITURE_MODELS_MANIFEST.length, 75, '75-reference 3D manifest must cover every item');
+const sectionalManifest = getManifestEntryById('sofa-08-loft-arched-sectional');
+assert.equal(sectionalManifest?.shape, 'L-shaped');
+assert.equal(sectionalManifest?.collisionGeometry.type, 'l-shape');
+
+const phase12LivingDims: RoomDimensions = { widthM: 4.8, lengthM: 3.9, heightM: 2.75 };
+const phase12Items: PlacedFurnitureItem[] = [
+  mkItem({ id: 'sofa-l', catalogId: 'sofa-3', name: 'Loft Linen L-Sectional Sofa', referenceId: 'sofa-08-loft-arched-sectional', variantTag: 'sectional', widthM: 2.55, depthM: 1.55, heightM: 0.82, shape: 'sofa', x: 1.8, y: 1.3 }),
+  mkItem({ id: 'sofa-c', catalogId: 'sofa-3', name: 'Curved Sofa', referenceId: 'sofa-09-mediterranean-curved', variantTag: 'curved', widthM: 2.1, depthM: 0.95, heightM: 0.8, shape: 'sofa', x: 3.6, y: 2.4 }),
+  mkItem({ id: 'ct', catalogId: 'coffee-table', name: 'Coffee Table', shape: 'coffee-table', widthM: 1.0, depthM: 0.6, heightM: 0.42, x: 2.0, y: 2.3 }),
+  mkItem({ id: 'tv', catalogId: 'tv-console', name: 'TV Console', variantTag: 'tv-console', shape: 'shelf', widthM: 1.6, depthM: 0.42, heightM: 1.2, x: 2.4, y: 3.45 }),
+  mkItem({ id: 'plant', catalogId: 'floor-plant', name: 'Floor Plant', shape: 'plant', widthM: 0.48, depthM: 0.48, heightM: 1.15, x: 4.2, y: 0.6 }),
+  mkItem({ id: 'lamp', catalogId: 'floor-lamp', name: 'Floor Lamp', shape: 'lamp', widthM: 0.4, depthM: 0.4, heightM: 1.65, x: 0.5, y: 0.6 }),
+];
+const p12Res = generateArchitecturalLayouts(phase12Items, phase12LivingDims, stdOpenings, scandi.metricBias, scandi, { roomType: 'living' });
+assert.equal(p12Res[0].valid, true, 'Phase 12 realistic living room with L-sectional, curved sofa, TV console, lamp & plant must solve validly');
+
+console.log('ALL PHASE 1-12 DOMAIN & MANIFEST ASSERTIONS PASSED');

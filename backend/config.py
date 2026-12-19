@@ -54,7 +54,7 @@ DEFAULT_BATCH_SIZE = int(os.getenv("DEFAULT_BATCH_SIZE", "16"))
 # AI Providers, Dataset Tokens, and Asset APIs (server-side only; graceful fallback when absent)
 DESIGN_PROVIDER = os.getenv("DESIGN_PROVIDER", "gemini").strip() or "gemini"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip() or None
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip() or None
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip() or None
@@ -63,11 +63,18 @@ AMBIENTCG_API_KEY = os.getenv("AMBIENTCG_API_KEY", "").strip() or None
 MESHY_API_KEY = os.getenv("MESHY_API_KEY", "").strip() or None
 TRIPO_API_KEY = os.getenv("TRIPO_API_KEY", "").strip() or None
 POLYHAVEN_API_URL = os.getenv("POLYHAVEN_API_URL", "https://api.polyhaven.com").strip().rstrip("/")
+POLYHAVEN_USER_AGENT = os.getenv(
+    "POLYHAVEN_USER_AGENT",
+    "LAYR-InteriorStudio/1.0 (https://github.com/12karthikpra-dev/Zyrelyx; archviz scene builder)",
+).strip()
 
 ENABLE_AI_PLACEMENT = os.getenv("ENABLE_AI_PLACEMENT", "true").lower() == "true"
 ENABLE_STYLE_MATCHING = os.getenv("ENABLE_STYLE_MATCHING", "true").lower() == "true"
 ENABLE_REALISTIC_MATERIALS = os.getenv("ENABLE_REALISTIC_MATERIALS", "true").lower() == "true"
-ENABLE_PAID_3D_GENERATION = os.getenv("ENABLE_PAID_3D_GENERATION", "false").lower() == "true"
+ENABLE_PAID_3D_GENERATION = (
+    os.getenv("ENABLE_PAID_3D_GENERATION", os.getenv("ENABLE_3D_GENERATION", "false")).lower() == "true"
+)
+ENABLE_3D_GENERATION = ENABLE_PAID_3D_GENERATION
 
 ROOMFIT_CLASSES = [
     "wall",

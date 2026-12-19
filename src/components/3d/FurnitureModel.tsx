@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DesignMovement, PlacedFurnitureItem } from '../../types/roomfit';
-import { getContactShadowTexture, getFabricTexture } from './pbrTextures';
+import { getContactShadowTexture, getFabricPBRMaps, getWoodPBRMaps } from './pbrTextures';
 
 const glbCache = new Map<string, Promise<THREE.Group | null>>();
 const gltfLoader = new GLTFLoader();
@@ -26,13 +26,64 @@ function makeMat(
   roughness = 0.65,
   metalness = 0.05,
   map?: THREE.Texture,
+  bumpMap?: THREE.Texture,
+  roughnessMap?: THREE.Texture,
 ): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color: new THREE.Color(color),
     roughness,
     metalness,
     map: map ?? null,
+    bumpMap: bumpMap ?? null,
+    bumpScale: bumpMap ? 0.008 : 0,
+    roughnessMap: roughnessMap ?? null,
   });
+}
+
+function addBeveledCushion(
+  parent: THREE.Group,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  mat: THREE.Material,
+  ry = 0,
+): THREE.Mesh {
+  const bevel = Math.min(0.025, w * 0.08, h * 0.18, d * 0.08);
+  const hw = Math.max(0.02, w / 2 - bevel);
+  const hd = Math.max(0.02, d / 2 - bevel);
+  const r = Math.min(bevel * 1.5, hw * 0.45, hd * 0.45);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hd);
+  shape.lineTo(hw - r, -hd);
+  shape.quadraticCurveTo(hw, -hd, hw, -hd + r);
+  shape.lineTo(hw, hd - r);
+  shape.quadraticCurveTo(hw, hd, hw - r, hd);
+  shape.lineTo(-hw + r, hd);
+  shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
+  shape.lineTo(-hw, -hd + r);
+  shape.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+
+  const depth = Math.max(0.015, h - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = ry;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 
 function addBox(
@@ -106,12 +157,13 @@ export function buildFurnitureGroup(
   const accentHex = item.customColors?.accent ?? pal.accent;
   const woodHex = item.customColors?.wood ?? pal.wood;
 
-  const fabricTex = getFabricTexture(primaryHex);
-  const primaryMat = makeMat(primaryHex, 0.84, 0.02, fabricTex);
+  const fabricMaps = getFabricPBRMaps(primaryHex);
+  const woodMaps = getWoodPBRMaps(woodHex);
+  const primaryMat = makeMat(primaryHex, 0.86, 0.02, fabricMaps.map, fabricMaps.bumpMap);
   const secondaryMat = makeMat(secondaryHex, 0.72, 0.04);
   const accentMat = makeMat(accentHex, 0.62, 0.08);
-  const woodMat = makeMat(woodHex, 0.56, 0.04);
-  const darkMetalMat = makeMat(pal.ink, 0.36, 0.72);
+  const woodMat = makeMat(woodHex, 0.56, 0.05, woodMaps.map, woodMaps.bumpMap, woodMaps.roughnessMap);
+  const darkMetalMat = makeMat(pal.ink, 0.34, 0.76);
   const brassMat = makeMat('#C8A252', 0.28, 0.82);
   const creamMat = makeMat('#F7F4EC', 0.86, 0.01);
 
@@ -127,33 +179,46 @@ export function buildFurnitureGroup(
 
   if (item.shape === 'sofa') {
     const legH = 0.11;
-    const isSectional = vtag === 'sectional' || (d > 1.25 && w >= 2.0);
-    const isCurved = vtag === 'curved';
+    const isSectional = vtag.includes('sectional') || (d > 1.25 && w >= 2.0);
+    const isLeftChaise = vtag.includes('left');
+    const chaiseSign = isLeftChaise ? -1 : 1;
+    const isCurved = vtag.includes('curved');
 
     if (isSectional) {
       const mainD = d * 0.54;
       const mainZ = -d * 0.22;
+      // 6 tapered timber legs supporting L-sectional
+      [
+        [-w * 0.44, mainZ - mainD * 0.38],
+        [0, mainZ - mainD * 0.38],
+        [w * 0.44, mainZ - mainD * 0.38],
+        [-w * 0.44, mainZ + mainD * 0.38],
+        [chaiseSign * w * 0.16, d * 0.42],
+        [chaiseSign * w * 0.44, d * 0.42],
+      ].forEach(([lx, lz]) => addCylinder(procedural, 0.024, 0.015, legH, lx, legH / 2, lz, woodMat, 10));
+
       addBox(procedural, w * 0.96, 0.08, mainD, 0, legH + 0.04, mainZ, woodMat);
-      addBox(procedural, w * 0.62, 0.22, mainD * 0.82, -w * 0.16, legH + 0.2, mainZ + 0.04, primaryMat);
-      addBox(procedural, w * 0.34, 0.22, d * 0.86, w * 0.3, legH + 0.2, d * 0.05, primaryMat);
-      addBox(procedural, w * 0.96, h - legH - 0.1, d * 0.14, 0, legH + (h - legH) * 0.5, -d * 0.43, primaryMat);
-      addBox(procedural, w * 0.11, h * 0.62, mainD * 0.92, -w * 0.435, legH + h * 0.32, mainZ + 0.04, primaryMat);
-      addBox(procedural, w * 0.11, h * 0.62, mainD * 0.92, w * 0.435, legH + h * 0.32, mainZ + 0.04, primaryMat);
-      [-0.28, -0.02, 0.24].forEach((fx) => {
-        addBox(procedural, w * 0.23, h * 0.38, d * 0.13, w * fx, legH + 0.44, -d * 0.31, creamMat);
+      addBox(procedural, w * 0.35, 0.08, d * 0.42, chaiseSign * w * 0.3, legH + 0.04, d * 0.25, woodMat);
+      addBeveledCushion(procedural, w * 0.62, 0.21, mainD * 0.84, -chaiseSign * w * 0.16, legH + 0.19, mainZ + 0.03, primaryMat);
+      addBeveledCushion(procedural, w * 0.34, 0.21, d * 0.86, chaiseSign * w * 0.3, legH + 0.19, d * 0.05, primaryMat);
+      addBeveledCushion(procedural, w * 0.96, h - legH - 0.12, d * 0.14, 0, legH + (h - legH) * 0.48, -d * 0.42, primaryMat);
+      addBeveledCushion(procedural, w * 0.11, h * 0.58, mainD * 0.9, -w * 0.435, legH + h * 0.3, mainZ + 0.03, primaryMat);
+      addBeveledCushion(procedural, w * 0.11, h * 0.58, mainD * 0.9, w * 0.435, legH + h * 0.3, mainZ + 0.03, primaryMat);
+      [-0.28, 0.0, 0.28].forEach((fx) => {
+        addBeveledCushion(procedural, w * 0.24, h * 0.36, d * 0.12, w * fx, legH + 0.42, -d * 0.31, primaryMat);
       });
-      addBox(procedural, 0.28, 0.22, 0.12, w * 0.28, legH + 0.42, d * 0.3, accentMat, 0.2);
+      addBeveledCushion(procedural, 0.28, 0.22, 0.11, chaiseSign * w * 0.28, legH + 0.39, d * 0.28, accentMat, 0.2);
     } else if (isCurved) {
-      [-0.36, -0.12, 0.12, 0.36].forEach((fx) => {
-        const arcZ = (1 - Math.abs(fx) * 2.1) * d * 0.14;
-        const rot = fx * 0.42;
-        addBox(procedural, w * 0.24, 0.28, d * 0.66, w * fx, legH + 0.16, arcZ, primaryMat, rot);
-        addBox(procedural, w * 0.25, h * 0.58, d * 0.16, w * fx * 1.04, legH + 0.45, arcZ - d * 0.26, primaryMat, rot);
+      [-0.38, -0.19, 0, 0.19, 0.38].forEach((fx) => {
+        const arcZ = (1 - Math.abs(fx) * 2.05) * d * 0.16;
+        const rot = fx * 0.48;
+        addBeveledCushion(procedural, w * 0.22, 0.26, d * 0.66, w * fx, legH + 0.16, arcZ, primaryMat, rot);
+        addBeveledCushion(procedural, w * 0.23, h * 0.56, d * 0.16, w * fx * 1.04, legH + 0.43, arcZ - d * 0.26, primaryMat, rot);
       });
-      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.52, -w * 0.39, legH + 0.28, -d * 0.05, accentMat);
-      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.52, w * 0.39, legH + 0.28, -d * 0.05, accentMat);
+      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.5, -w * 0.41, legH + 0.27, -d * 0.05, accentMat);
+      addCylinder(procedural, w * 0.09, w * 0.08, h * 0.5, w * 0.41, legH + 0.27, -d * 0.05, accentMat);
     } else {
-      // 4 tapered legs
+      // 4 tapered legs + timber deck + beveled seat/back cushions
       [
         [-w * 0.43, -d * 0.36],
         [w * 0.43, -d * 0.36],
@@ -163,14 +228,14 @@ export function buildFurnitureGroup(
       addBox(procedural, w * 0.94, 0.09, d * 0.88, 0, legH + 0.045, 0, woodMat);
       const seatH = 0.21;
       [-0.3, 0, 0.3].forEach((fx) => {
-        addBox(procedural, w * 0.26, seatH, d * 0.74, w * fx, legH + 0.09 + seatH / 2, d * 0.04, primaryMat);
-        addBox(procedural, w * 0.25, h * 0.44, d * 0.15, w * fx, legH + 0.3 + h * 0.18, -d * 0.28, primaryMat);
+        addBeveledCushion(procedural, w * 0.26, seatH, d * 0.74, w * fx, legH + 0.09 + seatH / 2, d * 0.04, primaryMat);
+        addBeveledCushion(procedural, w * 0.25, h * 0.42, d * 0.14, w * fx, legH + 0.3 + h * 0.18, -d * 0.27, primaryMat);
       });
-      addBox(procedural, w * 0.94, h * 0.62, d * 0.14, 0, legH + h * 0.38, -d * 0.38, primaryMat);
-      addBox(procedural, w * 0.12, h * 0.52, d * 0.86, -w * 0.43, legH + h * 0.28, 0, primaryMat);
-      addBox(procedural, w * 0.12, h * 0.52, d * 0.86, w * 0.43, legH + h * 0.28, 0, primaryMat);
-      addBox(procedural, 0.26, 0.26, 0.1, -w * 0.31, legH + 0.42, -d * 0.14, accentMat, 0.22);
-      addBox(procedural, 0.26, 0.26, 0.1, w * 0.31, legH + 0.42, -d * 0.14, secondaryMat, -0.2);
+      addBeveledCushion(procedural, w * 0.94, h * 0.6, d * 0.14, 0, legH + h * 0.36, -d * 0.38, primaryMat);
+      addBeveledCushion(procedural, w * 0.12, h * 0.5, d * 0.86, -w * 0.43, legH + h * 0.27, 0, primaryMat);
+      addBeveledCushion(procedural, w * 0.12, h * 0.5, d * 0.86, w * 0.43, legH + h * 0.27, 0, primaryMat);
+      addBeveledCushion(procedural, 0.26, 0.24, 0.1, -w * 0.31, legH + 0.4, -d * 0.14, accentMat, 0.22);
+      addBeveledCushion(procedural, 0.26, 0.24, 0.1, w * 0.31, legH + 0.4, -d * 0.14, secondaryMat, -0.2);
     }
   } else if (item.shape === 'bed') {
     const legH = 0.12;
@@ -262,9 +327,31 @@ export function buildFurnitureGroup(
         [insetX, insetZ],
       ].forEach(([lx, lz]) => addCylinder(procedural, 0.024, 0.018, h - topThick, lx, (h - topThick) / 2, lz, woodMat, 10));
     }
-    // Styled tabletop book + ceramic vessel
+    // Styled tabletop book + ceramic vessel + paired dining chairs when dining table
     addBox(procedural, 0.24, 0.03, 0.18, -w * 0.12, h + 0.015, 0.02, accentMat, 0.15);
     addCylinder(procedural, 0.055, 0.04, 0.11, w * 0.14, h + 0.055, -0.02, creamMat, 16);
+    if (item.shape === 'dining-table' && w >= 1.1) {
+      const chairOffsets = [
+        [-w * 0.25, -d * 0.52, 0],
+        [w * 0.25, -d * 0.52, 0],
+        [-w * 0.25, d * 0.52, Math.PI],
+        [w * 0.25, d * 0.52, Math.PI],
+      ];
+      chairOffsets.forEach(([cx, cz, cry]) => {
+        const ch = new THREE.Group();
+        ch.position.set(cx, 0, cz);
+        ch.rotation.y = cry;
+        addBeveledCushion(ch, 0.42, 0.06, 0.4, 0, 0.46, 0, primaryMat);
+        addBeveledCushion(ch, 0.4, 0.36, 0.05, 0, 0.67, -0.18, primaryMat);
+        [
+          [-0.17, -0.16],
+          [0.17, -0.16],
+          [-0.17, 0.16],
+          [0.17, 0.16],
+        ].forEach(([lx, lz]) => addCylinder(ch, 0.016, 0.012, 0.44, lx, 0.22, lz, woodMat, 8));
+        procedural.add(ch);
+      });
+    }
   } else if (item.shape === 'desk' || item.shape === 'vanity') {
     const deskH = item.shape === 'vanity' ? 0.76 : h;
     addBox(procedural, w, 0.045, d, 0, deskH - 0.022, 0, woodMat);

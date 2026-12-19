@@ -13,6 +13,7 @@ export const LabOverview: React.FC = () => {
   const [kaggleModels, setKaggleModels] = useState<KaggleModelsResponse | null>(null);
   const [integrations, setIntegrations] = useState<Awaited<ReturnType<typeof apiClient.getIntegrationsStatus>> | null>(null);
   const [datasetCatalog, setDatasetCatalog] = useState<Awaited<ReturnType<typeof apiClient.getDatasetsCatalog>> | null>(null);
+  const [intHealth, setIntHealth] = useState<Awaited<ReturnType<typeof apiClient.getIntegrationsHealth>> | null>(null);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
@@ -24,7 +25,8 @@ export const LabOverview: React.FC = () => {
       apiClient.getKaggleModels(),
       apiClient.getIntegrationsStatus(),
       apiClient.getDatasetsCatalog(),
-    ]).then(([h, d, r, k, intg, cat]) => {
+      apiClient.getIntegrationsHealth(),
+    ]).then(([h, d, r, k, intg, cat, ih]) => {
       if (!active) return;
       if (h.status === 'fulfilled') setHealth(h.value);
       else setOffline(true);
@@ -35,6 +37,7 @@ export const LabOverview: React.FC = () => {
       if (k.status === 'fulfilled') setKaggleModels(k.value);
       if (intg.status === 'fulfilled') setIntegrations(intg.value);
       if (cat.status === 'fulfilled') setDatasetCatalog(cat.value);
+      if (ih.status === 'fulfilled') setIntHealth(ih.value);
     });
     return () => {
       active = false;
@@ -187,6 +190,26 @@ export const LabOverview: React.FC = () => {
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {intHealth && (
+        <section className="rf-lab-card p-5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] uppercase text-lab-muted">
+              Integration Telemetry &amp; 3D Asset Manifest ({intHealth.activeModelVersion})
+            </span>
+            <Pill tone="lab" variant="good">
+              {intHealth.furnitureModelsCount} 3D Models · {intHealth.telemetry?.avgLatencyMs ?? 0}ms avg
+            </Pill>
+          </div>
+          <p className="font-mono text-[11px] text-lab-muted">
+            Requests: {intHealth.telemetry?.requests ?? 0} · Failures: {intHealth.telemetry?.failures ?? 0} ·{' '}
+            Missing keys:{' '}
+            {intHealth.missingCredentials.length > 0
+              ? intHealth.missingCredentials.map((m) => m.env_var).join(', ')
+              : 'All primary keys set'}
+          </p>
         </section>
       )}
 

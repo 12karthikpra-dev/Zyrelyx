@@ -353,4 +353,45 @@ export const apiClient = {
       body: JSON.stringify(payload),
       signal,
     }),
+
+  getIntegrationsHealth: (): Promise<{
+    status: string;
+    activeModelVersion: string;
+    furnitureModelsCount: number;
+    datasetsCount: number;
+    integrations?: {
+      design_provider: string;
+      providers: Array<{ id: string; name: string; configured: boolean; enabled?: boolean; model?: string }>;
+    };
+    missingCredentials: Array<{ id: string; name: string; env_var: string; docs_url?: string }>;
+    telemetry?: {
+      requests: number;
+      failures: number;
+      avgLatencyMs: number;
+    };
+  }> => requestJson('/api/integrations/health'),
+
+  getMaterials: (category = 'wood'): Promise<{
+    provider: string;
+    category: string;
+    count: number;
+    materials: Array<{ id: string; name: string; provider?: string; thumbnail_url?: string; category?: string }>;
+  }> => requestJson(`/api/materials?category=${encodeURIComponent(category)}`),
+
+  getFurnitureCatalog: (category?: string): Promise<{ count: number; items: Array<Record<string, unknown>> }> =>
+    requestJson(category ? `/api/furniture/catalog?category=${encodeURIComponent(category)}` : '/api/furniture/catalog'),
+
+  generateFurniture3DModel: (payload: { prompt?: string; image_url?: string }): Promise<{ provider: string; data?: unknown; detail?: string }> =>
+    requestJson('/api/furniture/generate-model', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  aiChat: (payload: { message: string; movement_id?: string }): Promise<{ reply: string; recommended_movement_id: string; provider?: string; patch?: Record<string, unknown> }> =>
+    requestJson('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 };

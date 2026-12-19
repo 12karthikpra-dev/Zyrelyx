@@ -325,20 +325,26 @@ export function getRugTexture(
 }
 
 /**
- * Subtle woven upholstery bump/roughness canvas texture shared across sofas & armchairs.
+ * Subtle woven upholstery diffuse & bump canvas textures shared across sofas, beds & armchairs.
  */
-export function getFabricTexture(baseHex: string): THREE.CanvasTexture {
-  const key = `fabric-${baseHex}`;
-  const cached = simpleTexCache.get(key);
-  if (cached) return cached;
+export function getFabricPBRMaps(baseHex: string): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  const key = `fabric-pbr-${baseHex}`;
+  const existing = pbrCache.get(key);
+  if (existing) return { map: existing.map, bumpMap: existing.bumpMap };
 
   const size = 256;
   const [c, ctx] = makeCanvas(size);
+  const [bc, bCtx] = makeCanvas(size);
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = tintHex(baseHex, 0.9);
-  ctx.globalAlpha = 0.18;
+  bCtx.fillStyle = '#7e7e7e';
+  bCtx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = tintHex(baseHex, 0.88);
+  ctx.globalAlpha = 0.22;
   ctx.lineWidth = 1;
+  bCtx.strokeStyle = '#9c9c9c';
+  bCtx.lineWidth = 1;
   for (let i = 0; i < size; i += 4) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -346,12 +352,71 @@ export function getFabricTexture(baseHex: string): THREE.CanvasTexture {
     ctx.moveTo(0, i);
     ctx.lineTo(size, i);
     ctx.stroke();
+
+    bCtx.beginPath();
+    bCtx.moveTo(i, 0);
+    bCtx.lineTo(i, size);
+    bCtx.moveTo(0, i);
+    bCtx.lineTo(size, i);
+    bCtx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  const tex = configureRepeat(c, 4, 4, true);
-  simpleTexCache.set(key, tex);
-  return tex;
+  const map = configureRepeat(c, 4, 4, true);
+  const bumpMap = configureRepeat(bc, 4, 4, false);
+  pbrCache.set(key, { map, roughnessMap: bumpMap, bumpMap });
+  return { map, bumpMap };
+}
+
+export function getFabricTexture(baseHex: string): THREE.CanvasTexture {
+  return getFabricPBRMaps(baseHex).map;
+}
+
+/**
+ * Natural fine furniture wood grain diffuse, roughness & bump maps for tables, bed frames & cabinets.
+ */
+export function getWoodPBRMaps(woodHex: string): PBRMapSet {
+  const key = `wood-pbr-${woodHex}`;
+  const cached = pbrCache.get(key);
+  if (cached) return cached;
+
+  const size = 256;
+  const [colC, colCtx] = makeCanvas(size);
+  const [roughC, roughCtx] = makeCanvas(size);
+  const [bumpC, bumpCtx] = makeCanvas(size);
+
+  colCtx.fillStyle = woodHex;
+  colCtx.fillRect(0, 0, size, size);
+  roughCtx.fillStyle = '#8b8b8b';
+  roughCtx.fillRect(0, 0, size, size);
+  bumpCtx.fillStyle = '#808080';
+  bumpCtx.fillRect(0, 0, size, size);
+
+  colCtx.strokeStyle = tintHex(woodHex, 0.82);
+  colCtx.globalAlpha = 0.24;
+  colCtx.lineWidth = 1.4;
+  bumpCtx.strokeStyle = '#686868';
+  bumpCtx.lineWidth = 1.2;
+  for (let i = 0; i < 28; i++) {
+    const y = (i / 28) * size;
+    colCtx.beginPath();
+    colCtx.moveTo(0, y);
+    colCtx.bezierCurveTo(size * 0.3, y + 4, size * 0.7, y - 4, size, y + (i % 3) - 1);
+    colCtx.stroke();
+    bumpCtx.beginPath();
+    bumpCtx.moveTo(0, y);
+    bumpCtx.bezierCurveTo(size * 0.3, y + 4, size * 0.7, y - 4, size, y);
+    bumpCtx.stroke();
+  }
+  colCtx.globalAlpha = 1;
+
+  const set: PBRMapSet = {
+    map: configureRepeat(colC, 2, 2, true),
+    roughnessMap: configureRepeat(roughC, 2, 2, false),
+    bumpMap: configureRepeat(bumpC, 2, 2, false),
+  };
+  pbrCache.set(key, set);
+  return set;
 }
 
 /**

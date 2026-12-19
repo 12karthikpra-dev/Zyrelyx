@@ -13,6 +13,7 @@ import type {
 import type { AssembledRoomPlacement } from '../../utils/houseBuilder';
 import { ROOM_SHAPE_PRESETS } from '../../utils/roomShape';
 import { getBoundingBox, getOpeningCenter } from '../../utils/scoring';
+import { apiClient } from '../../api/client';
 import { DESIGN_MOVEMENTS, getMovementById } from '../../data/movements';
 import { getDefaultReferenceFor } from '../../data/furnitureReferences';
 import { buildCeilingGroup, type CeilingHandle } from './Ceiling';
@@ -104,6 +105,20 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [fps, setFps] = useState<number>(60);
+  const [polyHavenMaterials, setPolyHavenMaterials] = useState<Array<{ id: string; name: string; thumbnail_url?: string }>>([]);
+
+  useEffect(() => {
+    if (!materialsOpen || polyHavenMaterials.length > 0) return;
+    apiClient
+      .getMaterials('wood')
+      .then((res) => {
+        if (Array.isArray(res.materials)) {
+          setPolyHavenMaterials(res.materials.slice(0, 4));
+        }
+      })
+      .catch(() => null);
+  }, [materialsOpen, polyHavenMaterials.length]);
 
   const displayedItems = showBefore && beforeItems && beforeItems.length > 0 ? beforeItems : items;
 
@@ -386,10 +401,19 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let frameCount = 0;
+    let fpsWindowStart = performance.now();
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+      frameCount += 1;
+      if (now - fpsWindowStart >= 600) {
+        const measured = Math.round((frameCount * 1000) / Math.max(1, now - fpsWindowStart));
+        setFps(measured);
+        frameCount = 0;
+        fpsWindowStart = now;
+      }
 
       const inWalk = modeRef.current === 'walkthrough';
       walkthroughRef.current.active = inWalk;
@@ -1084,6 +1108,27 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 </div>
               </div>
             )}
+            {polyHavenMaterials.length > 0 && (
+              <div className="pt-1 border-t border-rf-ink/15 flex flex-col gap-1">
+                <span className="font-bold text-[9px] text-rf-forest">Poly Haven v2 Live Wood Textures</span>
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  {polyHavenMaterials.map((mat) => (
+                    <button
+                      key={mat.id}
+                      type="button"
+                      title={`Apply ${mat.name} texture finish`}
+                      onClick={() => onChangeFloorFinish?.(mat.id.includes('oak') ? 'oak-planks' : 'parquet')}
+                      className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-rf-ink/35 bg-rf-cream hover:bg-rf-sun/40 text-[8.5px] shrink-0 cursor-pointer"
+                    >
+                      {mat.thumbnail_url && (
+                        <img src={mat.thumbnail_url} alt={mat.name} className="w-3.5 h-3.5 rounded-sm object-cover" />
+                      )}
+                      <span className="max-w-[68px] truncate">{mat.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {(wallColorOverride || floorFinishOverride) && (
               <button
                 type="button"
@@ -1192,10 +1237,15 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           </div>
         </div>
       ) : (
-        <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 px-2.5 py-0.5 rounded rf-app-card bg-[#FCFBF9] border border-rf-ink font-mono text-[9.5px] font-semibold text-rf-ink shadow-sm">
-          {isHouseMode
-            ? 'Whole House 3D · Click any room floor to edit · Drag items · Orbit to inspect'
-            : `${movement.name} · ${dimensions.widthM.toFixed(1)}×${dimensions.lengthM.toFixed(1)}m · Drag item to move · Double-click to focus`}
+        <div className="pointer-events-none absolute bottom-2 left-2.5 right-2.5 z-10 flex items-center justify-between gap-2">
+          <div className="px-2.5 py-0.5 rounded rf-app-card bg-[#FCFBF9] border border-rf-ink font-mono text-[9.5px] font-semibold text-rf-ink shadow-sm">
+            {isHouseMode
+              ? 'Whole House 3D · Click any room floor to edit · Drag items · Orbit to inspect'
+              : `${movement.name} · ${dimensions.widthM.toFixed(1)}×${dimensions.lengthM.toFixed(1)}m · Drag item to move · Double-click to focus`}
+          </div>
+          <div className="px-2 py-0.5 rounded rf-app-card bg-[#FCFBF9] border border-rf-ink font-mono text-[9.5px] font-bold text-rf-forest shadow-sm">
+            {fps} FPS
+          </div>
         </div>
       )}
     </div>

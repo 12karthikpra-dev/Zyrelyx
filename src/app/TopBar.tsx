@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { apiClient } from '../api/client';
 import { MovementSelector } from '../components/MovementSelector';
 import { Slab } from '../components/Slab';
 import { useProject } from '../context/ProjectContext';
@@ -18,10 +19,29 @@ export const TopBar: React.FC<{ onOpenMobileMenu: () => void }> = ({ onOpenMobil
 
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(state.projectName);
+  const [activeAiNames, setActiveAiNames] = useState<string[]>([]);
 
   useEffect(() => {
     setDraftName(state.projectName);
   }, [state.projectName]);
+
+  useEffect(() => {
+    let mounted = true;
+    apiClient
+      .getIntegrationsHealth()
+      .then((res) => {
+        if (!mounted || !res.integrations?.providers) return;
+        const connected = res.integrations.providers
+          .filter((p) => p.configured)
+          .map((p) => (p.id === 'gemini' ? 'Gemini' : p.id === 'polyhaven' ? 'PolyHaven' : p.id === 'huggingface' ? 'HF' : p.id === 'tripo' ? 'Tripo' : p.id))
+          .slice(0, 4);
+        setActiveAiNames(connected);
+      })
+      .catch(() => null);
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const inEditor = location.pathname.endsWith('/editor');
   const inProjectsHome = location.pathname === '/app';
@@ -176,6 +196,19 @@ export const TopBar: React.FC<{ onOpenMobileMenu: () => void }> = ({ onOpenMobil
         <Pill variant={saveVariant} dot className="hidden xl:inline-flex">
           {saveLabel}
         </Pill>
+
+        {activeAiNames.length > 0 && (
+          <button
+            type="button"
+            onClick={() => go('/lab', 'quick')}
+            title="Live server-side connected AI & asset keys (stored securely on backend)"
+            className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-[8px] border-[1.5px] font-mono text-[10px] font-bold text-rf-forest cursor-pointer hover:opacity-90"
+            style={glassChipStyle}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
+            <span>AI: {activeAiNames.join(' · ')}</span>
+          </button>
+        )}
 
         <button
           type="button"

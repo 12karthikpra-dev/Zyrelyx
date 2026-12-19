@@ -264,6 +264,12 @@ export function buildWallsGroup(
         addSegBox(leafGroup, opW - 0.08, doorTop - 0.02, 0.04, (opW - 0.08) / 2, (doorTop - 0.02) / 2, 0, doorLeafMat);
         addSegBox(leafGroup, 0.09, 0.025, 0.065, opW - 0.16, 1.02, 0, handleMat, false);
         localWall.add(leafGroup);
+
+        // Interior wall light switch beside doorway (1.25m mounting height)
+        const swX = op.end + 0.14 < span - 0.1 ? op.end + 0.14 : Math.max(0.12, op.start - 0.14);
+        const swZ = inwardSign * (WALL_THICKNESS_M / 2 + 0.008);
+        addSegBox(localWall, 0.09, 0.13, 0.014, swX, 1.25, swZ, trimMat, false);
+        addSegBox(localWall, 0.03, 0.05, 0.018, swX, 1.25, swZ + inwardSign * 0.004, handleMat, false);
       } else {
         const sillH = Math.min(WINDOW_SILL_M, H * 0.35);
         const topEdge = Math.min(WINDOW_TOP_M, H - 0.15);

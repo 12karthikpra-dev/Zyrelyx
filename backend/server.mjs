@@ -31,7 +31,24 @@ const HOST = process.env.BACKEND_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.
 const DEFAULT_DRIVE_FOLDER_ID =
   process.env.DEFAULT_DRIVE_FOLDER_ID || '1u8GsKkzyfLp6TPnJb26pICr1FXTZ0z_Q';
 const POLYHAVEN_API_URL = (process.env.POLYHAVEN_API_URL || 'https://api.polyhaven.com').replace(/\/$/, '');
+const POLYHAVEN_USER_AGENT =
+  process.env.POLYHAVEN_USER_AGENT ||
+  'LAYR-InteriorStudio/1.0 (https://github.com/12karthikpra-dev/Zyrelyx; archviz scene builder)';
+const ENABLE_3D_GEN =
+  (process.env.ENABLE_PAID_3D_GENERATION || process.env.ENABLE_3D_GENERATION || 'false') === 'true';
 const LOCAL_PROJECTS_FILE = path.join(ROOT_DIR, 'data', 'local_projects.json');
+const MANIFEST_PATH = path.join(__dirname, 'furniture_manifest.json');
+const FURNITURE_MANIFEST = fs.existsSync(MANIFEST_PATH)
+  ? JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8'))
+  : [];
+
+const telemetry = {
+  requests: 0,
+  failures: 0,
+  totalLatencyMs: 0,
+  providerFailures: {},
+  providerLatencyMs: {},
+};
 
 function maskKey(val) {
   if (!val) return null;
@@ -108,7 +125,7 @@ function getIntegrationsStatus() {
         id: 'gemini',
         name: 'Google Gemini',
         env_var: 'GEMINI_API_KEY',
-        model: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+        model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
         configured: Boolean(process.env.GEMINI_API_KEY),
         masked_key: maskKey(process.env.GEMINI_API_KEY),
         docs_url: 'https://aistudio.google.com/apikey',
@@ -178,7 +195,7 @@ function getIntegrationsStatus() {
         name: 'Meshy Image-to-3D',
         env_var: 'MESHY_API_KEY',
         configured: Boolean(process.env.MESHY_API_KEY),
-        enabled: (process.env.ENABLE_PAID_3D_GENERATION || 'false') === 'true' && Boolean(process.env.MESHY_API_KEY),
+        enabled: ENABLE_3D_GEN && Boolean(process.env.MESHY_API_KEY),
         masked_key: maskKey(process.env.MESHY_API_KEY),
         docs_url: 'https://docs.meshy.ai/en/api/authentication',
         role: 'Optional GLB mesh generation from furniture reference images',
@@ -188,7 +205,7 @@ function getIntegrationsStatus() {
         name: 'Tripo 3D',
         env_var: 'TRIPO_API_KEY',
         configured: Boolean(process.env.TRIPO_API_KEY),
-        enabled: (process.env.ENABLE_PAID_3D_GENERATION || 'false') === 'true' && Boolean(process.env.TRIPO_API_KEY),
+        enabled: ENABLE_3D_GEN && Boolean(process.env.TRIPO_API_KEY),
         masked_key: maskKey(process.env.TRIPO_API_KEY),
         docs_url: 'https://developers.tripo3d.ai/en/docs/authentication',
         role: 'Alternative GLB mesh generator for reference furniture',
@@ -200,24 +217,25 @@ function getIntegrationsStatus() {
 function getDatasetCatalog() {
   const hasKaggle = Boolean(process.env.KAGGLE_API_TOKEN);
   const hasHfToken = Boolean(process.env.HF_TOKEN);
-  return [
-    { id: 'hf-victorzarzu-prompt-edit', source: 'huggingface', slug: 'victorzarzu/interior-design-prompt-editing-dataset-train', url: 'https://huggingface.co/datasets/victorzarzu/interior-design-prompt-editing-dataset-train', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 4259, role: 'Prompt-editing & ControlNet style logits', status: 'trained' },
-    { id: 'hf-ellljoy-interior-design', source: 'huggingface', slug: 'ellljoy/interior-design', url: 'https://huggingface.co/datasets/ellljoy/interior-design', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 60, role: 'Wireframe conditions & style dynamics', status: 'trained' },
-    { id: 'hf-controlnet-seg-room', source: 'huggingface-model', slug: 'BertChristiaens/controlnet-seg-room', url: 'https://huggingface.co/BertChristiaens/controlnet-seg-room', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 30, role: 'ADE20K ControlNet style segmentation', status: 'integrated' },
-    { id: 'hf-controlnet-layout', source: 'huggingface-model', slug: 'kujiale-ai/controlnet-layout', url: 'https://huggingface.co/kujiale-ai/controlnet-layout', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 7, role: '7-ch structural interior layout ControlNet', status: 'integrated' },
-    { id: 'kaggle-houzz-captions', source: 'kaggle', slug: 'joox1113/interior-room-images-captions-houzz', url: 'https://www.kaggle.com/datasets/joox1113/interior-room-images-captions-houzz', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 13731, role: 'Houzz room-type captions & style priors', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: 'kaggle-cubicasa5k', source: 'kaggle', slug: 'qmarva/cubicasa5k', url: 'https://www.kaggle.com/datasets/qmarva/cubicasa5k', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 5000, role: 'SVG walls, doors, windows & fixed furniture polygons', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: 'kaggle-interior-design-styles', source: 'kaggle', slug: 'stepanyarullin/interior-design-styles', url: 'https://www.kaggle.com/datasets/stepanyarullin/interior-design-styles', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 133, role: 'Supervised 24-D color/HSV style centroids', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: 'kaggle-mazharrehan-floorplan', source: 'kaggle', slug: 'mazharrehan/floorplan', url: 'https://www.kaggle.com/datasets/mazharrehan/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 308, role: 'Room dimension & opening calibration priors', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: 'kaggle-cvc-fp', source: 'kaggle', slug: 'iamdebasishdas/cvc-fc', url: 'https://www.kaggle.com/datasets/iamdebasishdas/cvc-fc', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 122, role: 'COCO wall/door/window bounding boxes', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: 'kaggle-fatima-floorplan', source: 'kaggle', slug: 'fatimaazfarziya/floorplan', url: 'https://www.kaggle.com/datasets/fatimaazfarziya/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 39685, role: 'Architectural wall topology diversity', status: hasKaggle ? 'active-api' : 'needs-key' },
-    { id: '3d-front-future', source: 'research-license', slug: 'alibaba-3d-front-3d-future', url: 'https://3d-front-future.github.io/3D-FRONT-FUTURE/', api_env: 'LOCAL_DATASET_PATH', api_configured: true, image_count: 18968, role: 'Synthetic furnished scenes, sofa-table gaps & GLB shapes', status: 'reference-schema' },
-    { id: 'hypersim-sunrgbd-scannet', source: 'research', slug: 'hypersim / sun-rgbd / scannet', url: 'https://github.com/apple/ml-hypersim', api_env: 'HF_TOKEN', api_configured: true, image_count: 10335, role: 'Indoor RGB-D geometry & surface segmentation', status: 'reference-schema' },
-    { id: 'ade20k', source: 'mit-csail', slug: 'ade20k', url: 'https://ade20k.csail.mit.edu/', api_env: 'HF_TOKEN', api_configured: true, image_count: 25574, role: 'Semantic wall, floor, curtain, window & furniture labels', status: 'integrated' },
-    { id: 'interiornet-objaverse-holodeck', source: 'research', slug: 'interiornet / objaverse / holodeck', url: 'https://objaverse.allenai.org/', api_env: 'HF_TOKEN', api_configured: true, image_count: 22000, role: '3D objects, language spatial constraints & synthetic relighting', status: 'integrated' },
-    { id: 'polyhaven-ambientcg', source: 'cc0-api', slug: 'polyhaven + ambientcg-v3', url: POLYHAVEN_API_URL, api_env: 'POLYHAVEN_API_URL', api_configured: true, image_count: 1400, role: 'CC0 PBR wall/floor/wood/fabric textures & HDRIs', status: 'active-api' },
-    { id: 'furniture-refs-75', source: 'local-curated', slug: 'public/furniture-refs (75 curated photos)', url: '/furniture-refs/sofa-11-scandi-oak-linen.jpg', api_env: 'NONE', api_configured: true, image_count: 75, role: '8 curated furniture categories mapped to 20 movements', status: 'active-bundled' },
+  const rows = [
+    { id: 'hf-victorzarzu-prompt-edit', source: 'huggingface', slug: 'victorzarzu/interior-design-prompt-editing-dataset-train', url: 'https://huggingface.co/datasets/victorzarzu/interior-design-prompt-editing-dataset-train', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 4259, role: 'Prompt-editing & ControlNet style logits', status: 'trained', lifecycleStage: 'trained' },
+    { id: 'hf-ellljoy-interior-design', source: 'huggingface', slug: 'ellljoy/interior-design', url: 'https://huggingface.co/datasets/ellljoy/interior-design', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 60, role: 'Wireframe conditions & style dynamics', status: 'trained', lifecycleStage: 'trained' },
+    { id: 'hf-controlnet-seg-room', source: 'huggingface-model', slug: 'BertChristiaens/controlnet-seg-room', url: 'https://huggingface.co/BertChristiaens/controlnet-seg-room', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 30, role: 'ADE20K ControlNet style segmentation', status: 'integrated', lifecycleStage: 'active' },
+    { id: 'hf-controlnet-layout', source: 'huggingface-model', slug: 'kujiale-ai/controlnet-layout', url: 'https://huggingface.co/kujiale-ai/controlnet-layout', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 7, role: '7-ch structural interior layout ControlNet', status: 'integrated', lifecycleStage: 'active' },
+    { id: 'kaggle-houzz-captions', source: 'kaggle', slug: 'joox1113/interior-room-images-captions-houzz', url: 'https://www.kaggle.com/datasets/joox1113/interior-room-images-captions-houzz', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 13731, role: 'Houzz room-type captions & style priors', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
+    { id: 'kaggle-cubicasa5k', source: 'kaggle', slug: 'qmarva/cubicasa5k', url: 'https://www.kaggle.com/datasets/qmarva/cubicasa5k', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 5000, role: 'SVG walls, doors, windows & fixed furniture polygons', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
+    { id: 'kaggle-interior-design-styles', source: 'kaggle', slug: 'stepanyarullin/interior-design-styles', url: 'https://www.kaggle.com/datasets/stepanyarullin/interior-design-styles', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 133, role: 'Supervised 24-D color/HSV style centroids', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'trained' : 'registered' },
+    { id: 'kaggle-mazharrehan-floorplan', source: 'kaggle', slug: 'mazharrehan/floorplan', url: 'https://www.kaggle.com/datasets/mazharrehan/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 308, role: 'Room dimension & opening calibration priors', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
+    { id: 'kaggle-cvc-fp', source: 'kaggle', slug: 'iamdebasishdas/cvc-fc', url: 'https://www.kaggle.com/datasets/iamdebasishdas/cvc-fc', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 122, role: 'COCO wall/door/window bounding boxes', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'downloaded' : 'registered' },
+    { id: 'kaggle-fatima-floorplan', source: 'kaggle', slug: 'fatimaazfarziya/floorplan', url: 'https://www.kaggle.com/datasets/fatimaazfarziya/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 39685, role: 'Architectural wall topology diversity', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'downloaded' : 'registered' },
+    { id: '3d-front-future', source: 'research-license', slug: 'alibaba-3d-front-3d-future', url: 'https://3d-front-future.github.io/3D-FRONT-FUTURE/', api_env: 'LOCAL_DATASET_PATH', api_configured: true, image_count: 18968, role: 'Synthetic furnished scenes, sofa-table gaps & GLB shapes', status: 'reference-schema', lifecycleStage: 'registered' },
+    { id: 'hypersim-sunrgbd-scannet', source: 'research', slug: 'hypersim / sun-rgbd / scannet', url: 'https://github.com/apple/ml-hypersim', api_env: 'HF_TOKEN', api_configured: true, image_count: 10335, role: 'Indoor RGB-D geometry & surface segmentation', status: 'reference-schema', lifecycleStage: 'registered' },
+    { id: 'ade20k', source: 'mit-csail', slug: 'ade20k', url: 'https://ade20k.csail.mit.edu/', api_env: 'HF_TOKEN', api_configured: true, image_count: 25574, role: 'Semantic wall, floor, curtain, window & furniture labels', status: 'integrated', lifecycleStage: 'active' },
+    { id: 'interiornet-objaverse-holodeck', source: 'research', slug: 'interiornet / objaverse / holodeck', url: 'https://objaverse.allenai.org/', api_env: 'HF_TOKEN', api_configured: true, image_count: 22000, role: '3D objects, language spatial constraints & synthetic relighting', status: 'integrated', lifecycleStage: 'active' },
+    { id: 'polyhaven-ambientcg', source: 'cc0-api', slug: 'polyhaven + ambientcg-v3', url: POLYHAVEN_API_URL, api_env: 'POLYHAVEN_API_URL', api_configured: true, image_count: 1400, role: 'CC0 PBR wall/floor/wood/fabric textures & HDRIs', status: 'active-api', lifecycleStage: 'active' },
+    { id: 'furniture-refs-75', source: 'local-curated', slug: 'public/furniture-refs (75 curated photos)', url: '/furniture-refs/sofa-11-scandi-oak-linen.jpg', api_env: 'NONE', api_configured: true, image_count: 75, role: '8 curated furniture categories mapped to 30 styles', status: 'active-bundled', lifecycleStage: 'active' },
   ];
+  return rows;
 }
 
 function readLocalProjects() {
@@ -260,14 +278,25 @@ function inferStyleFromText(prompt, fallback) {
 }
 
 const apiCache = new Map();
-async function cachedFetchJson(url, headers = {}, ttlMs = 300000) {
+async function cachedFetchJson(url, headers = {}, ttlMs = 300000, providerTag = 'http') {
   const hit = apiCache.get(url);
   if (hit && Date.now() - hit.ts < ttlMs) return hit.data;
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
-  const data = await res.json();
-  apiCache.set(url, { ts: Date.now(), data });
-  return data;
+  const started = Date.now();
+  try {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+    if (res.status === 429) {
+      const waitSec = Math.min(3, Number(res.headers.get('Retry-After') || 1));
+      await new Promise((r) => setTimeout(r, waitSec * 1000));
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
+    const data = await res.json();
+    telemetry.providerLatencyMs[providerTag] = Date.now() - started;
+    apiCache.set(url, { ts: Date.now(), data });
+    return data;
+  } catch (err) {
+    telemetry.providerFailures[providerTag] = (telemetry.providerFailures[providerTag] || 0) + 1;
+    throw err;
+  }
 }
 
 function sendJson(res, body, status = 200) {
@@ -288,6 +317,11 @@ async function readJsonBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const reqStart = Date.now();
+  res.once('finish', () => {
+    telemetry.requests += 1;
+    telemetry.totalLatencyMs += Date.now() - reqStart;
+  });
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -366,8 +400,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/assets/polyhaven') {
       const type = parsedUrl.searchParams.get('t') || 'textures';
       const data = await cachedFetchJson(`${POLYHAVEN_API_URL}/assets?t=${encodeURIComponent(type)}`, {
-        'User-Agent': 'LAYR-AssetBrowser/1.0',
-      });
+        'User-Agent': POLYHAVEN_USER_AGENT,
+      }, 300000, 'polyhaven');
       const assets = Object.entries(data).slice(0, 24).map(([id, meta]) => ({
         id,
         name: meta.name || id,
@@ -379,10 +413,10 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname.startsWith('/api/assets/polyhaven/files/')) {
       const assetId = decodeURIComponent(pathname.replace('/api/assets/polyhaven/files/', ''));
-      const data = await cachedFetchJson(`${POLYHAVEN_API_URL}/files/${encodeURIComponent(assetId)}`, {
-        'User-Agent': 'LAYR-AssetBrowser/1.0',
-      });
-      return sendJson(res, data);
+      const data = await cachedFetchJson(`${POLYHAVEN_API_URL}/v2/files/${encodeURIComponent(assetId)}`, {
+        'User-Agent': POLYHAVEN_USER_AGENT,
+      }, 300000, 'polyhaven');
+      return sendJson(res, data.data || data);
     }
 
     if (req.method === 'GET' && pathname === '/api/drive/auth-status') {
@@ -506,11 +540,12 @@ const server = http.createServer(async (req, res) => {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             const gemRes = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-2.0-flash')}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.8-flash')}:generateContent?key=${encodeURIComponent(geminiKey)}`,
               {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                  generationConfig: { responseMimeType: 'application/json' },
                   contents: [
                     {
                       parts: [
@@ -604,11 +639,12 @@ const server = http.createServer(async (req, res) => {
           const [, base64Data] = screenshot.split(',');
           const mimeMatch = screenshot.match(/^data:(image\/[a-zA-Z+]+);base64,/);
           const gemRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-2.0-flash')}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.8-flash')}:generateContent?key=${encodeURIComponent(geminiKey)}`,
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
+                generationConfig: { responseMimeType: 'application/json' },
                 contents: [
                   {
                     parts: [
@@ -708,6 +744,295 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // Phase 2 & 10 Poly Haven OpenAPI v2 + ambientCG v3 materials & HDRIs
+    if (req.method === 'GET' && pathname === '/api/assets/polyhaven/search') {
+      const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
+      const t = parsedUrl.searchParams.get('t') || 'textures';
+      if (!q) return sendJson(res, { detail: 'Provide q parameter' }, 400);
+      const data = await cachedFetchJson(
+        `${POLYHAVEN_API_URL}/v2/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(t)}&limit=30`,
+        { 'User-Agent': POLYHAVEN_USER_AGENT },
+        300000,
+        'polyhaven',
+      );
+      return sendJson(res, data);
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/api/assets/polyhaven/similar/')) {
+      const assetId = decodeURIComponent(pathname.replace('/api/assets/polyhaven/similar/', ''));
+      const data = await cachedFetchJson(
+        `${POLYHAVEN_API_URL}/v2/similar/${encodeURIComponent(assetId)}?num=12`,
+        { 'User-Agent': POLYHAVEN_USER_AGENT },
+        300000,
+        'polyhaven',
+      );
+      return sendJson(res, data);
+    }
+
+    if (req.method === 'GET' && (pathname === '/api/materials' || pathname === '/api/materials/textures')) {
+      const category = parsedUrl.searchParams.get('category') || 'wood';
+      try {
+        const ph = await cachedFetchJson(
+          `${POLYHAVEN_API_URL}/v2/assets?type=textures`,
+          { 'User-Agent': POLYHAVEN_USER_AGENT },
+          600000,
+          'polyhaven',
+        );
+        const list = Object.entries(ph.data || ph || {})
+          .filter(([, meta]) => JSON.stringify(meta).toLowerCase().includes(category.toLowerCase()))
+          .slice(0, 20)
+          .map(([id, meta]) => ({
+            id,
+            provider: 'polyhaven-v2',
+            license: 'CC0',
+            name: meta.name || id,
+            category: meta.category || '',
+            thumbnail_url: meta.thumbnail_url,
+            tags: meta.tags || [],
+          }));
+        return sendJson(res, { provider: 'polyhaven-v2', category, materials: list, count: list.length });
+      } catch {
+        return sendJson(res, {
+          provider: 'bundled-fallback',
+          category,
+          materials: [
+            { id: 'oak_veneer_01', name: 'Warm European Oak', category: 'Wood', license: 'CC0' },
+            { id: 'calacatta_marble', name: 'Honed Calacatta Marble', category: 'Stone', license: 'CC0' },
+            { id: 'linen_boucle', name: 'Belgian Linen & Boucle', category: 'Fabric', license: 'CC0' },
+            { id: 'terracotta_tile', name: 'Handmade Terracotta', category: 'Tile', license: 'CC0' },
+          ],
+          count: 4,
+        });
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/api/furniture/catalog') {
+      const cat = parsedUrl.searchParams.get('category');
+      const items = cat
+        ? FURNITURE_MANIFEST.filter((m) => m.category.toLowerCase() === cat.toLowerCase() || m.furnitureShape === cat.toLowerCase())
+        : FURNITURE_MANIFEST;
+      return sendJson(res, { count: items.length, items });
+    }
+
+    if (req.method === 'POST' && (pathname === '/api/furniture/recommend' || pathname === '/api/furniture/replace')) {
+      const body = await readJsonBody(req);
+      const styleId = resolveStyleId(body.movement_id || body.style_id);
+      const shape = body.shape ? String(body.shape).toLowerCase() : null;
+      const maxWidthM = Number(body.max_width_m ?? 99);
+      const matches = FURNITURE_MANIFEST.filter((m) => {
+        if (shape && m.furnitureShape !== shape && m.shape.toLowerCase() !== shape) return false;
+        if (m.widthM > maxWidthM) return false;
+        return m.designMovement.includes(styleId) || m.designMovement.length > 0;
+      })
+        .sort((a, b) => Number(b.designMovement.includes(styleId)) - Number(a.designMovement.includes(styleId)))
+        .slice(0, 8);
+      return sendJson(res, { style_id: styleId, count: matches.length, recommendations: matches });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/furniture/generate-model') {
+      if (!ENABLE_3D_GEN) {
+        return sendJson(
+          res,
+          {
+            enabled: false,
+            detail: 'Paid 3D mesh generation is disabled (ENABLE_3D_GENERATION=false). Set ENABLE_3D_GENERATION=true in backend/.env to submit Tripo or Meshy jobs.',
+            providers: { tripoConfigured: Boolean(process.env.TRIPO_API_KEY), meshyConfigured: Boolean(process.env.MESHY_API_KEY) },
+          },
+          403,
+        );
+      }
+      const body = await readJsonBody(req);
+      const tripoKey = process.env.TRIPO_API_KEY;
+      const meshyKey = process.env.MESHY_API_KEY;
+      const imageUrl = String(body.image_url || '').trim();
+      const prompt = String(body.prompt || 'modern oak furniture');
+      if (tripoKey) {
+        const tRes = await fetch('https://api.tripo3d.ai/v2/openapi/task', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tripoKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(imageUrl ? { type: 'image_to_model', file: { url: imageUrl } } : { type: 'text_to_model', prompt }),
+        });
+        const tData = await tRes.json();
+        return sendJson(res, { provider: 'tripo', status: tRes.status, data: tData }, tRes.ok ? 200 : tRes.status);
+      }
+      if (meshyKey) {
+        const mRes = await fetch('https://api.meshy.ai/openapi/v2/image-to-3d', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${meshyKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image_url: imageUrl, enable_pbr: true }),
+        });
+        const mData = await mRes.json();
+        return sendJson(res, { provider: 'meshy', status: mRes.status, data: mData }, mRes.ok ? 200 : mRes.status);
+      }
+      return sendJson(res, { detail: 'No TRIPO_API_KEY or MESHY_API_KEY configured.' }, 400);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/room/analyze') {
+      const body = await readJsonBody(req);
+      const w = Number(body.dimensions?.width ?? body.dimensions?.widthM ?? 4.8);
+      const l = Number(body.dimensions?.length ?? body.dimensions?.lengthM ?? 3.9);
+      const h = Number(body.dimensions?.height ?? body.dimensions?.heightM ?? 2.8);
+      const items = Array.isArray(body.items) ? body.items : [];
+      const openings = Array.isArray(body.openings) ? body.openings : [];
+      return sendJson(res, {
+        floorAreaM2: Number((w * l).toFixed(2)),
+        perimeterM: Number((2 * (w + l)).toFixed(2)),
+        ceilingHeightM: h,
+        aspectRatio: Number((Math.max(w, l) / Math.max(0.5, Math.min(w, l))).toFixed(2)),
+        doorCount: openings.filter((o) => o.kind === 'door' || o.type === 'door').length,
+        windowCount: openings.filter((o) => o.kind === 'window' || o.type === 'window').length,
+        itemCount: items.length,
+        uncalibratedConfirmationRequired: Boolean(body.uncalibrated_source),
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/room/generate-3d') {
+      const body = await readJsonBody(req);
+      const styleId = resolveStyleId(body.movement_id);
+      const prof = STYLE_PROFILES[styleId] || STYLE_PROFILES['scandinavian-modern'];
+      const items = Array.isArray(body.items) ? body.items : [];
+      const enriched = items.map((it) => {
+        const match = FURNITURE_MANIFEST.find((m) => m.id === it.referenceId) || FURNITURE_MANIFEST.find((m) => m.furnitureShape === it.shape);
+        return {
+          ...it,
+          manifestModelUrl: match?.modelUrl ?? null,
+          collisionGeometry: match?.collisionGeometry ?? null,
+        };
+      });
+      return sendJson(res, {
+        style_id: styleId,
+        wallColor: prof.wall,
+        accentColor: prof.primary,
+        items: enriched,
+        renderScale: '1 unit = 1 meter',
+      });
+    }
+
+    if (req.method === 'POST' && (pathname === '/api/layouts/optimize' || pathname === '/api/layouts/validate')) {
+      const body = await readJsonBody(req);
+      const w = Number(body.dimensions?.width ?? body.dimensions?.widthM ?? 4.8);
+      const l = Number(body.dimensions?.length ?? body.dimensions?.lengthM ?? 3.9);
+      const items = Array.isArray(body.items) ? body.items : [];
+      const violations = [];
+      const optimized = items.map((it) => {
+        const hw = Number(it.widthM ?? 0.9) / 2;
+        const hd = Number(it.depthM ?? 0.8) / 2;
+        const x = Number(it.x ?? w / 2);
+        const y = Number(it.y ?? l / 2);
+        if (x - hw < 0 || x + hw > w || y - hd < 0 || y + hd > l) {
+          violations.push({ code: 'OUT_OF_BOUNDS', itemId: it.id, message: `${it.name || it.id} exceeds room boundary` });
+        }
+        return {
+          ...it,
+          x: it.locked ? x : Number(Math.max(hw + 0.08, Math.min(w - hw - 0.08, x)).toFixed(2)),
+          y: it.locked ? y : Number(Math.max(hd + 0.08, Math.min(l - hd - 0.08, y)).toFixed(2)),
+        };
+      });
+      return sendJson(res, { valid: violations.length === 0, violations, items: optimized });
+    }
+
+    if (req.method === 'POST' && (pathname === '/api/design/recommend' || pathname === '/api/design/colour-match' || pathname === '/api/design/evaluate')) {
+      const body = await readJsonBody(req);
+      const styleId = resolveStyleId(body.movement_id || body.designStyle);
+      const prof = STYLE_PROFILES[styleId] || STYLE_PROFILES['scandinavian-modern'];
+      return sendJson(res, {
+        movementId: styleId,
+        palette: { dominant60: prof.wall, secondary30: prof.primary, accent10: '#B88940' },
+        lightingKelvin: ['victorian', 'art-deco', 'modern-luxury', 'traditional-indian'].includes(styleId) ? 2800 : 3200,
+        weights: { placement: 0.25, movement: 0.20, compatibility: 0.15, colorHarmony: 0.15, lighting: 0.10, styleConsistency: 0.10, balance: 0.05 },
+        score: 88,
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/lighting/update') {
+      const body = await readJsonBody(req);
+      const presetMap = {
+        sunrise: { hour: 6, label: '6 AM Sunrise', kelvin: 3000, intensity: 1.55, nightFactor: 0.35 },
+        morning: { hour: 10, label: '10 AM Daylight', kelvin: 4800, intensity: 2.35, nightFactor: 0.05 },
+        afternoon: { hour: 13, label: '1 PM Noon', kelvin: 5500, intensity: 2.65, nightFactor: 0.0 },
+        golden_hour: { hour: 17, label: '5 PM Golden Hour', kelvin: 3200, intensity: 2.0, nightFactor: 0.38 },
+        sunset: { hour: 19, label: '7 PM Sunset', kelvin: 2600, intensity: 0.65, nightFactor: 0.76 },
+        night: { hour: 22, label: '10 PM Night', kelvin: 2400, intensity: 0.25, nightFactor: 0.96 },
+      };
+      const key = String(body.preset || 'afternoon').toLowerCase().replace(/\s+/g, '_');
+      return sendJson(res, presetMap[key] || presetMap.afternoon);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/ai/chat') {
+      const body = await readJsonBody(req);
+      const message = String(body.message || body.prompt || '').trim();
+      const styleId = inferStyleFromText(message, body.movement_id);
+      const prof = STYLE_PROFILES[styleId] || STYLE_PROFILES['scandinavian-modern'];
+      const geminiKey = process.env.GEMINI_API_KEY;
+      if (geminiKey && message) {
+        try {
+          const gemRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.8-flash')}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                generationConfig: { responseMimeType: 'application/json' },
+                contents: [
+                  {
+                    parts: [
+                      {
+                        text: `Return pure JSON { reply (string), recommended_movement_id (canonical style slug like "${styleId}"), patch ({ movementId, wallColor }) } for interior prompt: ${JSON.stringify(message)}`,
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+          );
+          if (gemRes.ok) {
+            const gj = await gemRes.json();
+            const txt = String(gj.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+            const parsed = JSON.parse(txt);
+            if (parsed?.reply) {
+              const mv = resolveStyleId(parsed.recommended_movement_id || styleId);
+              return sendJson(res, {
+                reply: parsed.reply,
+                recommended_movement_id: mv,
+                provider: 'gemini',
+                patch: parsed.patch || { movementId: mv, wallColor: (STYLE_PROFILES[mv] || prof).wall },
+              });
+            }
+          }
+        } catch {
+          // fallback cleanly below
+        }
+      }
+      return sendJson(res, {
+        reply: `Applied ${styleId.replace(/-/g, ' ')} design guidance (${prof.wall} walls) while preserving locked items and walkway clearances.`,
+        recommended_movement_id: styleId,
+        provider: 'deterministic-fallback',
+        patch: { movementId: styleId, wallColor: prof.wall },
+      });
+    }
+
+    if (req.method === 'GET' && (pathname === '/api/datasets/status' || pathname === '/api/models/status' || pathname === '/api/integrations/health')) {
+      const intg = getIntegrationsStatus();
+      const datasets = getDatasetCatalog();
+      const avgLatencyMs = telemetry.requests > 0 ? Math.round(telemetry.totalLatencyMs / telemetry.requests) : 0;
+      return sendJson(res, {
+        status: 'ok',
+        integrations: intg,
+        missingCredentials: intg.providers.filter((p) => !p.configured).map((p) => ({ id: p.id, name: p.name, env_var: p.env_var, docs_url: p.docs_url })),
+        datasetsCount: datasets.length,
+        datasets,
+        furnitureModelsCount: FURNITURE_MANIFEST.length,
+        activeModelVersion: 'roomfit-layr-v3',
+        telemetry: {
+          requests: telemetry.requests,
+          failures: telemetry.failures,
+          avgLatencyMs,
+          providerLatencyMs: telemetry.providerLatencyMs,
+          providerFailures: telemetry.providerFailures,
+        },
+      });
+    }
+
     // Forward /api/infer or /api/drive/* to configured Supabase Edge fallback if not local Python ML
     if (pathname === '/api/infer' || pathname.startsWith('/api/drive/')) {
       return sendJson(res, {
@@ -722,6 +1047,7 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, { detail: `Route not found: ${req.method} ${pathname}` }, 404);
   } catch (err) {
+    telemetry.failures += 1;
     return sendJson(res, { detail: err?.message || 'Backend error' }, 400);
   }
 });

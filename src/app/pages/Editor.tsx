@@ -1369,7 +1369,11 @@ export const Editor: React.FC = () => {
                 </h2>
               </div>
               <Pill variant={redesignProposal.fallbackUsed ? 'sun' : 'good'}>
-                {redesignProposal.fallbackUsed ? 'Deterministic Analyzer' : redesignProposal.provider.toUpperCase()}
+                {redesignProposal.fallbackUsed
+                  ? 'Deterministic Analyzer'
+                  : redesignProposal.provider === 'gemini'
+                    ? 'Powered by Google Gemini (3.8 Flash)'
+                    : redesignProposal.provider.toUpperCase()}
               </Pill>
             </div>
 

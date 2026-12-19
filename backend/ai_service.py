@@ -186,7 +186,7 @@ def _try_llm_redesign(prompt_payload: Dict[str, Any]) -> Optional[Dict[str, Any]
                 }
             ).encode("utf-8")
             req = urllib.request.Request(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}",
+                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={GEMINI_API_KEY}",
                 data=body,
                 headers={"Content-Type": "application/json"},
             )

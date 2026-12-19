@@ -20,6 +20,10 @@ from backend.config import (
     KAGGLE_API_TOKEN,
     MODELS_DIR,
     POLYHAVEN_API_URL,
+    POLYHAVEN_USER_AGENT,
+    ENABLE_PAID_3D_GENERATION,
+    TRIPO_API_KEY,
+    MESHY_API_KEY,
     RAW_DATA_DIR,
     UPLOADS_DIR,
     YOLO_BASE_MODEL,
@@ -466,23 +470,76 @@ def kaggle_inspect(payload: Dict[str, Any]) -> Dict[str, Any]:
 @app.get("/api/assets/polyhaven")
 def assets_polyhaven(t: str = Query("textures")) -> Dict[str, Any]:
     req = urllib.request.Request(
-        f"{POLYHAVEN_API_URL}/assets?t={t}",
-        headers={"User-Agent": "LAYR-AssetBrowser/1.0"},
+        f"{POLYHAVEN_API_URL}/v2/assets?type={t}",
+        headers={"User-Agent": POLYHAVEN_USER_AGENT},
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+        raw = json.loads(resp.read().decode("utf-8"))
+    data = raw.get("data", raw) if isinstance(raw, dict) else {}
     items = [
         {"id": k, "name": v.get("name", k), "categories": v.get("categories", []), "tags": v.get("tags", [])}
         for k, v in list(data.items())[:24]
     ]
-    return {"provider": "polyhaven", "type": t, "assets": items}
+    return {"provider": "polyhaven-v2", "type": t, "assets": items}
 
 
 @app.get("/api/assets/polyhaven/files/{asset_id}")
 def assets_polyhaven_files(asset_id: str) -> Dict[str, Any]:
     req = urllib.request.Request(
-        f"{POLYHAVEN_API_URL}/files/{asset_id}",
-        headers={"User-Agent": "LAYR-AssetBrowser/1.0"},
+        f"{POLYHAVEN_API_URL}/v2/files/{asset_id}",
+        headers={"User-Agent": POLYHAVEN_USER_AGENT},
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+@app.get("/api/furniture/catalog")
+def furniture_catalog() -> Dict[str, Any]:
+    mf = Path(__file__).resolve().parent / "furniture_manifest.json"
+    items = json.loads(mf.read_text(encoding="utf-8")) if mf.exists() else []
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/furniture/generate-model")
+def furniture_generate_model(payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not ENABLE_PAID_3D_GENERATION:
+        raise HTTPException(
+            status_code=403,
+            detail="Paid 3D generation is disabled (ENABLE_3D_GENERATION=false).",
+        )
+    if TRIPO_API_KEY:
+        body = json.dumps({"type": "text_to_model", "prompt": str(payload.get("prompt") or "modern wood chair")}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.tripo3d.ai/v2/openapi/task",
+            data=body,
+            headers={"Authorization": f"Bearer {TRIPO_API_KEY}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return {"provider": "tripo", "data": json.loads(resp.read().decode("utf-8"))}
+    if MESHY_API_KEY:
+        raise HTTPException(status_code=400, detail="Provide image_url for Meshy image-to-3d submission.")
+    raise HTTPException(status_code=400, detail="Neither TRIPO_API_KEY nor MESHY_API_KEY is configured.")
+
+
+@app.get("/api/integrations/health")
+@app.get("/api/datasets/status")
+@app.get("/api/models/status")
+def integrations_health() -> Dict[str, Any]:
+    intg = get_integrations_status()
+    ds = get_dataset_catalog()
+    return {
+        "status": "ok",
+        "integrations": intg,
+        "datasetsCount": len(ds),
+        "datasets": ds,
+        "activeModelVersion": "roomfit-layr-v3",
+    }
+
+
+@app.post("/api/ai/chat")
+def ai_chat(payload: Dict[str, Any]) -> Dict[str, Any]:
+    return parse_prompt_edit_deterministic(
+        prompt=str(payload.get("message") or payload.get("prompt") or ""),
+        items=payload.get("items") or [],
+        movement_id=payload.get("movement_id"),
+    )
