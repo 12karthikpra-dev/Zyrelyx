@@ -3,6 +3,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import {
+  DATASET_INDEX_VERSION,
+  ENGINE_VERSION,
+  generateLayouts as generateSpatialLayouts,
+  normalizeDimensions,
+  normalizeItem,
+  normalizeOpenings,
+  scoreLayout as scoreSpatialLayout,
+  validateLayoutGeometry,
+} from './spatial_engine.mjs';
+
+const PYTHON_OPTIMIZER_URL = (process.env.PYTHON_OPTIMIZER_URL || '').replace(/\/$/, '');
+const TRAINING_RUNS_FILE = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'data', 'training_runs.json');
+
+function readTrainingRuns() {
+  try {
+    if (fs.existsSync(TRAINING_RUNS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(TRAINING_RUNS_FILE, 'utf-8'));
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch {
+    // ignore corrupt file
+  }
+  return [];
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -48,6 +73,11 @@ const telemetry = {
   totalLatencyMs: 0,
   providerFailures: {},
   providerLatencyMs: {},
+  lastGeneration: null,
+  lastError: null,
+  cacheHits: 0,
+  cacheMisses: 0,
+  startedAt: new Date().toISOString(),
 };
 
 function maskKey(val) {
@@ -218,22 +248,22 @@ function getDatasetCatalog() {
   const hasKaggle = Boolean(process.env.KAGGLE_API_TOKEN);
   const hasHfToken = Boolean(process.env.HF_TOKEN);
   const rows = [
-    { id: 'hf-victorzarzu-prompt-edit', source: 'huggingface', slug: 'victorzarzu/interior-design-prompt-editing-dataset-train', url: 'https://huggingface.co/datasets/victorzarzu/interior-design-prompt-editing-dataset-train', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 4259, role: 'Prompt-editing & ControlNet style logits', status: 'trained', lifecycleStage: 'trained' },
-    { id: 'hf-ellljoy-interior-design', source: 'huggingface', slug: 'ellljoy/interior-design', url: 'https://huggingface.co/datasets/ellljoy/interior-design', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 60, role: 'Wireframe conditions & style dynamics', status: 'trained', lifecycleStage: 'trained' },
-    { id: 'hf-controlnet-seg-room', source: 'huggingface-model', slug: 'BertChristiaens/controlnet-seg-room', url: 'https://huggingface.co/BertChristiaens/controlnet-seg-room', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 30, role: 'ADE20K ControlNet style segmentation', status: 'integrated', lifecycleStage: 'active' },
-    { id: 'hf-controlnet-layout', source: 'huggingface-model', slug: 'kujiale-ai/controlnet-layout', url: 'https://huggingface.co/kujiale-ai/controlnet-layout', api_env: 'HF_TOKEN', api_configured: true, has_token: hasHfToken, image_count: 7, role: '7-ch structural interior layout ControlNet', status: 'integrated', lifecycleStage: 'active' },
-    { id: 'kaggle-houzz-captions', source: 'kaggle', slug: 'joox1113/interior-room-images-captions-houzz', url: 'https://www.kaggle.com/datasets/joox1113/interior-room-images-captions-houzz', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 13731, role: 'Houzz room-type captions & style priors', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
-    { id: 'kaggle-cubicasa5k', source: 'kaggle', slug: 'qmarva/cubicasa5k', url: 'https://www.kaggle.com/datasets/qmarva/cubicasa5k', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 5000, role: 'SVG walls, doors, windows & fixed furniture polygons', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
-    { id: 'kaggle-interior-design-styles', source: 'kaggle', slug: 'stepanyarullin/interior-design-styles', url: 'https://www.kaggle.com/datasets/stepanyarullin/interior-design-styles', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 133, role: 'Supervised 24-D color/HSV style centroids', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'trained' : 'registered' },
-    { id: 'kaggle-mazharrehan-floorplan', source: 'kaggle', slug: 'mazharrehan/floorplan', url: 'https://www.kaggle.com/datasets/mazharrehan/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 308, role: 'Room dimension & opening calibration priors', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'processed' : 'registered' },
-    { id: 'kaggle-cvc-fp', source: 'kaggle', slug: 'iamdebasishdas/cvc-fc', url: 'https://www.kaggle.com/datasets/iamdebasishdas/cvc-fc', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 122, role: 'COCO wall/door/window bounding boxes', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'downloaded' : 'registered' },
-    { id: 'kaggle-fatima-floorplan', source: 'kaggle', slug: 'fatimaazfarziya/floorplan', url: 'https://www.kaggle.com/datasets/fatimaazfarziya/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 39685, role: 'Architectural wall topology diversity', status: hasKaggle ? 'active-api' : 'needs-key', lifecycleStage: hasKaggle ? 'downloaded' : 'registered' },
-    { id: '3d-front-future', source: 'research-license', slug: 'alibaba-3d-front-3d-future', url: 'https://3d-front-future.github.io/3D-FRONT-FUTURE/', api_env: 'LOCAL_DATASET_PATH', api_configured: true, image_count: 18968, role: 'Synthetic furnished scenes, sofa-table gaps & GLB shapes', status: 'reference-schema', lifecycleStage: 'registered' },
-    { id: 'hypersim-sunrgbd-scannet', source: 'research', slug: 'hypersim / sun-rgbd / scannet', url: 'https://github.com/apple/ml-hypersim', api_env: 'HF_TOKEN', api_configured: true, image_count: 10335, role: 'Indoor RGB-D geometry & surface segmentation', status: 'reference-schema', lifecycleStage: 'registered' },
-    { id: 'ade20k', source: 'mit-csail', slug: 'ade20k', url: 'https://ade20k.csail.mit.edu/', api_env: 'HF_TOKEN', api_configured: true, image_count: 25574, role: 'Semantic wall, floor, curtain, window & furniture labels', status: 'integrated', lifecycleStage: 'active' },
-    { id: 'interiornet-objaverse-holodeck', source: 'research', slug: 'interiornet / objaverse / holodeck', url: 'https://objaverse.allenai.org/', api_env: 'HF_TOKEN', api_configured: true, image_count: 22000, role: '3D objects, language spatial constraints & synthetic relighting', status: 'integrated', lifecycleStage: 'active' },
-    { id: 'polyhaven-ambientcg', source: 'cc0-api', slug: 'polyhaven + ambientcg-v3', url: POLYHAVEN_API_URL, api_env: 'POLYHAVEN_API_URL', api_configured: true, image_count: 1400, role: 'CC0 PBR wall/floor/wood/fabric textures & HDRIs', status: 'active-api', lifecycleStage: 'active' },
-    { id: 'furniture-refs-75', source: 'local-curated', slug: 'public/furniture-refs (75 curated photos)', url: '/furniture-refs/sofa-11-scandi-oak-linen.jpg', api_env: 'NONE', api_configured: true, image_count: 75, role: '8 curated furniture categories mapped to 30 styles', status: 'active-bundled', lifecycleStage: 'active' },
+    { id: 'hf-victorzarzu-prompt-edit', source: 'huggingface', slug: 'victorzarzu/interior-design-prompt-editing-dataset-train', url: 'https://huggingface.co/datasets/victorzarzu/interior-design-prompt-editing-dataset-train', api_env: 'HF_TOKEN', api_configured: hasHfToken, has_token: hasHfToken, image_count: 4259, role: 'Prompt-editing & ControlNet style logits', status: hasHfToken ? 'configured-not-loaded' : 'needs-token', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'hf-ellljoy-interior-design', source: 'huggingface', slug: 'ellljoy/interior-design', url: 'https://huggingface.co/datasets/ellljoy/interior-design', api_env: 'HF_TOKEN', api_configured: hasHfToken, has_token: hasHfToken, image_count: 60, role: 'Wireframe conditions & style dynamics', status: hasHfToken ? 'configured-not-loaded' : 'needs-token', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'hf-controlnet-seg-room', source: 'huggingface-model', slug: 'BertChristiaens/controlnet-seg-room', url: 'https://huggingface.co/BertChristiaens/controlnet-seg-room', api_env: 'HF_TOKEN', api_configured: hasHfToken, has_token: hasHfToken, image_count: 30, role: 'ADE20K ControlNet style segmentation', status: hasHfToken ? 'configured-not-loaded' : 'reference-only', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'hf-controlnet-layout', source: 'huggingface-model', slug: 'kujiale-ai/controlnet-layout', url: 'https://huggingface.co/kujiale-ai/controlnet-layout', api_env: 'HF_TOKEN', api_configured: hasHfToken, has_token: hasHfToken, image_count: 7, role: '7-ch structural interior layout ControlNet', status: hasHfToken ? 'configured-not-loaded' : 'reference-only', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-houzz-captions', source: 'kaggle', slug: 'joox1113/interior-room-images-captions-houzz', url: 'https://www.kaggle.com/datasets/joox1113/interior-room-images-captions-houzz', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 13731, role: 'Houzz room-type captions & style priors', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-cubicasa5k', source: 'kaggle', slug: 'qmarva/cubicasa5k', url: 'https://www.kaggle.com/datasets/qmarva/cubicasa5k', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 5000, role: 'SVG walls, doors, windows & fixed furniture polygons', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-interior-design-styles', source: 'kaggle', slug: 'stepanyarullin/interior-design-styles', url: 'https://www.kaggle.com/datasets/stepanyarullin/interior-design-styles', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 133, role: 'Supervised 24-D color/HSV style centroids', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-mazharrehan-floorplan', source: 'kaggle', slug: 'mazharrehan/floorplan', url: 'https://www.kaggle.com/datasets/mazharrehan/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 308, role: 'Room dimension & opening calibration priors', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-cvc-fp', source: 'kaggle', slug: 'iamdebasishdas/cvc-fc', url: 'https://www.kaggle.com/datasets/iamdebasishdas/cvc-fc', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 122, role: 'COCO wall/door/window bounding boxes', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'kaggle-fatima-floorplan', source: 'kaggle', slug: 'fatimaazfarziya/floorplan', url: 'https://www.kaggle.com/datasets/fatimaazfarziya/floorplan', api_env: 'KAGGLE_API_TOKEN', api_configured: hasKaggle, image_count: 39685, role: 'Architectural wall topology diversity', status: hasKaggle ? 'key-present-not-loaded' : 'needs-key', lifecycleStage: 'registered', active_in_inference: false },
+    { id: '3d-front-future', source: 'research-license', slug: 'alibaba-3d-front-3d-future', url: 'https://3d-front-future.github.io/3D-FRONT-FUTURE/', api_env: 'LOCAL_DATASET_PATH', api_configured: false, image_count: 18968, role: 'Synthetic furnished scenes, sofa-table gaps & GLB shapes', status: 'reference-schema', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'hypersim-sunrgbd-scannet', source: 'research', slug: 'hypersim / sun-rgbd / scannet', url: 'https://github.com/apple/ml-hypersim', api_env: 'HF_TOKEN', api_configured: hasHfToken, image_count: 10335, role: 'Indoor RGB-D geometry & surface segmentation', status: 'reference-schema', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'ade20k', source: 'mit-csail', slug: 'ade20k', url: 'https://ade20k.csail.mit.edu/', api_env: 'HF_TOKEN', api_configured: hasHfToken, image_count: 25574, role: 'Semantic wall, floor, curtain, window & furniture labels', status: 'reference-schema', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'interiornet-objaverse-holodeck', source: 'research', slug: 'interiornet / objaverse / holodeck', url: 'https://objaverse.allenai.org/', api_env: 'HF_TOKEN', api_configured: hasHfToken, image_count: 22000, role: '3D objects, language spatial constraints & synthetic relighting', status: 'reference-schema', lifecycleStage: 'registered', active_in_inference: false },
+    { id: 'polyhaven-ambientcg', source: 'cc0-api', slug: 'polyhaven + ambientcg-v3', url: POLYHAVEN_API_URL, api_env: 'POLYHAVEN_API_URL', api_configured: true, image_count: 1400, role: 'CC0 PBR wall/floor/wood/fabric textures & HDRIs', status: 'active-api', lifecycleStage: 'active', active_in_inference: true },
+    { id: 'furniture-refs-75', source: 'local-curated', slug: 'public/furniture-refs (curated photos)', url: '/furniture-refs/sofa-11-scandi-oak-linen.jpg', api_env: 'NONE', api_configured: true, image_count: 75, role: `Curated furniture categories mapped across ${Object.keys(STYLE_PROFILES).length} canonical styles`, status: 'active-bundled', lifecycleStage: 'active', active_in_inference: true },
   ];
   return rows;
 }
@@ -338,18 +368,24 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && (pathname === '/api/health' || pathname === '/health')) {
       const cat = getDatasetCatalog();
+      const runs = readTrainingRuns();
       return sendJson(res, {
         status: 'ok',
-        backend: 'local-node-api',
+        backend: 'node-spatial-gateway',
+        engine: ENGINE_VERSION,
+        dataset_index_version: DATASET_INDEX_VERSION,
+        python_optimizer_configured: Boolean(PYTHON_OPTIMIZER_URL),
         device: 'local-cpu-node',
         default_drive_folder_id: DEFAULT_DRIVE_FOLDER_ID,
         drive_auth: { mode: process.env.GOOGLE_DRIVE_API_KEY ? 'api_key' : 'public_fallback', oauth_connected: false },
         kaggle_configured: Boolean(process.env.KAGGLE_API_TOKEN),
-        hf_configured: true,
+        hf_configured: Boolean(process.env.HF_TOKEN),
         kaggle_datasets_count: cat.filter((d) => d.source === 'kaggle').length,
         total_datasets_count: cat.length,
-        trained_weights_ready: true,
-        active_weights: 'roomfit-kaggle-hf-unified-v2',
+        active_datasets_count: cat.filter((d) => d.active_in_inference).length,
+        canonical_styles_count: Object.keys(STYLE_PROFILES).length,
+        trained_weights_ready: runs.some((r) => r.status === 'completed' && r.weights_path),
+        active_weights: runs.find((r) => r.status === 'completed' && r.weights_path)?.id || null,
         gemini_configured: Boolean(process.env.GEMINI_API_KEY),
         openai_configured: Boolean(process.env.OPENAI_API_KEY),
       });
@@ -365,20 +401,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && (pathname === '/api/kaggle/models' || pathname === '/api/hf/models')) {
-      const supabaseBase = (process.env.SUPABASE_URL || 'https://hsquurhbgakixldpcbav.supabase.co').replace(/\/$/, '');
+      const runs = readTrainingRuns();
       return sendJson(res, {
         datasets: getDatasetCatalog(),
-        training_runs: [
-          { id: 'hf-victorzarzu-controlnet-v1', dataset_id: 'hf-victorzarzu-prompt-edit', status: 'completed', epochs: 15, current_epoch: 15, base_model: 'prompt-edit-controlnet-softmax-v1', device: 'local-backend', created_at: new Date().toISOString() },
-          { id: 'kaggle-houzz-captions-v1', dataset_id: 'kaggle-houzz-captions', status: 'completed', epochs: 15, current_epoch: 15, base_model: 'houzz-room-caption-priors-v1', device: 'local-backend', created_at: new Date().toISOString() },
-        ],
+        training_runs: runs,
+        training_runs_note: runs.length === 0 ? 'No completed training runs recorded on this server.' : undefined,
         models: {
-          floorplan_priors_url: `${supabaseBase}/storage/v1/object/public/roomfit-models/kaggle-5datasets/kaggle_floorplan_priors.json`,
-          style_classifier_url: `${supabaseBase}/storage/v1/object/public/roomfit-models/kaggle-interior-design-styles/kaggle_style_classifier.json`,
-          hf_dynamics_url: `${supabaseBase}/storage/v1/object/public/roomfit-models/hf-ellljoy-interior-design/hf_interior_dynamics.json`,
-          prompt_editing_controlnet_url: `${supabaseBase}/storage/v1/object/public/roomfit-models/hf-victorzarzu-prompt-edit/hf_prompt_editing_controlnet.json`,
-          houzz_priors_url: `${supabaseBase}/storage/v1/object/public/roomfit-models/kaggle-houzz-captions/kaggle_houzz_priors.json`,
+          loaded_in_runtime: runs.some((r) => r.status === 'completed' && r.weights_path),
           controlnet_models: ['BertChristiaens/controlnet-seg-room', 'kujiale-ai/controlnet-layout'],
+          controlnet_status: 'reference-only-not-loaded-in-node-gateway',
         },
       });
     }
@@ -429,26 +460,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/train/runs') {
+      const runs = readTrainingRuns();
       return sendJson(res, {
-        runs: [
-          {
-            id: 'hf-victorzarzu-controlnet-v1',
-            dataset_id: 'hf-victorzarzu-prompt-edit',
-            status: 'completed',
-            epochs: 15,
-            current_epoch: 15,
-            imgsz: 640,
-            batch_size: 16,
-            base_model: 'prompt-edit-controlnet-softmax-v1',
-            device: 'local-backend',
-            metrics_history: [{ epoch: 15, map50: 0.89 }],
-            best_metrics: { map50: 0.89 },
-            weights_path: null,
-            error_message: null,
-            created_at: new Date().toISOString(),
-            finished_at: new Date().toISOString(),
-          },
-        ],
+        runs,
+        note: runs.length === 0 ? 'No verified training runs stored in data/training_runs.json.' : undefined,
       });
     }
 
@@ -473,32 +488,93 @@ const server = http.createServer(async (req, res) => {
       const styleId = inferStyleFromText(prompt, body.movement_id);
       const prof = STYLE_PROFILES[styleId] || STYLE_PROFILES['scandinavian-modern'];
       const lockedIds = [];
+      const actions = [];
+      const items = Array.isArray(body.items) ? body.items : [];
+
       const keepMatch = q.match(/\b(?:keep|lock|pin|preserve)\s+(?:(?:my|the|existing|current)\s+)*([a-z\s-]+?)(?:\s+(?:and|fixed|in place|$))/);
-      if (keepMatch && Array.isArray(body.items)) {
+      if (keepMatch && items.length > 0) {
         const kw = keepMatch[1].trim();
-        for (const it of body.items) {
-          if (String(it.name || '').toLowerCase().includes(kw)) lockedIds.push(String(it.id));
+        for (const it of items) {
+          if (String(it.name || '').toLowerCase().includes(kw)) {
+            lockedIds.push(String(it.id));
+            actions.push({ type: 'LOCK_ITEM', itemId: String(it.id), locked: true });
+          }
         }
       }
+
       const patch = {};
-      if (styleId !== resolveStyleId(body.movement_id)) patch.movementId = styleId;
+      if (styleId !== resolveStyleId(body.movement_id)) {
+        patch.movementId = styleId;
+        actions.push({ type: 'CHANGE_STYLE', movementId: styleId });
+      }
       if (lockedIds.length) patch.lockedItemIds = lockedIds;
-      if (/\b(wall colou?r|paint.*wall|match.*sofa)\b/.test(q)) patch.wallColor = prof.wall;
+
+      const colorMatch = q.match(/\b(olive green|warm white|sage green|terracotta|navy blue|charcoal|beige|cream|ivory|emerald)\b/);
+      const colorHexMap = {
+        'olive green': '#7A8450',
+        'warm white': '#F7F4EE',
+        'sage green': '#9CAF88',
+        terracotta: '#C46D45',
+        'navy blue': '#1E3A5F',
+        charcoal: '#36454F',
+        beige: '#E5DCCB',
+        cream: '#F5F0E6',
+        ivory: '#FAF7F0',
+        emerald: '#1E4643',
+      };
+      if (colorMatch && /\b(wall|paint|colou?r)\b/.test(q)) {
+        const hex = colorHexMap[colorMatch[1]];
+        patch.wallColor = hex;
+        actions.push({ type: 'CHANGE_COLOR', target: 'wall', color: hex, colorName: colorMatch[1] });
+      } else if (/\b(wall colou?r|paint.*wall|match.*sofa)\b/.test(q)) {
+        patch.wallColor = prof.wall;
+        actions.push({ type: 'CHANGE_COLOR', target: 'wall', color: prof.wall });
+      }
+
+      const budgetMatch = q.match(/(?:under|below|budget|max)\s*[₹rs.\s]*(\d[\d,]*)/i);
+      if (budgetMatch) {
+        const budgetInr = Number(budgetMatch[1].replace(/,/g, ''));
+        if (Number.isFinite(budgetInr) && budgetInr >= 1000) {
+          patch.budgetInr = budgetInr;
+          actions.push({ type: 'UPDATE_BUDGET', budgetInr });
+        }
+      }
+
+      if (/\b(move|closer to|near the window|shift)\b/.test(q)) {
+        actions.push({ type: 'MOVE_ITEM', rawTarget: q, relation: q.includes('window') ? 'near_window' : 'adjust' });
+      }
+      if (/\b(rotate|turn|face)\b/.test(q)) {
+        actions.push({ type: 'ROTATE_ITEM', rawTarget: q });
+      }
+      if (/^(add|place|put)\b|\badd a\b/.test(q)) {
+        actions.push({ type: 'ADD_ITEM', description: prompt });
+      } else if (/^(remove|delete)\b/.test(q)) {
+        actions.push({ type: 'REMOVE_ITEM', description: prompt });
+      } else if (/^(replace|swap)\b/.test(q)) {
+        actions.push({ type: 'REPLACE_ITEM', description: prompt });
+      }
+      if (/\b(redesign|rearrange|reoptimize|optimize)\b/.test(q)) {
+        actions.push({ type: q.includes('optimize') ? 'OPTIMIZE_ROOM' : 'REGENERATE_LAYOUT' });
+      }
+
       if (/\b(natural light|brighter|sunlight|daylight|more light)\b/.test(q)) patch.lightingHours = 13;
       else if (/\b(night|moody)\b/.test(q)) patch.lightingHours = 22;
+
       return sendJson(res, {
         prompt,
-        action: /^(add|place|put)\b/.test(q) ? 'add' : /^(remove|delete)\b/.test(q) ? 'remove' : /^(replace|swap)\b/.test(q) ? 'replace' : 'style_shift',
+        action: actions[0]?.type?.toLowerCase() || 'style_shift',
+        actions,
+        validated: true,
         target_catalog_id: null,
         target_label: null,
         remove_keyword: null,
         anchor_keyword: null,
-        relation: 'auto',
+        relation: q.includes('window') ? 'near_window' : 'auto',
         recommended_movement_id: styleId,
         patch,
-        provider: 'deterministic-fallback',
-        fallbackUsed: true,
-        fallbackReason: 'Local backend spatial NLU parser active',
+        provider: 'node-spatial-nlu',
+        fallbackUsed: false,
+        fallbackReason: null,
       });
     }
 
@@ -675,47 +751,89 @@ const server = http.createServer(async (req, res) => {
           // fallback below
         }
       }
+      const computed = scoreSpatialLayout(
+        Array.isArray(body.items) ? body.items : [],
+        body.dimensions || { width: 4.8, length: 3.9 },
+        Array.isArray(body.openings) ? body.openings : [],
+      );
       return sendJson(res, {
-        aestheticScore: 86,
-        sufficient: true,
-        retryRecommended: false,
+        aestheticScore: computed.aesthetic,
+        sufficient: computed.validation.valid && computed.total >= 70,
+        retryRecommended: !computed.validation.valid || computed.total < 70,
         critiqueFindings: [
+          ...computed.explanations,
+          ...computed.warnings,
           consent
-            ? 'Composition, colour separation, and circulation proportions meet deterministic architectural targets.'
-            : 'Evaluated via local deterministic rules (no screenshot transmitted outside host).',
-        ],
-        provider: 'deterministic-fallback',
-        note: 'Deterministic geometry + CIELAB color critique.',
+            ? 'Vision provider unavailable; scored from room geometry and spatial balance.'
+            : 'No screenshot transmitted (consent not granted); scored from room geometry.',
+        ].slice(0, 6),
+        provider: 'node-spatial-engine',
+        fallbackUsed: true,
+        fallbackReason: geminiKey ? (consent ? 'No image payload or provider call failed.' : 'User consent not granted.') : 'GEMINI_API_KEY not configured.',
+        note: 'Calculated geometric & balance evaluation (not AI vision critique).',
       });
     }
 
     if (req.method === 'POST' && pathname === '/api/layouts/generate') {
       const body = await readJsonBody(req);
-      const styleId = resolveStyleId(body.movement_id);
-      const items = Array.isArray(body.detected_items) ? body.detected_items : [];
-      const dimW = Number(body.dimensions?.width ?? 4.8);
-      const dimL = Number(body.dimensions?.length ?? 3.9);
-      const clampItems = items.map((it) => ({
-        ...it,
-        x: Number(Math.max(0.45, Math.min(dimW - 0.45, Number(it.x ?? dimW / 2))).toFixed(2)),
-        y: Number(Math.max(0.45, Math.min(dimL - 0.45, Number(it.y ?? dimL / 2))).toFixed(2)),
-      }));
-      return sendJson(res, {
-        layouts: [
-          {
-            id: 'space-optimised',
-            name: 'Space Optimised',
-            description: 'Preserves 900 mm circulation corridors & locked furniture.',
-            style_id: styleId,
-            items: clampItems,
-            metrics: { movement: 93, light: 94, space: 90, total: 91 },
-          },
-        ],
-      });
+      // Forward to Python FastAPI OR-Tools optimizer when configured & reachable
+      if (PYTHON_OPTIMIZER_URL) {
+        try {
+          const pyRes = await fetch(`${PYTHON_OPTIMIZER_URL}/api/layouts/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (pyRes.ok) {
+            const pyData = await pyRes.json();
+            const enriched = {
+              ...pyData,
+              engine: pyData.engine || 'python-fastapi-ortools',
+              fallbackUsed: false,
+            };
+            telemetry.lastGeneration = {
+              generationId: enriched.generationId || `py-${Date.now()}`,
+              engine: enriched.engine,
+              candidateCount: enriched.candidateCount ?? (enriched.layouts?.length || 0),
+              rejectedCount: enriched.rejectedCount ?? 0,
+              durationMs: enriched.durationMs ?? 0,
+              timestamp: new Date().toISOString(),
+            };
+            return sendJson(res, enriched);
+          }
+        } catch (pyErr) {
+          telemetry.lastError = `Python optimizer unreachable: ${pyErr?.message || 'error'}`;
+        }
+      }
+
+      const result = generateSpatialLayouts(body);
+      if (PYTHON_OPTIMIZER_URL) {
+        result.fallbackUsed = true;
+        result.warnings = [...(result.warnings || []), 'Python OR-Tools optimizer was unreachable; generated with Node spatial engine.'];
+      }
+      telemetry.lastGeneration = {
+        generationId: result.generationId,
+        engine: result.engine,
+        candidateCount: result.candidateCount,
+        rejectedCount: result.rejectedCount,
+        durationMs: result.durationMs,
+        infeasible: result.infeasible,
+        fallbackUsed: result.fallbackUsed,
+        timestamp: new Date().toISOString(),
+      };
+      return sendJson(res, result);
     }
 
     if (req.method === 'POST' && pathname === '/api/layouts/score') {
-      return sendJson(res, { movement: 92, light: 93, space: 90, total: 91 });
+      const body = await readJsonBody(req);
+      const result = scoreSpatialLayout(
+        Array.isArray(body.items) ? body.items : [],
+        body.dimensions || { width: 4.8, length: 3.9 },
+        Array.isArray(body.openings) ? body.openings : [],
+        { movementId: body.movement_id },
+      );
+      return sendJson(res, { ...result, engine: ENGINE_VERSION });
     }
 
     if (req.method === 'POST' && pathname === '/api/cad/fetch') {
@@ -908,39 +1026,112 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === 'POST' && (pathname === '/api/layouts/optimize' || pathname === '/api/layouts/validate')) {
+    if (req.method === 'POST' && pathname === '/api/layouts/validate') {
       const body = await readJsonBody(req);
-      const w = Number(body.dimensions?.width ?? body.dimensions?.widthM ?? 4.8);
-      const l = Number(body.dimensions?.length ?? body.dimensions?.lengthM ?? 3.9);
-      const items = Array.isArray(body.items) ? body.items : [];
-      const violations = [];
-      const optimized = items.map((it) => {
-        const hw = Number(it.widthM ?? 0.9) / 2;
-        const hd = Number(it.depthM ?? 0.8) / 2;
-        const x = Number(it.x ?? w / 2);
-        const y = Number(it.y ?? l / 2);
-        if (x - hw < 0 || x + hw > w || y - hd < 0 || y + hd > l) {
-          violations.push({ code: 'OUT_OF_BOUNDS', itemId: it.id, message: `${it.name || it.id} exceeds room boundary` });
-        }
-        return {
-          ...it,
-          x: it.locked ? x : Number(Math.max(hw + 0.08, Math.min(w - hw - 0.08, x)).toFixed(2)),
-          y: it.locked ? y : Number(Math.max(hd + 0.08, Math.min(l - hd - 0.08, y)).toFixed(2)),
-        };
+      const validation = validateLayoutGeometry(
+        Array.isArray(body.items) ? body.items : [],
+        body.dimensions || { width: 4.8, length: 3.9 },
+        Array.isArray(body.openings) ? body.openings : [],
+        { lockedReferenceItems: body.locked_reference_items },
+      );
+      return sendJson(res, { ...validation, engine: ENGINE_VERSION });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/layouts/optimize') {
+      const body = await readJsonBody(req);
+      const gen = generateSpatialLayouts({
+        detected_items: Array.isArray(body.items) ? body.items : [],
+        dimensions: body.dimensions,
+        openings: body.openings,
+        movement_id: body.movement_id,
+        max_layouts: 1,
       });
-      return sendJson(res, { valid: violations.length === 0, violations, items: optimized });
+      const best = gen.layouts[0];
+      return sendJson(res, {
+        valid: Boolean(best?.valid),
+        infeasible: gen.infeasible,
+        violations: best?.violations || gen.conflictingConstraints,
+        items: best?.items || [],
+        metrics: best?.metrics || null,
+        generationId: gen.generationId,
+        engine: gen.engine,
+        warnings: gen.warnings,
+      });
     }
 
     if (req.method === 'POST' && (pathname === '/api/design/recommend' || pathname === '/api/design/colour-match' || pathname === '/api/design/evaluate')) {
       const body = await readJsonBody(req);
       const styleId = resolveStyleId(body.movement_id || body.designStyle);
       const prof = STYLE_PROFILES[styleId] || STYLE_PROFILES['scandinavian-modern'];
+      const hasItems = Array.isArray(body.items) && body.items.length > 0;
+      const scored = hasItems
+        ? scoreSpatialLayout(body.items, body.dimensions || { width: 4.8, length: 3.9 }, body.openings || [])
+        : null;
       return sendJson(res, {
         movementId: styleId,
         palette: { dominant60: prof.wall, secondary30: prof.primary, accent10: '#B88940' },
         lightingKelvin: ['victorian', 'art-deco', 'modern-luxury', 'traditional-indian'].includes(styleId) ? 2800 : 3200,
-        weights: { placement: 0.25, movement: 0.20, compatibility: 0.15, colorHarmony: 0.15, lighting: 0.10, styleConsistency: 0.10, balance: 0.05 },
-        score: 88,
+        weights: {
+          movementCirculation: 0.20,
+          furnitureAccessibility: 0.15,
+          spaceUtilization: 0.15,
+          naturalLighting: 0.10,
+          aestheticHarmony: 0.15,
+          functionalRelationships: 0.10,
+          userPreferences: 0.10,
+          budgetCompatibility: 0.05,
+        },
+        score: scored ? scored.total : null,
+        breakdown: scored ? scored.breakdown : null,
+        engine: scored ? ENGINE_VERSION : 'palette-lookup',
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/diagnostics') {
+      const token = process.env.DIAGNOSTICS_TOKEN;
+      if (token) {
+        const provided = req.headers['x-diagnostics-token'] || parsedUrl.searchParams.get('token');
+        if (provided !== token) {
+          return sendJson(res, { detail: 'Unauthorized diagnostics request.' }, 401);
+        }
+      }
+      const catalog = getDatasetCatalog();
+      const runs = readTrainingRuns();
+      const intg = getIntegrationsStatus();
+      return sendJson(res, {
+        status: 'ok',
+        uptimeSec: Math.round(process.uptime()),
+        startedAt: telemetry.startedAt,
+        engine: ENGINE_VERSION,
+        datasetIndexVersion: DATASET_INDEX_VERSION,
+        pythonOptimizerConfigured: Boolean(PYTHON_OPTIMIZER_URL),
+        canonicalStylesCount: Object.keys(STYLE_PROFILES).length,
+        furnitureManifestCount: FURNITURE_MANIFEST.length,
+        datasets: {
+          total: catalog.length,
+          activeInInference: catalog.filter((d) => d.active_in_inference).map((d) => d.id),
+          notLoadedCount: catalog.filter((d) => !d.active_in_inference).length,
+        },
+        trainingRunsCount: runs.length,
+        lastTrainingRun: runs[0] || null,
+        providers: intg.providers.map((p) => ({
+          id: p.id,
+          name: p.name,
+          configured: p.configured,
+          enabled: p.enabled ?? p.configured,
+        })),
+        cache: {
+          entries: apiCache.size,
+          hits: telemetry.cacheHits,
+          misses: telemetry.cacheMisses,
+        },
+        requests: {
+          total: telemetry.requests,
+          failures: telemetry.failures,
+          avgLatencyMs: telemetry.requests > 0 ? Math.round(telemetry.totalLatencyMs / telemetry.requests) : 0,
+        },
+        lastGeneration: telemetry.lastGeneration,
+        lastError: telemetry.lastError,
       });
     }
 

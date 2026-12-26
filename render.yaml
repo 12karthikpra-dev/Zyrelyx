@@ -14,7 +14,7 @@ services:
       - key: VITE_SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable__x2eaKaTaWy-tFTvjEd97g_HWRo1BSc
       - key: VITE_API_URL
-        value: https://hsquurhbgakixldpcbav.supabase.co/functions/v1/roomfit-api
+        value: https://layr-api.onrender.com
       - key: VITE_USE_MOCK
         value: "false"
       - key: VITE_ENABLE_LAB
@@ -41,3 +41,7 @@ services:
         value: gemini-3.8-flash
       - key: POLYHAVEN_API_URL
         value: https://api.polyhaven.com
+      - key: PYTHON_OPTIMIZER_URL
+        sync: false
+      - key: DIAGNOSTICS_TOKEN
+        sync: false

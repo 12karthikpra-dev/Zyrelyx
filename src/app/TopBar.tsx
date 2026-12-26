@@ -201,12 +201,12 @@ export const TopBar: React.FC<{ onOpenMobileMenu: () => void }> = ({ onOpenMobil
           <button
             type="button"
             onClick={() => go('/lab', 'quick')}
-            title="Live server-side connected AI & asset keys (stored securely on backend)"
+            title="View system status and developer diagnostics"
             className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-[8px] border-[1.5px] font-mono text-[10px] font-bold text-rf-forest cursor-pointer hover:opacity-90"
             style={glassChipStyle}
           >
             <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
-            <span>AI: {activeAiNames.join(' · ')}</span>
+            <span>Studio Live</span>
           </button>
         )}
 

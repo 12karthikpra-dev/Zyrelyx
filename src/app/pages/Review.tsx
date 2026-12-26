@@ -310,7 +310,7 @@ export const Review: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3 px-1 shrink-0">
         <div>
           <p className="font-slab text-[10px] uppercase tracking-[0.08em] text-app-line opacity-80">
-            Step 2 of 5 · Verify Geometry
+            Step 2 of 5 · Confirm Your Room
           </p>
           <div className="overflow-hidden">
             <h1 data-reveal="line" className="rf-v2-title">
@@ -358,7 +358,7 @@ export const Review: React.FC = () => {
                 { value: 'select', label: 'Select' },
                 { value: 'add-box', label: 'Draw box' },
                 { value: 'delete', label: 'Delete' },
-                { value: 'reclass', label: 'Change class' },
+                { value: 'reclass', label: 'Change Furniture Type' },
                 { value: 'scale', label: 'Set scale' },
               ]}
             />

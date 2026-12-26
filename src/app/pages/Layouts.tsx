@@ -325,7 +325,7 @@ export const Layouts: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3 px-1 shrink-0">
         <div>
           <p className="font-slab text-[10px] uppercase tracking-[0.08em] text-app-line opacity-80">
-            Step 3 of 5 · Spatial Options
+            Step 3 of 5 · Your Layouts
           </p>
           <div className="overflow-hidden">
             <h1 data-reveal="line" className="rf-v2-title">
@@ -336,7 +336,7 @@ export const Layouts: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Pill variant={solverSource === 'backend' ? 'good' : 'info'} dot>
-            {solverSource === 'backend' ? 'OR-Tools solver' : 'Local preset solver'}
+            {solverSource === 'backend' ? 'Smart layout engine' : 'Offline preview'}
           </Pill>
 
           <button
@@ -366,7 +366,7 @@ export const Layouts: React.FC = () => {
             onChange={setViewMode}
             options={[
               { value: '2d', label: '2D' },
-              { value: '3d', label: '3D Iso' },
+              { value: '3d', label: '3D Overview' },
               { value: 'house', label: 'Whole House' },
             ]}
           />
@@ -432,7 +432,7 @@ export const Layouts: React.FC = () => {
               className="flex-1 min-w-0 px-2.5 py-1 rounded-[5px] border-[1.5px] border-rf-ink bg-rf-white font-mono text-[11px] text-app-line placeholder:text-app-muted/75 outline-none"
             />
             <Slab variant="primary" size="sm" type="submit">
-              Match AI
+              Find My Style
             </Slab>
           </form>
         </div>

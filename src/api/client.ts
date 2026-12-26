@@ -47,24 +47,66 @@ export class ApiError extends Error {
 
 async function requestJson<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  options: { timeoutMs?: number; retries?: number } = {},
 ): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const maxRetries = options.retries ?? 0;
   const headers = new Headers(init.headers || {});
   if (SUPABASE_PUBLISHABLE_KEY && !headers.has('apikey')) {
     headers.set('apikey', SUPABASE_PUBLISHABLE_KEY);
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { detail?: string };
-      if (data?.detail) detail = data.detail;
-    } catch {
-      // ignore non-json error bodies
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const parentSignal = init.signal;
+    const onParentAbort = () => controller.abort();
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        window.clearTimeout(timer);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
     }
-    throw new ApiError(res.status, detail);
+    try {
+      const res = await fetch(`${API_BASE_URL}${path}`, {
+        ...init,
+        headers,
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        let detail = `Request failed (${res.status})`;
+        try {
+          const data = (await res.json()) as { detail?: string };
+          if (data?.detail) detail = data.detail;
+        } catch {
+          // ignore non-json error bodies
+        }
+        const err = new ApiError(res.status, detail);
+        if (res.status >= 500 && attempt < maxRetries) {
+          lastError = err;
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err;
+      if (parentSignal?.aborted) throw err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+      if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+    }
   }
-  return (await res.json()) as T;
+  throw lastError;
 }
 
 export const apiClient = {
@@ -117,22 +159,78 @@ export const apiClient = {
   generateLayouts: (
     payload: {
       detected_items: Array<Record<string, unknown>>;
-      dimensions: { width: number; length: number; height?: number };
+      dimensions: { width: number; length: number; height?: number; polygon?: Array<{ x: number; y: number }>; columns?: Array<Record<string, unknown>>; budgetInr?: number };
       openings: Array<Record<string, unknown>>;
       movement_bias?: Record<string, number>;
       movement_id?: string;
       requirement_prompt?: string;
+      room_type?: string;
     },
     signal?: AbortSignal
-  ): Promise<{ layouts: BackendLayoutResponseItem[] }> =>
+  ): Promise<{
+    layouts: BackendLayoutResponseItem[];
+    generationId?: string;
+    engine?: string;
+    modelVersion?: string;
+    datasetIndexVersion?: string;
+    providersUsed?: string[];
+    fallbackUsed?: boolean;
+    infeasible?: boolean;
+    conflictingConstraints?: Array<{ code: string; occurrences?: number; message?: string }>;
+    candidateCount?: number;
+    rejectedCount?: number;
+    durationMs?: number;
+    warnings?: string[];
+  }> =>
     USE_MOCK
       ? mockApi.generateLayouts(payload)
-      : requestJson('/api/layouts/generate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal,
-        }),
+      : requestJson(
+          '/api/layouts/generate',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal,
+          },
+          { timeoutMs: 9000, retries: 1 },
+        ),
+
+  scoreLayout: (
+    payload: {
+      items: Array<Record<string, unknown>>;
+      dimensions: { width: number; length: number; height?: number };
+      openings: Array<Record<string, unknown>>;
+      movement_id?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> =>
+    requestJson('/api/layouts/score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  validateLayout: (
+    payload: {
+      items: Array<Record<string, unknown>>;
+      dimensions: { width: number; length: number; height?: number };
+      openings: Array<Record<string, unknown>>;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ valid: boolean; violations: Array<Record<string, unknown>>; blockingConstraints: Array<Record<string, unknown>> }> =>
+    requestJson('/api/layouts/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  getDiagnostics: (token?: string, signal?: AbortSignal): Promise<Record<string, unknown>> =>
+    requestJson('/api/diagnostics', {
+      headers: token ? { 'x-diagnostics-token': token } : undefined,
+      signal,
+    }),
 
   // Lab endpoints
   getDriveAuthStatus: (): Promise<DriveAuthStatus> =>

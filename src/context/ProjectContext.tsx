@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildRoomZoneFromData, extractedRegionsToRoomZones } from '../api/adapters';
-import type { ExtractedRoomRegion, RedesignProposal } from '../api/types';
+import { apiClient } from '../api/client';
+import type { ExtractedRoomRegion, GenerationMetadata, RedesignProposal } from '../api/types';
 import {
   getDefaultReferenceFor,
   inferReferenceGroupStrict,
@@ -64,6 +65,9 @@ interface ProjectContextValue {
   aiSuggestions: AISuggestion[];
   canUndo: boolean;
   canRedo: boolean;
+  isGeneratingLayouts: boolean;
+  generationError: string | null;
+  lastGenerationMeta: GenerationMetadata | null;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   loadSamplePreset: (sampleId: string) => void;
@@ -523,6 +527,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const [history, setHistory] = useState<EditorHistory>({ past: [], future: [] });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isGeneratingLayouts, setIsGeneratingLayouts] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [lastGenerationMeta, setLastGenerationMeta] = useState<GenerationMetadata | null>(null);
+  const genRequestIdRef = useRef(0);
+  const genAbortRef = useRef<AbortController | null>(null);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const activeRoom = useMemo(() => {
     if (!state.rooms || state.rooms.length === 0) return null;
@@ -1235,26 +1248,168 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   const generateLayouts = useCallback(() => {
-    setState((prev) => {
-      const movement = getMovementById(prev.selectedMovementId);
-      const placed = detectedToPlaced(prev.detectedItems, movement.id);
-      const layouts = buildPresetLayouts(
-        placed,
-        prev.dimensions,
-        prev.openings,
-        movement.metricBias,
-        movement
-      );
-      return {
-        ...prev,
-        layouts,
-        selectedLayoutId: layouts[0].id,
-        editorItems: layouts[0].items.map((i) => ({ ...i })),
-        maxStepIndex: Math.max(prev.maxStepIndex, 4),
-        savedAt: new Date().toISOString(),
-      };
-    });
-  }, []);
+    const snapshot = stateRef.current;
+    const movement = getMovementById(snapshot.selectedMovementId);
+    const placed = detectedToPlaced(snapshot.detectedItems, movement.id);
+
+    // Abort any previous in-flight generation request to prevent stale overwrites
+    genAbortRef.current?.abort();
+    const controller = new AbortController();
+    genAbortRef.current = controller;
+    const reqId = ++genRequestIdRef.current;
+
+    setIsGeneratingLayouts(true);
+    setGenerationError(null);
+
+    apiClient
+      .generateLayouts(
+        {
+          detected_items: placed.map((it) => ({ ...it })),
+          dimensions: {
+            width: snapshot.dimensions.widthM,
+            length: snapshot.dimensions.lengthM,
+            height: snapshot.dimensions.heightM,
+            polygon: snapshot.dimensions.polygon,
+            columns: snapshot.dimensions.columns?.map((c) => ({ ...c })),
+            budgetInr: snapshot.dimensions.budgetInr,
+          },
+          openings: snapshot.openings.map((o) => ({ ...o })),
+          movement_bias: movement.metricBias,
+          movement_id: movement.id,
+          room_type: snapshot.roomType,
+        },
+        controller.signal,
+      )
+      .then((res) => {
+        if (reqId !== genRequestIdRef.current) return; // Stale response guard
+        if (!res.layouts || res.layouts.length === 0) {
+          throw new Error(res.warnings?.[0] || 'No valid layouts could be generated for this room.');
+        }
+
+        const itemMap = new Map(placed.map((it) => [it.id, it]));
+        const mappedLayouts: LayoutOption[] = res.layouts.map((bl) => {
+          const mergedItems: PlacedFurnitureItem[] = bl.items.map((raw) => {
+            const id = String(raw.id);
+            const orig = itemMap.get(id);
+            return {
+              ...(orig ?? {
+                id,
+                catalogId: String(raw.catalogId ?? 'chair'),
+                name: String(raw.name ?? 'Item'),
+                category: (raw.category as FurnitureCategory) ?? 'Seating',
+                widthM: Number(raw.widthM ?? 0.8),
+                depthM: Number(raw.depthM ?? 0.8),
+                heightM: Number(raw.heightM ?? 0.85),
+                shape: (raw.shape as PlacedFurnitureItem['shape']) ?? 'chair',
+                colorRole: 'primary' as const,
+                x: Number(raw.x ?? 1),
+                y: Number(raw.y ?? 1),
+                rotation: Number(raw.rotation ?? 0),
+              }),
+              x: Number(raw.x ?? orig?.x ?? 1),
+              y: Number(raw.y ?? orig?.y ?? 1),
+              rotation: Number(raw.rotation ?? orig?.rotation ?? 0),
+            };
+          });
+          const live = computeLayoutMetrics(
+            mergedItems,
+            snapshot.dimensions,
+            snapshot.openings,
+            movement.metricBias,
+            movement,
+            {
+              wallColorOverride: snapshot.wallColorOverride,
+              floorFinishOverride: snapshot.floorFinishOverride,
+              roomType: snapshot.roomType,
+            },
+          );
+          return {
+            id: bl.id,
+            name: bl.name,
+            strategy: bl.strategy || bl.name,
+            description: bl.description,
+            items: mergedItems,
+            metrics: {
+              ...live,
+              movement: bl.metrics?.movement ?? live.movement,
+              light: bl.metrics?.light ?? live.light,
+              space: bl.metrics?.space ?? live.space,
+              total: bl.metrics?.total ?? live.total,
+            },
+            valid: bl.valid !== false,
+            violations: (bl.violations as LayoutOption['violations']) ?? [],
+          };
+        });
+
+        setLastGenerationMeta({
+          generationId: res.generationId || `backend-${reqId}`,
+          engine: res.engine || 'backend-spatial-engine',
+          modelVersion: res.modelVersion,
+          datasetIndexVersion: res.datasetIndexVersion,
+          providersUsed: res.providersUsed ?? ['backend-api'],
+          fallbackUsed: Boolean(res.fallbackUsed),
+          infeasible: Boolean(res.infeasible),
+          conflictingConstraints: res.conflictingConstraints,
+          candidateCount: res.candidateCount,
+          rejectedCount: res.rejectedCount,
+          durationMs: res.durationMs,
+          warnings: res.warnings,
+          timestamp: new Date().toISOString(),
+        });
+
+        setState((prev) => ({
+          ...prev,
+          layouts: mappedLayouts,
+          selectedLayoutId: mappedLayouts[0].id,
+          editorItems: mappedLayouts[0].items.map((i) => ({ ...i })),
+          maxStepIndex: Math.max(prev.maxStepIndex, 4),
+          savedAt: new Date().toISOString(),
+        }));
+        setIsGeneratingLayouts(false);
+        showToast(
+          res.fallbackUsed
+            ? `Generated ${mappedLayouts.length} layouts (backup engine)`
+            : `Generated ${mappedLayouts.length} optimized layouts`,
+        );
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || reqId !== genRequestIdRef.current) return;
+        const msg = err instanceof Error ? err.message : 'Backend unavailable';
+        // Explicit, transparently labeled local offline fallback
+        const startedLocal = performance.now();
+        const fallbackLayouts = buildPresetLayouts(
+          placed,
+          snapshot.dimensions,
+          snapshot.openings,
+          movement.metricBias,
+          movement,
+        );
+        const durationMs = Math.round(performance.now() - startedLocal);
+        setGenerationError(msg);
+        setLastGenerationMeta({
+          generationId: `local-${Date.now()}`,
+          engine: 'local-offline-fallback',
+          providersUsed: ['local-browser-solver'],
+          fallbackUsed: true,
+          fallbackReason: msg,
+          candidateCount: fallbackLayouts.length,
+          rejectedCount: 0,
+          durationMs,
+          warnings: [`Offline fallback used because backend failed: ${msg}`],
+          timestamp: new Date().toISOString(),
+        });
+        setState((prev) => ({
+          ...prev,
+          layouts: fallbackLayouts,
+          selectedLayoutId: fallbackLayouts[0].id,
+          editorItems: fallbackLayouts[0].items.map((i) => ({ ...i })),
+          maxStepIndex: Math.max(prev.maxStepIndex, 4),
+          savedAt: new Date().toISOString(),
+        }));
+        setIsGeneratingLayouts(false);
+        showToast('Using offline layout engine (backend unreachable)');
+      });
+  }, [showToast]);
 
   const selectLayout = useCallback(
     (layoutId: string) => {
@@ -1847,6 +2002,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     aiSuggestions,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
+    isGeneratingLayouts,
+    generationError,
+    lastGenerationMeta,
     toastMessage,
     showToast,
     loadSamplePreset,

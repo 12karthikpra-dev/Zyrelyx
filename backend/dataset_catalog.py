@@ -306,7 +306,8 @@ def get_dataset_catalog() -> List[Dict[str, Any]]:
             "api_env": "NONE",
             "api_configured": True,
             "public_access": True,
-            "role": "8 furniture categories matched across all 20 canonical interior movements",
+            "role": "8 furniture categories matched across all 30 canonical interior movements",
             "status": "active-bundled",
+            "active_in_inference": True,
         },
     ]

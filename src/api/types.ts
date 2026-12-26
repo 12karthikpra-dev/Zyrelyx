@@ -91,9 +91,27 @@ export interface BackendProjectRecord {
   schema_version?: number;
 }
 
+export interface GenerationMetadata {
+  generationId: string;
+  engine: string;
+  modelVersion?: string;
+  datasetIndexVersion?: string;
+  providersUsed?: string[];
+  fallbackUsed: boolean;
+  fallbackReason?: string | null;
+  infeasible?: boolean;
+  conflictingConstraints?: Array<{ code: string; occurrences?: number; message?: string }>;
+  candidateCount?: number;
+  rejectedCount?: number;
+  durationMs?: number;
+  warnings?: string[];
+  timestamp?: string;
+}
+
 export interface BackendLayoutResponseItem {
   id: string;
   name: string;
+  strategy?: string;
   description: string;
   items: Array<Record<string, unknown>>;
   metrics: {
@@ -101,7 +119,18 @@ export interface BackendLayoutResponseItem {
     light: number;
     space: number;
     total: number;
+    accessibility?: number;
+    aesthetic?: number;
+    functional?: number;
+    preferences?: number;
+    budget?: number | null;
+    explanations?: string[];
+    warnings?: string[];
+    badge?: string;
   };
+  valid?: boolean;
+  violations?: Array<Record<string, unknown>>;
+  explainable?: Record<string, unknown>;
 }
 
 export interface DriveInspectResponse {

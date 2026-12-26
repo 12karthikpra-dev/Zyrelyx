@@ -531,8 +531,8 @@ export const Editor: React.FC = () => {
                 onChange={setViewMode}
                 options={[
                   { value: '2d', label: '2D Plan' },
-                  { value: '3d', label: '3D Iso' },
-                  { value: 'realistic', label: '3D Real' },
+                  { value: '3d', label: '3D Overview' },
+                  { value: 'realistic', label: 'Realistic View' },
                   { value: 'walkthrough', label: 'Walk' },
                 ]}
               />
